@@ -1176,34 +1176,37 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _CitySelectorButton(
-                              city: selectedCity,
-                              onTap: () => _openCitySelector(parkings),
-                            ),
+                      TextField(
+                        controller: parkingSearchController,
+                        decoration: InputDecoration(
+                          hintText: 'Buscar serviço ou cidade...',
+                          prefixIcon: IconButton(
+                            tooltip: 'Selecionar cidade',
+                            icon: const Icon(Icons.location_city_outlined),
+                            onPressed: () => _openCitySelector(parkings),
                           ),
-                          const SizedBox(width: 10),
-                          Container(
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(18),
-                              boxShadow: [
-                                BoxShadow(
-                                  blurRadius: 6,
-                                  color: Colors.black.withValues(alpha: 0.05),
+                          suffixIcon: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (searchQuery.isNotEmpty)
+                                IconButton(
+                                  icon: const Icon(Icons.close),
+                                  onPressed: () {
+                                    parkingSearchController.clear();
+                                    ref
+                                            .read(searchQueryProvider.notifier)
+                                            .state =
+                                        '';
+                                    _focusSearchResults(parkings, selectedCity);
+                                  },
                                 ),
-                              ],
-                            ),
-                            child: IconButton(
-                              tooltip: 'Filtros',
-                              icon: const Icon(
-                                Icons.filter_list,
-                                color: Color(0xFF169FC4),
-                              ),
-                              onPressed: () {
-                                showModalBottomSheet(
+                              IconButton(
+                                tooltip: 'Filtros por serviço',
+                                icon: const Icon(
+                                  Icons.filter_list,
+                                  color: Color(0xFF169FC4),
+                                ),
+                                onPressed: () => showModalBottomSheet(
                                   context: context,
                                   shape: const RoundedRectangleBorder(
                                     borderRadius: BorderRadius.vertical(
@@ -1211,31 +1214,10 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
                                     ),
                                   ),
                                   builder: (_) => const ParkingFilterSheet(),
-                                );
-                              },
-                            ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: parkingSearchController,
-                        decoration: InputDecoration(
-                          hintText: 'Buscar serviço ou cidade...',
-                          prefixIcon: const Icon(Icons.search),
-                          suffixIcon: searchQuery.isNotEmpty
-                              ? IconButton(
-                                  icon: const Icon(Icons.close),
-                                  onPressed: () {
-                                    parkingSearchController.clear();
-                                    ref
-                                            .read(searchQueryProvider.notifier)
-                                            .state =
-                                        "";
-                                    _focusSearchResults(parkings, selectedCity);
-                                  },
-                                )
-                              : null,
                           filled: true,
                           fillColor: Colors.white,
                           border: OutlineInputBorder(
@@ -1292,6 +1274,7 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
                                         null,
                               ),
                               for (final type in {
+                                'parking',
                                 for (final item
                                     in mapServicesState.asData?.value ??
                                         const <MapServiceModel>[])
@@ -1803,60 +1786,6 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
     if (parking.motoHomeSpots > 0) return AreaPreference.motorhome;
     if (parking.busSpots > 0) return AreaPreference.bus;
     return AreaPreference.pickup;
-  }
-}
-
-class _CitySelectorButton extends StatelessWidget {
-  final String city;
-  final VoidCallback onTap;
-
-  const _CitySelectorButton({required this.city, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final label = city.trim().isEmpty ? 'Selecionar cidade' : city.trim();
-
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          height: 50,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            boxShadow: [
-              BoxShadow(
-                blurRadius: 6,
-                color: Colors.black.withValues(alpha: 0.05),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              const Icon(
-                Icons.location_city_outlined,
-                color: Color(0xFF169FC4),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  label,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Color(0xFF102657),
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-              const Icon(Icons.keyboard_arrow_down, color: Color(0xFF55708F)),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 }
 
