@@ -1163,6 +1163,15 @@ e credenciais apenas no backend.
   - `manual_entries`: `total_income`, `total_expense`, `incomes_count`, `expenses_count`.
   - `cash_bleeds`: `total_amount`, `count`.
 
+## Locação: disponibilidade por período
+
+### `GET /rentals/companies/{company_id}/availability`
+- Query obrigatória: `start_date` e `end_date` em ISO-8601.
+- Query opcional: `group_id` para filtrar a categoria comercial.
+- Retorna somente veículos ativos sem reserva sobreposta no período, respeitando
+  reservas pendentes/em andamento e categorias bloqueadas. A tela do cliente
+  deve consultar este endpoint depois que o período for escolhido.
+
 ### 2. `GET /partners/financial/cost-centers`
 - Retorna lista de centros de custo ativos do parceiro (com auto-seeding de centros padrão caso ainda não existam: Operacional, Administrativo, Manutenção, etc.).
 - Response: `[{"id": "...", "name": "...", "code": "...", "type": "both|revenue|expense", "is_active": true}]`

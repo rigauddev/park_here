@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from math import ceil
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
-from sqlalchemy import select
+from sqlalchemy import select, and_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException
 from app.modules.users.models.user_model import User
@@ -348,6 +348,40 @@ class RentalService:
             stmt = stmt.where(RentalVehicle.status == "available")
         result = await db.scalars(stmt.order_by(RentalVehicle.created_at.desc()))
         return result.all()
+
+    @staticmethod
+    async def list_available_vehicles(
+        db: AsyncSession,
+        company_id: str,
+        start_date: datetime,
+        end_date: datetime,
+        group_id: str | None,
+        current_user: User,
+    ):
+        """Return fleet units free for the requested interval.
+
+        Availability is calculated from reservations rather than only the
+        current vehicle status, so future reservations are respected while
+        completed/cancelled records do not block the inventory.
+        """
+        if end_date <= start_date:
+            raise HTTPException(status_code=422, detail="O período da reserva é inválido")
+        company = await RentalService.company(db, company_id, current_user)
+        stmt = select(RentalVehicle).where(
+            RentalVehicle.company_id == company.id,
+            RentalVehicle.is_active.is_(True),
+            RentalVehicle.status == "available",
+        )
+        if group_id:
+            stmt = stmt.where(RentalVehicle.group_id == group_id)
+        reserved = select(RentalReservation.vehicle_id).where(
+            RentalReservation.company_id == company.id,
+            RentalReservation.status.not_in(("cancelled", "completed")),
+            RentalReservation.start_date < end_date,
+            RentalReservation.end_date > start_date,
+        )
+        stmt = stmt.where(~RentalVehicle.id.in_(reserved))
+        return (await db.scalars(stmt.order_by(RentalVehicle.created_at.desc()))).all()
 
     @staticmethod
     async def company(db, company_id, current_user):

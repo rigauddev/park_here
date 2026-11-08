@@ -1,3 +1,4 @@
+from datetime import datetime
 from fastapi import APIRouter, Depends, Query, File, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,6 +30,19 @@ async def read_company_logo(company_id: str, name: str, db: AsyncSession = Depen
 @router.get("/companies/{company_id}/vehicles", response_model=list[VehicleOut])
 async def list_vehicles(company_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     return await RentalService.list_vehicles(db, company_id, current_user)
+
+@router.get("/companies/{company_id}/availability", response_model=list[VehicleOut])
+async def list_available_vehicles(
+    company_id: str,
+    start_date: datetime,
+    end_date: datetime,
+    group_id: str | None = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return await RentalService.list_available_vehicles(
+        db, company_id, start_date, end_date, group_id, current_user
+    )
 
 @router.get("/companies/{company_id}/groups", response_model=list[VehicleGroupOut])
 async def list_groups(company_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):

@@ -1183,7 +1183,18 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
                           prefixIcon: IconButton(
                             tooltip: 'Selecionar cidade',
                             icon: const Icon(Icons.location_city_outlined),
-                            onPressed: () => _openCitySelector(parkings),
+                            onPressed: () async {
+                              try {
+                                await _openCitySelector(parkings);
+                              } catch (error) {
+                                if (context.mounted) {
+                                  ApiFeedback.show(
+                                    context,
+                                    'Não foi possível abrir a busca de cidades.',
+                                  );
+                                }
+                              }
+                            },
                           ),
                           suffixIcon: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -1242,7 +1253,7 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
                             value,
                           );
                         },
-                        onSubmitted: (value) {
+                        onSubmitted: (value) async {
                           final query = value.trim();
                           if (query.length >= 2 &&
                               !parkings.any(
@@ -1250,7 +1261,16 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
                                   parking.name,
                                 ).contains(_normalizeSearch(query)),
                               )) {
-                            _applyCitySearch(query);
+                            try {
+                              await _applyCitySearch(query);
+                            } catch (_) {
+                              if (context.mounted) {
+                                ApiFeedback.show(
+                                  context,
+                                  'Não foi possível buscar esta cidade.',
+                                );
+                              }
+                            }
                           }
                         },
                       ),

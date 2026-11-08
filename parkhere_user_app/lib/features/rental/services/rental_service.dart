@@ -47,6 +47,22 @@ class RentalService {
     return response.cast<Map<String, dynamic>>();
   }
 
+  Future<List<Map<String, dynamic>>> availableVehicles({
+    required String companyId,
+    required String token,
+    required DateTime start,
+    required DateTime end,
+    String? groupId,
+  }) async {
+    final query = StringBuffer(
+      '/rentals/companies/$companyId/availability?start_date=${Uri.encodeQueryComponent(start.toUtc().toIso8601String())}&end_date=${Uri.encodeQueryComponent(end.toUtc().toIso8601String())}',
+    );
+    if (groupId != null)
+      query.write('&group_id=${Uri.encodeQueryComponent(groupId)}');
+    final response = await _api.getAuthorized(query.toString(), token);
+    return response.cast<Map<String, dynamic>>();
+  }
+
   Future<List<Map<String, dynamic>>> groups(
     String companyId,
     String token,

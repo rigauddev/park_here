@@ -64,14 +64,7 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
               padding: const EdgeInsets.all(16),
               children: [
                 _hero(context, company, data),
-                const SizedBox(height: 20),
-                Text(
-                  'Planos de contratação',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 8),
-                if (data.plans.isEmpty) const Text('Planos em configuração.'),
-                for (final plan in data.plans) _planCard(context, plan),
+                _promotionCarousel(context, company),
                 const SizedBox(height: 20),
                 Text(
                   'Veículos disponíveis',
@@ -90,6 +83,46 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
               ],
             );
           },
+        ),
+      ),
+    );
+  }
+
+  Widget _promotionCarousel(
+    BuildContext context,
+    Map<String, dynamic> company,
+  ) {
+    final promotions =
+        (company['promotions'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .toList() ??
+        const <Map<String, dynamic>>[];
+    if (promotions.isEmpty) return const SizedBox.shrink();
+    return SizedBox(
+      height: 118,
+      child: PageView.builder(
+        controller: PageController(viewportFraction: .92),
+        itemCount: promotions.length,
+        itemBuilder: (_, index) => Card(
+          color: const Color(0xFFE8F8FF),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  promotions[index]['title']?.toString() ?? 'Oferta especial',
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  promotions[index]['description']?.toString() ?? '',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -151,6 +184,8 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
   }) async {
     Map<String, dynamic>? vehicle = initialVehicle ?? data.vehicles.first;
     Map<String, dynamic>? plan = data.plans.isEmpty ? null : data.plans.first;
+    List<Map<String, dynamic>> availableVehicles = List.of(data.vehicles);
+    Map<String, dynamic>? category;
     DateTimeRange? range;
     TimeOfDay? pickupTime;
     TimeOfDay? returnTime;
@@ -215,11 +250,11 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    DropdownButtonFormField<Map<String, dynamic>>(
+                    DropdownButtonFormField<Map<String, dynamic>?>(
                       initialValue: vehicle,
                       decoration: const InputDecoration(labelText: 'Veículo'),
                       items: [
-                        for (final item in data.vehicles)
+                        for (final item in availableVehicles)
                           DropdownMenuItem(
                             value: item,
                             child: Text(
@@ -229,6 +264,68 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
                       ],
                       onChanged: (value) =>
                           setDialogState(() => vehicle = value),
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<Map<String, dynamic>?>(
+                      initialValue: category,
+                      decoration: const InputDecoration(
+                        labelText: 'Categoria (opcional)',
+                        prefixIcon: Icon(Icons.category_outlined),
+                      ),
+                      items: [
+                        const DropdownMenuItem<Map<String, dynamic>?>(
+                          value: null,
+                          child: Text('Todas as categorias'),
+                        ),
+                        for (final item in data.groups)
+                          DropdownMenuItem(
+                            value: item,
+                            child: Text(
+                              item['name']?.toString() ?? 'Categoria',
+                            ),
+                          ),
+                      ],
+                      onChanged: (value) async {
+                        setDialogState(() => category = value);
+                        if (range == null) return;
+                        try {
+                          final start = DateTime(
+                            range!.start.year,
+                            range!.start.month,
+                            range!.start.day,
+                            pickupTime?.hour ?? 0,
+                            pickupTime?.minute ?? 0,
+                          );
+                          final end = DateTime(
+                            range!.end.year,
+                            range!.end.month,
+                            range!.end.day,
+                            returnTime?.hour ?? 23,
+                            returnTime?.minute ?? 59,
+                          );
+                          final result = await _service.availableVehicles(
+                            companyId: companyId,
+                            token: token,
+                            start: start,
+                            end: end,
+                            groupId: value?['id']?.toString(),
+                          );
+                          if (!context.mounted) return;
+                          setDialogState(() {
+                            availableVehicles = result;
+                            vehicle = result.isNotEmpty ? result.first : null;
+                          });
+                        } catch (_) {
+                          if (context.mounted)
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Não foi possível atualizar a disponibilidade.',
+                                ),
+                              ),
+                            );
+                        }
+                      },
                     ),
                     if (data.plans.isNotEmpty)
                       DropdownButtonFormField<Map<String, dynamic>>(
@@ -267,12 +364,53 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
                             initialTime: returnTime ?? pickup,
                             helpText: 'Horário de devolução',
                           );
-                          if (returned != null)
+                          if (returned != null) {
+                            final selectedReturn = returned;
                             setDialogState(() {
                               range = picked;
                               pickupTime = pickup;
-                              returnTime = returned;
+                              returnTime = selectedReturn;
                             });
+                            try {
+                              final start = DateTime(
+                                picked.start.year,
+                                picked.start.month,
+                                picked.start.day,
+                                pickup.hour,
+                                pickup.minute,
+                              );
+                              final end = DateTime(
+                                picked.end.year,
+                                picked.end.month,
+                                picked.end.day,
+                                selectedReturn.hour,
+                                selectedReturn.minute,
+                              );
+                              final result = await _service.availableVehicles(
+                                companyId: companyId,
+                                token: token,
+                                start: start,
+                                end: end,
+                                groupId: category?['id']?.toString(),
+                              );
+                              if (!context.mounted) return;
+                              setDialogState(() {
+                                availableVehicles = result;
+                                vehicle = result.isNotEmpty
+                                    ? result.first
+                                    : null;
+                              });
+                            } catch (_) {
+                              if (context.mounted)
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Não foi possível consultar os veículos disponíveis.',
+                                    ),
+                                  ),
+                                );
+                            }
+                          }
                         }
                       },
                       icon: const Icon(Icons.date_range),
@@ -402,19 +540,6 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
 
   String _dateTime(DateTime date, TimeOfDay? time) =>
       '${_date(date)} ${time?.format(context) ?? '--:--'}';
-
-  Widget _planCard(BuildContext context, Map<String, dynamic> plan) {
-    return Card(
-      child: ListTile(
-        leading: const CircleAvatar(child: Icon(Icons.assignment_outlined)),
-        title: Text(plan['name'] as String? ?? 'Plano'),
-        subtitle: Text(plan['description'] as String? ?? 'Plano de locação'),
-        trailing: Text(
-          'R\$ ${(plan['price_per_day'] as num?)?.toStringAsFixed(2) ?? '0,00'} / dia',
-        ),
-      ),
-    );
-  }
 
   Widget _vehicleCard(BuildContext context, Map<String, dynamic> vehicle) {
     final photos = (vehicle['photo_urls'] as List<dynamic>?) ?? const [];
