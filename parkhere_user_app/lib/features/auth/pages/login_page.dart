@@ -1135,22 +1135,22 @@ class _LoginBackgroundPainter extends CustomPainter {
     );
 
     final path = Path()
-      ..moveTo(size.width * 0.05, size.height * 0.25)
+      ..moveTo(-size.width * 0.04, size.height * 0.72)
       ..cubicTo(
-        size.width * 0.25,
-        size.height * 0.08,
-        size.width * 0.42,
-        size.height * 0.34,
-        size.width * 0.62,
-        size.height * 0.18,
+        size.width * 0.16,
+        size.height * 0.50,
+        size.width * 0.30,
+        size.height * 0.86,
+        size.width * 0.48,
+        size.height * 0.62,
       )
       ..cubicTo(
-        size.width * 0.78,
-        size.height * 0.05,
-        size.width * 0.88,
-        size.height * 0.35,
-        size.width * 1.02,
-        size.height * 0.2,
+        size.width * 0.66,
+        size.height * 0.38,
+        size.width * 0.76,
+        size.height * 0.74,
+        size.width * 1.04,
+        size.height * 0.42,
       );
     // Rota principal com brilho, semelhante ao mapa da referência.
     final routeGlow = Paint()
@@ -1162,36 +1162,37 @@ class _LoginBackgroundPainter extends CustomPainter {
     canvas.drawPath(path, routePaint);
 
     final lowerPath = Path()
-      ..moveTo(-20, size.height * 0.78)
+      ..moveTo(-20, size.height * 0.26)
       ..cubicTo(
         size.width * 0.20,
-        size.height * 0.62,
-        size.width * 0.38,
-        size.height * 0.90,
+        size.height * 0.12,
+        size.width * 0.36,
+        size.height * 0.44,
         size.width * 0.58,
-        size.height * 0.72,
+        size.height * 0.24,
       )
       ..cubicTo(
         size.width * 0.74,
-        size.height * 0.56,
+        size.height * 0.10,
         size.width * 0.90,
-        size.height * 0.83,
+        size.height * 0.36,
         size.width + 20,
-        size.height * 0.68,
+        size.height * 0.18,
       );
     canvas.drawPath(lowerPath, accentPaint);
 
     // A origem e o destino permanecem discretos; o único elemento em
     // movimento é o veículo da rota, evitando poluir o card de autenticação.
-    _drawPin(canvas, Offset(size.width * 0.05, size.height * 0.25), 14);
-    _drawPin(canvas, Offset(size.width * 0.88, size.height * 0.30), 14);
+    _drawPin(canvas, Offset(size.width * 0.10, size.height * 0.72), 14);
+    _drawPin(canvas, Offset(size.width * 0.88, size.height * 0.42), 14);
+    _drawPin(canvas, Offset(size.width * 0.56, size.height * 0.24), 11);
   }
 
   Offset _routePoint(Size size, double t) {
-    final start = Offset(size.width * 0.05, size.height * 0.25);
-    final controlOne = Offset(size.width * 0.25, size.height * 0.08);
-    final controlTwo = Offset(size.width * 0.62, size.height * 0.18);
-    final end = Offset(size.width * 0.88, size.height * 0.30);
+    final start = Offset(-size.width * 0.04, size.height * 0.72);
+    final controlOne = Offset(size.width * 0.16, size.height * 0.50);
+    final controlTwo = Offset(size.width * 0.76, size.height * 0.74);
+    final end = Offset(size.width * 1.04, size.height * 0.42);
     final u = 1 - t;
     return Offset(
       u * u * u * start.dx +
