@@ -9,11 +9,14 @@ O seed local cria um cenário pequeno e repetível para os testes manuais:
 - dois parceiros de guia turístico aprovados e afiliados ao estacionamento de Valença;
 - uma empresa multi-serviço com estacionamento e locadora de carros/moto na mesma conta;
 - escala de três operadores e taxas fictícias de homologação;
-- nenhum cenário inicial de reserva;
+- cenários de estacionamento em pré-reserva, confirmada/paga, check-in,
+  checkout concluído e pré-reserva expirada;
 - uma unidade de estacionamento e uma locadora em Cotia-SP, no endereço
   Avenida Doutor Odair Pacheco Pedroso, 1393, com coordenadas de referência
   `-23.628874, -46.909681`, além de gestor e operador próprios. Essa unidade
   valida a busca manual por cidade e a descoberta de serviços em raio de 10 km.
+- a locadora de Cotia possui reservas pendente, em check-in e concluída, para
+  validar pagamento, vistoria e checkout.
 
 Para recriar o banco de dados de teste (a migração deve estar aplicada):
 

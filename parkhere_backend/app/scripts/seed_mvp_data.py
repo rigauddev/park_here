@@ -23,7 +23,7 @@ from app.modules.partners.guide_service_models import GuideService
 from app.modules.partners.permission_profile_models import PartnerPermissionProfile
 from app.modules.payments.models import PartnerPaymentAccount
 from app.modules.reservations.models import Reservation
-from app.modules.rentals.models import RentalCompany, RentalVehicle, RentalPlan, RentalVehicleGroup, RentalMaintenance
+from app.modules.rentals.models import RentalCompany, RentalVehicle, RentalPlan, RentalVehicleGroup, RentalMaintenance, RentalReservation
 from app.modules.reservations.terms_catalog import TERMS_VERSION, build_terms_snapshot
 from app.modules.tenants.models.tenant_model_plan_enum import PlanEnum
 from app.modules.tenants.models.tenant_model_status_enum import TenantStatusEnum
@@ -407,6 +407,39 @@ async def seed_homologation_valenca():
             RentalPlan(company_id=cotia_rental.id, group_id=cotia_groups[0].id, name="Diária econômico Cotia", description="Carro compacto com ar-condicionado e assistência básica.", vehicle_type="car", price_per_day=169, price_per_week=1050, price_per_month=3400, deposit_amount=500, mileage_limit_per_day=200, included_items=["Proteção básica"]),
             RentalPlan(company_id=cotia_rental.id, group_id=cotia_groups[1].id, name="Diária motocicleta Cotia", description="Motocicleta urbana com capacete incluso.", vehicle_type="motorcycle", price_per_day=95, price_per_week=590, price_per_month=1900, deposit_amount=250, mileage_limit_per_day=180, included_items=["Capacete"]),
         ])
+        await db.flush()
+        # Reservas de locação cobrem os estados principais para a homologação
+        # sem misturar o inventário da unidade de estacionamento.
+        reservation_now = datetime.now(ZoneInfo("America/Sao_Paulo")).replace(second=0, microsecond=0)
+        db.add_all([
+            RentalReservation(
+                tenant_id=cotia_tenant.id, user_id=customer.id,
+                company_id=cotia_rental.id, vehicle_id=cotia_vehicles[0].id,
+                start_date=reservation_now + timedelta(days=1), end_date=reservation_now + timedelta(days=3),
+                total_price=338, base_amount=338, final_total=365.04,
+                customer_fee_amount=27.04, platform_fee_amount=27.04,
+                establishment_fee_amount=16.90, payment_status="pending", status="pending",
+                km_start=9200,
+            ),
+            RentalReservation(
+                tenant_id=cotia_tenant.id, user_id=customer.id,
+                company_id=cotia_rental.id, vehicle_id=cotia_vehicles[1].id,
+                start_date=reservation_now - timedelta(hours=2), end_date=reservation_now + timedelta(days=1),
+                total_price=95, base_amount=95, final_total=102.60,
+                customer_fee_amount=7.60, platform_fee_amount=7.60,
+                establishment_fee_amount=4.75, payment_status="paid", status="checked_in",
+                km_start=1200,
+            ),
+            RentalReservation(
+                tenant_id=cotia_tenant.id, user_id=customer.id,
+                company_id=cotia_rental.id, vehicle_id=cotia_vehicles[0].id,
+                start_date=reservation_now - timedelta(days=5), end_date=reservation_now - timedelta(days=3),
+                total_price=338, base_amount=338, final_total=365.04,
+                customer_fee_amount=27.04, platform_fee_amount=27.04,
+                establishment_fee_amount=16.90, payment_status="paid", status="completed",
+                km_start=7000, km_end=7240,
+            ),
+        ])
 
         guide_tenants = [
             Tenant(name="Guia Valença Histórico", cnpj="33333444000155", email="guia1@servicehub.test", plan=PlanEnum.FREE, status=TenantStatusEnum.ACTIVE),
@@ -572,8 +605,9 @@ async def seed_homologation_valenca():
                 billing_prices=json.dumps({"monthly": price, "annual": price * 10}),
                 notes="Homologação Cotia",
             ))
+        await ensure_seed_reservations(db, commit=False)
         await db.commit()
-        print("Seed de homologação criado: estacionamento, locadora, dois guias e empresa híbrida estacionamento + locação, sem reservas.")
+        print("Seed de homologação criado: estacionamento, locadora, dois guias, empresa híbrida e cenários de reservas.")
         print("admin@parkhere.test / gestor@parkhere.test / operador1..3@parkhere.test / cliente@parkhere.test - senha 123456")
         print("Locadora: gestor.locadora@servicehub.test / senha 123456")
         print("Empresa híbrida: gestor.mobilidade@servicehub.test / senha 123456")
@@ -2074,9 +2108,11 @@ async def ensure_seed_reservations(db, commit=True):
     )
     customer = customer_result.scalar_one_or_none()
     parking_result = await db.execute(
-        select(Parking).where(Parking.name == "Estacionamento Central ParkHere")
+        select(Parking)
+        .where(Parking.city.in_(["Valença", "Valenca"]))
+        .order_by(Parking.created_at.asc())
     )
-    parking = parking_result.scalar_one_or_none()
+    parking = parking_result.scalars().first()
     if customer is None or parking is None:
         return
 
