@@ -18,7 +18,9 @@ class PartnerFinancialPage extends ConsumerWidget {
     final profile = ref.watch(partnerProfileProvider);
     return Scaffold(
       appBar: AppBar(
-        title: Text(isEnglish ? 'Financial Dashboard' : 'Painel Financeiro Pro'),
+        title: Text(
+          isEnglish ? 'Financial Dashboard' : 'Painel Financeiro Pro',
+        ),
       ),
       body: profile.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -87,9 +89,7 @@ class _LockedFeature extends StatelessWidget {
                   ),
                   const SizedBox(height: 18),
                   Text(
-                    isEnglish
-                        ? 'Finance Pro add-on'
-                        : 'Módulo Financeiro Pro',
+                    isEnglish ? 'Finance Pro add-on' : 'Módulo Financeiro Pro',
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                   const SizedBox(height: 10),
@@ -137,9 +137,11 @@ class _FinancialDashboardViewState
   DateTime? _startDate;
   DateTime? _endDate;
   int? _periodDays;
-  String _selectedFilter = 'month'; // 'month', 'today', '7d', '30d', 'all', 'custom'
+  String _selectedFilter =
+      'month'; // 'month', 'today', '7d', '30d', 'all', 'custom'
   String _parkingSubFilter = 'paid'; // 'all', 'paid', 'refunded', 'cancelled'
   String? _selectedParkingId;
+  String? _selectedServiceType;
 
   @override
   void initState() {
@@ -160,16 +162,19 @@ class _FinancialDashboardViewState
     String? sStr;
     String? eStr;
     if (_startDate != null) {
-      sStr = '${_startDate!.year}-${_startDate!.month.toString().padLeft(2, '0')}-${_startDate!.day.toString().padLeft(2, '0')}';
+      sStr =
+          '${_startDate!.year}-${_startDate!.month.toString().padLeft(2, '0')}-${_startDate!.day.toString().padLeft(2, '0')}';
     }
     if (_endDate != null) {
-      eStr = '${_endDate!.year}-${_endDate!.month.toString().padLeft(2, '0')}-${_endDate!.day.toString().padLeft(2, '0')}';
+      eStr =
+          '${_endDate!.year}-${_endDate!.month.toString().padLeft(2, '0')}-${_endDate!.day.toString().padLeft(2, '0')}';
     }
     return FinancialFilterParams(
       startDate: sStr,
       endDate: eStr,
       periodDays: _periodDays,
       parkingId: _selectedParkingId,
+      serviceType: _selectedServiceType,
     );
   }
 
@@ -192,12 +197,22 @@ class _FinancialDashboardViewState
       lastDate: DateTime(now.year + 2),
       initialDateRange: (_startDate != null && _endDate != null)
           ? DateTimeRange(start: _startDate!, end: _endDate!)
-          : DateTimeRange(start: DateTime(now.year, now.month, 1), end: DateTime(now.year, now.month + 1, 0)),
+          : DateTimeRange(
+              start: DateTime(now.year, now.month, 1),
+              end: DateTime(now.year, now.month + 1, 0),
+            ),
     );
     if (picked != null) {
       setState(() {
         _startDate = picked.start;
-        _endDate = DateTime(picked.end.year, picked.end.month, picked.end.day, 23, 59, 59);
+        _endDate = DateTime(
+          picked.end.year,
+          picked.end.month,
+          picked.end.day,
+          23,
+          59,
+          59,
+        );
         _periodDays = null;
         _selectedFilter = 'custom';
       });
@@ -241,7 +256,9 @@ class _FinancialDashboardViewState
   @override
   Widget build(BuildContext context) {
     final params = _filterParams;
-    final summaryAsync = ref.watch(partnerFilteredFinancialSummaryProvider(params));
+    final summaryAsync = ref.watch(
+      partnerFilteredFinancialSummaryProvider(params),
+    );
     final reservationsAsync = ref.watch(partnerFinancialReportProvider);
     final entriesAsync = ref.watch(partnerFinancialEntriesProvider(params));
     final costCentersAsync = ref.watch(partnerCostCentersProvider);
@@ -260,13 +277,19 @@ class _FinancialDashboardViewState
                 children: [
                   OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
                     ),
                     onPressed: _selectCustomRange,
                     icon: const Icon(Icons.calendar_month, size: 18),
                     label: Text(
                       _periodDisplay,
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                      ),
                     ),
                   ),
                   const Spacer(),
@@ -274,7 +297,9 @@ class _FinancialDashboardViewState
                     icon: const Icon(Icons.refresh),
                     tooltip: 'Atualizar dados',
                     onPressed: () {
-                      ref.invalidate(partnerFilteredFinancialSummaryProvider(params));
+                      ref.invalidate(
+                        partnerFilteredFinancialSummaryProvider(params),
+                      );
                       ref.invalidate(partnerFinancialReportProvider);
                       ref.invalidate(partnerFinancialEntriesProvider(params));
                       ref.invalidate(partnerCostCentersProvider);
@@ -293,12 +318,44 @@ class _FinancialDashboardViewState
                     prefixIcon: Icon(Icons.storefront_outlined),
                   ),
                   items: [
-                    const DropdownMenuItem<String?>(value: null, child: Text('Todas as conveniências')),
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text('Todas as conveniências'),
+                    ),
                     for (final parking in parkings)
-                      DropdownMenuItem<String?>(value: parking.id, child: Text(parking.name)),
+                      DropdownMenuItem<String?>(
+                        value: parking.id,
+                        child: Text(parking.name),
+                      ),
                   ],
-                  onChanged: (value) => setState(() => _selectedParkingId = value),
+                  onChanged: (value) =>
+                      setState(() => _selectedParkingId = value),
                 ),
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String?>(
+                initialValue: _selectedServiceType,
+                decoration: const InputDecoration(
+                  labelText: 'Filtrar serviço',
+                  border: OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.category_outlined),
+                ),
+                items: const [
+                  DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text('Todos os serviços'),
+                  ),
+                  DropdownMenuItem<String?>(
+                    value: 'parking',
+                    child: Text('Estacionamento'),
+                  ),
+                  DropdownMenuItem<String?>(
+                    value: 'vehicle_rental',
+                    child: Text('Locação de veículos'),
+                  ),
+                ],
+                onChanged: (value) =>
+                    setState(() => _selectedServiceType = value),
               ),
               const SizedBox(height: 8),
               const SizedBox(height: 6),
@@ -335,9 +392,15 @@ class _FinancialDashboardViewState
           isScrollable: true,
           tabs: const [
             Tab(icon: Icon(Icons.dashboard_outlined), text: 'Consolidado'),
-            Tab(icon: Icon(Icons.local_parking_outlined), text: 'Estacionamento'),
+            Tab(
+              icon: Icon(Icons.local_parking_outlined),
+              text: 'Estacionamento',
+            ),
             Tab(icon: Icon(Icons.storefront_outlined), text: 'Conveniência'),
-            Tab(icon: Icon(Icons.account_balance_wallet_outlined), text: 'Lançamentos & Custos'),
+            Tab(
+              icon: Icon(Icons.account_balance_wallet_outlined),
+              text: 'Lançamentos & Custos',
+            ),
           ],
         ),
 
@@ -345,9 +408,8 @@ class _FinancialDashboardViewState
         Expanded(
           child: summaryAsync.when(
             loading: () => const Center(child: CircularProgressIndicator()),
-            error: (err, _) => Center(
-              child: Text('Erro ao carregar resumo: $err'),
-            ),
+            error: (err, _) =>
+                Center(child: Text('Erro ao carregar resumo: $err')),
             data: (summary) {
               return TabBarView(
                 controller: _tabController,
@@ -380,10 +442,14 @@ class _FinancialDashboardViewState
     final parking = summary['parking'] as Map<String, dynamic>? ?? {};
     final convenience = summary['convenience'] as Map<String, dynamic>? ?? {};
 
-    final totalGross = (consolidated['total_gross_revenue'] as num? ?? 0).toDouble();
-    final totalRefunds = (consolidated['total_refunds'] as num? ?? 0).toDouble();
-    final totalFees = (consolidated['total_platform_fees'] as num? ?? 0).toDouble();
-    final totalNet = (consolidated['total_net_revenue'] as num? ?? 0).toDouble();
+    final totalGross = (consolidated['total_gross_revenue'] as num? ?? 0)
+        .toDouble();
+    final totalRefunds = (consolidated['total_refunds'] as num? ?? 0)
+        .toDouble();
+    final totalFees = (consolidated['total_platform_fees'] as num? ?? 0)
+        .toDouble();
+    final totalNet = (consolidated['total_net_revenue'] as num? ?? 0)
+        .toDouble();
     final totalOps = consolidated['total_operations'] as int? ?? 0;
 
     final parkingGross = (parking['gross_revenue'] as num? ?? 0).toDouble();
@@ -399,7 +465,9 @@ class _FinancialDashboardViewState
         children: [
           Text(
             'Visão Geral Financeira',
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+            style: Theme.of(
+              context,
+            ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 4),
           const Text(
@@ -412,7 +480,9 @@ class _FinancialDashboardViewState
           Card(
             color: Colors.blue.shade900,
             elevation: 3,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
             child: Padding(
               padding: const EdgeInsets.all(20),
               child: Column(
@@ -424,7 +494,11 @@ class _FinancialDashboardViewState
                       SizedBox(width: 8),
                       Text(
                         'RECEITA LÍQUIDA REAL',
-                        style: TextStyle(color: Colors.white70, fontWeight: FontWeight.bold, letterSpacing: 1),
+                        style: TextStyle(
+                          color: Colors.white70,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 1,
+                        ),
                       ),
                     ],
                   ),
@@ -551,7 +625,9 @@ class _FinancialDashboardViewState
               const SizedBox(width: 8),
               Text(
                 'Financeiro do Estacionamento',
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+                style: Theme.of(
+                  context,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
               ),
             ],
           ),
@@ -612,7 +688,10 @@ class _FinancialDashboardViewState
                     child: Text(
                       'Reservas Canceladas ($cancelledCount no período):'
                       '\nNão afetam o fluxo financeiro diretamente pois não houve cobrança ou estorno.',
-                      style: TextStyle(color: Colors.amber.shade900, fontSize: 13),
+                      style: TextStyle(
+                        color: Colors.amber.shade900,
+                        fontSize: 13,
+                      ),
                     ),
                   ),
                 ],
@@ -625,7 +704,10 @@ class _FinancialDashboardViewState
           // Sub-filters for transactions list
           Row(
             children: [
-              const Text('Transações:', style: TextStyle(fontWeight: FontWeight.bold)),
+              const Text(
+                'Transações:',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
               const SizedBox(width: 12),
               FilterChip(
                 label: Text('Pagas ($paidCount)'),
@@ -636,13 +718,15 @@ class _FinancialDashboardViewState
               FilterChip(
                 label: Text('Estornos ($refundedCount)'),
                 selected: _parkingSubFilter == 'refunded',
-                onSelected: (v) => setState(() => _parkingSubFilter = 'refunded'),
+                onSelected: (v) =>
+                    setState(() => _parkingSubFilter = 'refunded'),
               ),
               const SizedBox(width: 6),
               FilterChip(
                 label: Text('Canceladas ($cancelledCount)'),
                 selected: _parkingSubFilter == 'cancelled',
-                onSelected: (v) => setState(() => _parkingSubFilter = 'cancelled'),
+                onSelected: (v) =>
+                    setState(() => _parkingSubFilter = 'cancelled'),
               ),
             ],
           ),
@@ -657,10 +741,15 @@ class _FinancialDashboardViewState
               final now = DateTime.now();
               final filteredByDate = items.where((item) {
                 final dt = item.createdAt.toLocal();
-                if (_startDate != null && dt.isBefore(_startDate!)) return false;
+                if (_startDate != null && dt.isBefore(_startDate!))
+                  return false;
                 if (_endDate != null && dt.isAfter(_endDate!)) return false;
                 if (_periodDays != null && _periodDays! > 0) {
-                  final start = DateTime(now.year, now.month, now.day).subtract(Duration(days: _periodDays! - 1));
+                  final start = DateTime(
+                    now.year,
+                    now.month,
+                    now.day,
+                  ).subtract(Duration(days: _periodDays! - 1));
                   return !dt.isBefore(start);
                 }
                 return true;
@@ -670,27 +759,29 @@ class _FinancialDashboardViewState
                 if (_parkingSubFilter == 'paid') {
                   return item.paymentStatus == 'paid';
                 } else if (_parkingSubFilter == 'refunded') {
-                  return item.paymentStatus == 'refunded' || item.paymentStatus == 'refunded_pending';
+                  return item.paymentStatus == 'refunded' ||
+                      item.paymentStatus == 'refunded_pending';
                 } else if (_parkingSubFilter == 'cancelled') {
-                  return item.status == 'cancelled' && item.paymentStatus != 'refunded';
+                  return item.status == 'cancelled' &&
+                      item.paymentStatus != 'refunded';
                 }
                 return true;
-              }).toList()
-                ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+              }).toList()..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
               if (list.isEmpty) {
                 return const Card(
                   child: Padding(
                     padding: EdgeInsets.all(24),
-                    child: Center(child: Text('Nenhuma reserva nesta categoria.')),
+                    child: Center(
+                      child: Text('Nenhuma reserva nesta categoria.'),
+                    ),
                   ),
                 );
               }
 
               return Column(
                 children: [
-                  for (final item in list.take(30))
-                    _ReservationRow(item: item),
+                  for (final item in list.take(30)) _ReservationRow(item: item),
                 ],
               );
             },
@@ -705,7 +796,8 @@ class _FinancialDashboardViewState
     final convenience = summary['convenience'] as Map<String, dynamic>? ?? {};
     final gross = (convenience['gross_revenue'] as num? ?? 0).toDouble();
     final discounts = (convenience['discounts_given'] as num? ?? 0).toDouble();
-    final cancelledAmount = (convenience['cancelled_amount'] as num? ?? 0).toDouble();
+    final cancelledAmount = (convenience['cancelled_amount'] as num? ?? 0)
+        .toDouble();
     final net = (convenience['net_revenue'] as num? ?? 0).toDouble();
     final completedCount = convenience['completed_count'] as int? ?? 0;
     final cancelledCount = convenience['cancelled_count'] as int? ?? 0;
@@ -725,7 +817,9 @@ class _FinancialDashboardViewState
               const SizedBox(width: 8),
               Text(
                 'Financeiro da Conveniência & Loja',
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+                style: Theme.of(
+                  context,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
               ),
             ],
           ),
@@ -774,12 +868,21 @@ class _FinancialDashboardViewState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Indicadores de Performance da Loja', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  const Text(
+                    'Indicadores de Performance da Loja',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
                   const SizedBox(height: 12),
                   ListTile(
                     leading: const Icon(Icons.analytics, color: Colors.teal),
                     title: const Text('Ticket Médio por Venda'),
-                    trailing: Text(_money(avgTicket), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                    trailing: Text(
+                      _money(avgTicket),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
+                    ),
                   ),
                   const Divider(),
                   ListTile(
@@ -789,7 +892,10 @@ class _FinancialDashboardViewState
                       completedCount + cancelledCount > 0
                           ? '${((completedCount / (completedCount + cancelledCount)) * 100).toStringAsFixed(1)}%'
                           : '100%',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
                     ),
                   ),
                 ],
@@ -829,7 +935,10 @@ class _FinancialDashboardViewState
                   Expanded(
                     child: Text(
                       label,
-                      style: const TextStyle(fontSize: 13, color: AppTheme.textMuted),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppTheme.textMuted,
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -874,9 +983,15 @@ class _FinancialDashboardViewState
             const SizedBox(width: 8),
             Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
             const Spacer(),
-            Text(_money(amount), style: const TextStyle(fontWeight: FontWeight.bold)),
+            Text(
+              _money(amount),
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
             const SizedBox(width: 8),
-            Text('(${(pct * 100).toStringAsFixed(1)}%)', style: const TextStyle(color: AppTheme.textMuted)),
+            Text(
+              '(${(pct * 100).toStringAsFixed(1)}%)',
+              style: const TextStyle(color: AppTheme.textMuted),
+            ),
           ],
         ),
         const SizedBox(height: 6),
@@ -908,7 +1023,8 @@ class _FinancialDashboardViewState
               Text('Erro ao carregar lançamentos: $err'),
               const SizedBox(height: 8),
               OutlinedButton.icon(
-                onPressed: () => ref.invalidate(partnerFinancialEntriesProvider(params)),
+                onPressed: () =>
+                    ref.invalidate(partnerFinancialEntriesProvider(params)),
                 icon: const Icon(Icons.refresh),
                 label: const Text('Tentar novamente'),
               ),
@@ -947,19 +1063,24 @@ class _FinancialDashboardViewState
                 children: [
                   Text(
                     'Gestão de Caixa Manual',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       OutlinedButton.icon(
-                        onPressed: () => _showCostCentersDialog(costCentersAsync),
+                        onPressed: () =>
+                            _showCostCentersDialog(costCentersAsync),
                         icon: const Icon(Icons.category_outlined, size: 16),
                         label: const Text('Centros de Custo'),
                       ),
                       const SizedBox(width: 8),
                       FilledButton.icon(
-                        style: FilledButton.styleFrom(backgroundColor: Colors.blue.shade900),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.blue.shade900,
+                        ),
                         onPressed: () => _showNewEntryDialog(costCentersAsync),
                         icon: const Icon(Icons.add, size: 16),
                         label: const Text('Lançamento'),
@@ -983,13 +1104,31 @@ class _FinancialDashboardViewState
                           children: [
                             const Row(
                               children: [
-                                Icon(Icons.arrow_upward, size: 16, color: Colors.green),
+                                Icon(
+                                  Icons.arrow_upward,
+                                  size: 16,
+                                  color: Colors.green,
+                                ),
                                 SizedBox(width: 4),
-                                Text('Entradas', style: TextStyle(fontSize: 12, color: Colors.green, fontWeight: FontWeight.bold)),
+                                Text(
+                                  'Entradas',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.green,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                               ],
                             ),
                             const SizedBox(height: 6),
-                            Text(_money(totalIncomes), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.green)),
+                            Text(
+                              _money(totalIncomes),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                                color: Colors.green,
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -1006,13 +1145,31 @@ class _FinancialDashboardViewState
                           children: [
                             const Row(
                               children: [
-                                Icon(Icons.arrow_downward, size: 16, color: Colors.red),
+                                Icon(
+                                  Icons.arrow_downward,
+                                  size: 16,
+                                  color: Colors.red,
+                                ),
                                 SizedBox(width: 4),
-                                Text('Saídas', style: TextStyle(fontSize: 12, color: Colors.red, fontWeight: FontWeight.bold)),
+                                Text(
+                                  'Saídas',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.red,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                               ],
                             ),
                             const SizedBox(height: 6),
-                            Text(_money(totalExpenses), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.red)),
+                            Text(
+                              _money(totalExpenses),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                                color: Colors.red,
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -1021,7 +1178,9 @@ class _FinancialDashboardViewState
                   const SizedBox(width: 8),
                   Expanded(
                     child: Card(
-                      color: netBalance >= 0 ? Colors.blue.shade50 : Colors.orange.shade50,
+                      color: netBalance >= 0
+                          ? Colors.blue.shade50
+                          : Colors.orange.shade50,
                       child: Padding(
                         padding: const EdgeInsets.all(12),
                         child: Column(
@@ -1029,9 +1188,24 @@ class _FinancialDashboardViewState
                           children: [
                             Row(
                               children: [
-                                Icon(Icons.balance, size: 16, color: netBalance >= 0 ? Colors.blue.shade900 : Colors.deepOrange),
+                                Icon(
+                                  Icons.balance,
+                                  size: 16,
+                                  color: netBalance >= 0
+                                      ? Colors.blue.shade900
+                                      : Colors.deepOrange,
+                                ),
                                 const SizedBox(width: 4),
-                                Text('Saldo', style: TextStyle(fontSize: 12, color: netBalance >= 0 ? Colors.blue.shade900 : Colors.deepOrange, fontWeight: FontWeight.bold)),
+                                Text(
+                                  'Saldo',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: netBalance >= 0
+                                        ? Colors.blue.shade900
+                                        : Colors.deepOrange,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                               ],
                             ),
                             const SizedBox(height: 6),
@@ -1040,7 +1214,9 @@ class _FinancialDashboardViewState
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
                                 fontSize: 16,
-                                color: netBalance >= 0 ? Colors.blue.shade900 : Colors.deepOrange,
+                                color: netBalance >= 0
+                                    ? Colors.blue.shade900
+                                    : Colors.deepOrange,
                               ),
                             ),
                           ],
@@ -1054,7 +1230,10 @@ class _FinancialDashboardViewState
 
               Text(
                 'Histórico de Lançamentos (${entries.length})',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 15,
+                ),
               ),
               const SizedBox(height: 8),
 
@@ -1064,12 +1243,17 @@ class _FinancialDashboardViewState
                     padding: const EdgeInsets.all(32),
                     child: Column(
                       children: [
-                        const Icon(Icons.receipt_long_outlined, size: 48, color: AppTheme.textMuted),
+                        const Icon(
+                          Icons.receipt_long_outlined,
+                          size: 48,
+                          color: AppTheme.textMuted,
+                        ),
                         const SizedBox(height: 8),
                         const Text('Nenhum lançamento no período selecionado.'),
                         const SizedBox(height: 8),
                         OutlinedButton.icon(
-                          onPressed: () => _showNewEntryDialog(costCentersAsync),
+                          onPressed: () =>
+                              _showNewEntryDialog(costCentersAsync),
                           icon: const Icon(Icons.add),
                           label: const Text('Cadastrar Lançamento'),
                         ),
@@ -1107,8 +1291,12 @@ class _FinancialDashboardViewState
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
         leading: CircleAvatar(
-          backgroundColor: isIncome ? Colors.green.shade100 : Colors.red.shade100,
-          foregroundColor: isIncome ? Colors.green.shade800 : Colors.red.shade800,
+          backgroundColor: isIncome
+              ? Colors.green.shade100
+              : Colors.red.shade100,
+          foregroundColor: isIncome
+              ? Colors.green.shade800
+              : Colors.red.shade800,
           child: Icon(isIncome ? Icons.arrow_upward : Icons.arrow_downward),
         ),
         title: Row(
@@ -1136,7 +1324,8 @@ class _FinancialDashboardViewState
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (desc.isNotEmpty) Text(desc, style: const TextStyle(fontSize: 13)),
+            if (desc.isNotEmpty)
+              Text(desc, style: const TextStyle(fontSize: 13)),
             Text(
               '$formattedDate · ${_paymentText(method)} · Por: $createdBy',
               style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
@@ -1160,7 +1349,9 @@ class _FinancialDashboardViewState
   ) async {
     final costCenters = costCentersAsync.asData?.value ?? [];
     String entryType = 'expense';
-    String? selectedCostCenterId = costCenters.isNotEmpty ? costCenters.first['id'] as String? : null;
+    String? selectedCostCenterId = costCenters.isNotEmpty
+        ? costCenters.first['id'] as String?
+        : null;
     final categoryCtrl = TextEditingController(text: 'Manutenção');
     final descCtrl = TextEditingController();
     final amountCtrl = TextEditingController();
@@ -1220,7 +1411,8 @@ class _FinancialDashboardViewState
                         child: Text('${cc['code'] ?? ''} ${cc['name']}'.trim()),
                       ),
                   ],
-                  onChanged: (val) => setDialogState(() => selectedCostCenterId = val),
+                  onChanged: (val) =>
+                      setDialogState(() => selectedCostCenterId = val),
                 ),
                 const SizedBox(height: 12),
 
@@ -1249,7 +1441,9 @@ class _FinancialDashboardViewState
                 // Amount
                 TextField(
                   controller: amountCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   decoration: const InputDecoration(
                     labelText: r'Valor (R$) *',
                     prefixText: r'R$ ',
@@ -1268,9 +1462,18 @@ class _FinancialDashboardViewState
                   items: const [
                     DropdownMenuItem(value: 'pix', child: Text('PIX')),
                     DropdownMenuItem(value: 'cash', child: Text('Dinheiro')),
-                    DropdownMenuItem(value: 'credit_card', child: Text('Cartão de Crédito')),
-                    DropdownMenuItem(value: 'debit_card', child: Text('Cartão de Débito')),
-                    DropdownMenuItem(value: 'bank_transfer', child: Text('Transferência Bancária')),
+                    DropdownMenuItem(
+                      value: 'credit_card',
+                      child: Text('Cartão de Crédito'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'debit_card',
+                      child: Text('Cartão de Débito'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'bank_transfer',
+                      child: Text('Transferência Bancária'),
+                    ),
                     DropdownMenuItem(value: 'other', child: Text('Outros')),
                   ],
                   onChanged: (val) {
@@ -1282,7 +1485,11 @@ class _FinancialDashboardViewState
                 // Date picker
                 Row(
                   children: [
-                    const Icon(Icons.event, size: 20, color: AppTheme.textMuted),
+                    const Icon(
+                      Icons.event,
+                      size: 20,
+                      color: AppTheme.textMuted,
+                    ),
                     const SizedBox(width: 8),
                     Text(
                       'Data: ${selectedDate.day.toString().padLeft(2, '0')}/${selectedDate.month.toString().padLeft(2, '0')}/${selectedDate.year}',
@@ -1315,24 +1522,32 @@ class _FinancialDashboardViewState
             ),
             FilledButton(
               style: FilledButton.styleFrom(
-                backgroundColor: entryType == 'income' ? Colors.green.shade800 : Colors.red.shade800,
+                backgroundColor: entryType == 'income'
+                    ? Colors.green.shade800
+                    : Colors.red.shade800,
               ),
               onPressed: isSaving
                   ? null
                   : () async {
-                      final amount = double.tryParse(amountCtrl.text.replaceAll(',', '.'));
+                      final amount = double.tryParse(
+                        amountCtrl.text.replaceAll(',', '.'),
+                      );
                       final category = categoryCtrl.text.trim();
                       final desc = descCtrl.text.trim();
 
                       if (amount == null || amount <= 0) {
                         ScaffoldMessenger.of(ctx).showSnackBar(
-                          const SnackBar(content: Text('Informe um valor válido.')),
+                          const SnackBar(
+                            content: Text('Informe um valor válido.'),
+                          ),
                         );
                         return;
                       }
                       if (category.isEmpty || desc.isEmpty) {
                         ScaffoldMessenger.of(ctx).showSnackBar(
-                          const SnackBar(content: Text('Preencha categoria e descrição.')),
+                          const SnackBar(
+                            content: Text('Preencha categoria e descrição.'),
+                          ),
                         );
                         return;
                       }
@@ -1357,13 +1572,21 @@ class _FinancialDashboardViewState
                         Navigator.pop(dialogCtx);
 
                         // Refresh providers
-                        ref.invalidate(partnerFinancialEntriesProvider(_filterParams));
-                        ref.invalidate(partnerFilteredFinancialSummaryProvider(_filterParams));
+                        ref.invalidate(
+                          partnerFinancialEntriesProvider(_filterParams),
+                        );
+                        ref.invalidate(
+                          partnerFilteredFinancialSummaryProvider(
+                            _filterParams,
+                          ),
+                        );
 
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
-                              content: Text('Lançamento de ${entryType == 'income' ? 'receita' : 'despesa'} criado com sucesso!'),
+                              content: Text(
+                                'Lançamento de ${entryType == 'income' ? 'receita' : 'despesa'} criado com sucesso!',
+                              ),
                               backgroundColor: Colors.green,
                             ),
                           );
@@ -1372,13 +1595,22 @@ class _FinancialDashboardViewState
                         setDialogState(() => isSaving = false);
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Erro ao salvar lançamento: $e')),
+                            SnackBar(
+                              content: Text('Erro ao salvar lançamento: $e'),
+                            ),
                           );
                         }
                       }
                     },
               child: isSaving
-                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
                   : const Text('Salvar Lançamento'),
             ),
           ],
@@ -1394,7 +1626,8 @@ class _FinancialDashboardViewState
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
         builder: (ctx, setModalState) {
-          final centers = ref.watch(partnerCostCentersProvider).asData?.value ?? [];
+          final centers =
+              ref.watch(partnerCostCentersProvider).asData?.value ?? [];
           return AlertDialog(
             title: Row(
               children: [
@@ -1438,21 +1671,38 @@ class _FinancialDashboardViewState
 
                         return ListTile(
                           contentPadding: EdgeInsets.zero,
-                          title: Text('$name ${code != null ? '($code)' : ''}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                          title: Text(
+                            '$name ${code != null ? '($code)' : ''}',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
                           subtitle: Text('Tipo: $typeLabel'),
                           trailing: IconButton(
-                            icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
+                            icon: const Icon(
+                              Icons.delete_outline,
+                              color: Colors.red,
+                              size: 20,
+                            ),
                             tooltip: 'Desativar',
                             onPressed: () async {
                               final confirm = await showDialog<bool>(
                                 context: ctx,
                                 builder: (_) => AlertDialog(
-                                  title: const Text('Desativar Centro de Custo?'),
-                                  content: Text('Deseja realmente desativar o centro de custo "$name"?'),
+                                  title: const Text(
+                                    'Desativar Centro de Custo?',
+                                  ),
+                                  content: Text(
+                                    'Deseja realmente desativar o centro de custo "$name"?',
+                                  ),
                                   actions: [
-                                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.pop(ctx, false),
+                                      child: const Text('Cancelar'),
+                                    ),
                                     FilledButton(
-                                      style: FilledButton.styleFrom(backgroundColor: Colors.red),
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: Colors.red,
+                                      ),
                                       onPressed: () => Navigator.pop(ctx, true),
                                       child: const Text('Desativar'),
                                     ),
@@ -1460,9 +1710,14 @@ class _FinancialDashboardViewState
                                 ),
                               );
                               if (confirm == true) {
-                                final token = ref.read(authProvider).accessToken;
+                                final token = ref
+                                    .read(authProvider)
+                                    .accessToken;
                                 if (token != null) {
-                                  await deactivatePartnerCostCenter(token: token, costCenterId: cc['id'] as String);
+                                  await deactivatePartnerCostCenter(
+                                    token: token,
+                                    costCenterId: cc['id'] as String,
+                                  );
                                   ref.invalidate(partnerCostCentersProvider);
                                   setModalState(() {});
                                 }
@@ -1524,9 +1779,18 @@ class _FinancialDashboardViewState
                 ),
                 initialValue: type,
                 items: const [
-                  DropdownMenuItem(value: 'both', child: Text('Receitas e Despesas (Misto)')),
-                  DropdownMenuItem(value: 'expense', child: Text('Apenas Despesas')),
-                  DropdownMenuItem(value: 'revenue', child: Text('Apenas Receitas')),
+                  DropdownMenuItem(
+                    value: 'both',
+                    child: Text('Receitas e Despesas (Misto)'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'expense',
+                    child: Text('Apenas Despesas'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'revenue',
+                    child: Text('Apenas Receitas'),
+                  ),
                 ],
                 onChanged: (val) {
                   if (val != null) setDialogState(() => type = val);
@@ -1546,7 +1810,9 @@ class _FinancialDashboardViewState
                       final name = nameCtrl.text.trim();
                       if (name.isEmpty) {
                         ScaffoldMessenger.of(ctx).showSnackBar(
-                          const SnackBar(content: Text('Informe o nome do centro de custo.')),
+                          const SnackBar(
+                            content: Text('Informe o nome do centro de custo.'),
+                          ),
                         );
                         return;
                       }
@@ -1559,7 +1825,9 @@ class _FinancialDashboardViewState
                         await createPartnerCostCenter(
                           token: token,
                           name: name,
-                          code: codeCtrl.text.trim().isNotEmpty ? codeCtrl.text.trim() : null,
+                          code: codeCtrl.text.trim().isNotEmpty
+                              ? codeCtrl.text.trim()
+                              : null,
                           type: type,
                         );
 
@@ -1569,20 +1837,36 @@ class _FinancialDashboardViewState
                         ref.invalidate(partnerCostCentersProvider);
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Centro de custo criado com sucesso!'), backgroundColor: Colors.green),
+                            const SnackBar(
+                              content: Text(
+                                'Centro de custo criado com sucesso!',
+                              ),
+                              backgroundColor: Colors.green,
+                            ),
                           );
                         }
                       } catch (e) {
                         setDialogState(() => isSaving = false);
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Erro ao criar centro de custo: $e')),
+                            SnackBar(
+                              content: Text(
+                                'Erro ao criar centro de custo: $e',
+                              ),
+                            ),
                           );
                         }
                       }
                     },
               child: isSaving
-                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
                   : const Text('Criar Centro de Custo'),
             ),
           ],
@@ -1594,18 +1878,18 @@ class _FinancialDashboardViewState
   String _money(double value) => 'R\$ ${value.toStringAsFixed(2)}';
 
   String _paymentText(String p) => switch (p) {
-        'paid' => 'Pago',
-        'pending' => 'Pendente',
-        'refunded' => 'Estornado',
-        'refunded_pending' => 'Estorno pendente',
-        'failed' => 'Falhou',
-        'pix' => 'PIX',
-        'cash' => 'Dinheiro',
-        'credit_card' => 'Cartão de Crédito',
-        'debit_card' => 'Cartão de Débito',
-        'bank_transfer' => 'Transferência',
-        _ => p,
-      };
+    'paid' => 'Pago',
+    'pending' => 'Pendente',
+    'refunded' => 'Estornado',
+    'refunded_pending' => 'Estorno pendente',
+    'failed' => 'Falhou',
+    'pix' => 'PIX',
+    'cash' => 'Dinheiro',
+    'credit_card' => 'Cartão de Crédito',
+    'debit_card' => 'Cartão de Débito',
+    'bank_transfer' => 'Transferência',
+    _ => p,
+  };
 }
 
 class _ReservationRow extends StatelessWidget {
@@ -1615,12 +1899,16 @@ class _ReservationRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isPaid = item.paymentStatus == 'paid';
-    final isRefunded = item.paymentStatus == 'refunded' || item.paymentStatus == 'refunded_pending';
+    final isRefunded =
+        item.paymentStatus == 'refunded' ||
+        item.paymentStatus == 'refunded_pending';
     final isCancelled = item.status == 'cancelled';
 
     final Color statusColor = isRefunded
         ? Colors.red
-        : (isPaid ? Colors.green : (isCancelled ? Colors.amber.shade800 : Colors.blue));
+        : (isPaid
+              ? Colors.green
+              : (isCancelled ? Colors.amber.shade800 : Colors.blue));
 
     return Card(
       elevation: 0.5,
@@ -1629,7 +1917,9 @@ class _ReservationRow extends StatelessWidget {
         leading: CircleAvatar(
           backgroundColor: statusColor.withValues(alpha: 0.12),
           foregroundColor: statusColor,
-          child: Icon(isRefunded ? Icons.undo : (isPaid ? Icons.check : Icons.schedule)),
+          child: Icon(
+            isRefunded ? Icons.undo : (isPaid ? Icons.check : Icons.schedule),
+          ),
         ),
         title: Text(
           '${item.parkingName} · ${item.vehiclePlate ?? 'Sem placa'}',
@@ -1645,7 +1935,11 @@ class _ReservationRow extends StatelessWidget {
           children: [
             Text(
               'R\$ ${item.finalTotal.toStringAsFixed(2)}',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: isRefunded ? Colors.red : null),
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 15,
+                color: isRefunded ? Colors.red : null,
+              ),
             ),
             if (item.platformFeeAmount > 0)
               Text(
@@ -1662,21 +1956,21 @@ class _ReservationRow extends StatelessWidget {
       '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
 
   String _statusText(String s) => switch (s) {
-        'pre_reserved' => 'Pré-reserva',
-        'confirmed' => 'Confirmada',
-        'checked_in' => 'Em andamento',
-        'completed' => 'Finalizada',
-        'cancelled' => 'Cancelada',
-        'expired' => 'Expirada',
-        _ => s,
-      };
+    'pre_reserved' => 'Pré-reserva',
+    'confirmed' => 'Confirmada',
+    'checked_in' => 'Em andamento',
+    'completed' => 'Finalizada',
+    'cancelled' => 'Cancelada',
+    'expired' => 'Expirada',
+    _ => s,
+  };
 
   String _paymentText(String p) => switch (p) {
-        'paid' => 'Pago',
-        'pending' => 'Pendente',
-        'refunded' => 'Estornado',
-        'refunded_pending' => 'Estorno pendente',
-        'failed' => 'Falhou',
-        _ => p,
-      };
+    'paid' => 'Pago',
+    'pending' => 'Pendente',
+    'refunded' => 'Estornado',
+    'refunded_pending' => 'Estorno pendente',
+    'failed' => 'Falhou',
+    _ => p,
+  };
 }

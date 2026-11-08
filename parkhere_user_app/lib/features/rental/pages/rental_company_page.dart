@@ -160,149 +160,239 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
     await showDialog<void>(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Nova reserva de locação'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+        builder: (context, setDialogState) {
+          final days = range == null
+              ? 0
+              : range!.end.difference(range!.start).inDays + 1;
+          final daily =
+              ((plan?['price_per_day'] ?? vehicle?['price_per_day']) as num?)
+                  ?.toDouble() ??
+              0;
+          final estimate = days * daily;
+          return AlertDialog(
+            insetPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 24,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+            ),
+            title: Row(
               children: [
-                DropdownButtonFormField<Map<String, dynamic>>(
-                  initialValue: vehicle,
-                  decoration: const InputDecoration(labelText: 'Veículo'),
-                  items: [
-                    for (final item in data.vehicles)
-                      DropdownMenuItem(
-                        value: item,
-                        child: Text(
-                          '${item['brand'] ?? ''} ${item['model'] ?? ''}',
-                        ),
-                      ),
-                  ],
-                  onChanged: (value) => setDialogState(() => vehicle = value),
-                ),
-                if (data.plans.isNotEmpty)
-                  DropdownButtonFormField<Map<String, dynamic>>(
-                    initialValue: plan,
-                    decoration: const InputDecoration(labelText: 'Plano'),
-                    items: [
-                      for (final item in data.plans)
-                        DropdownMenuItem(
-                          value: item,
-                          child: Text(item['name'] as String? ?? 'Plano'),
-                        ),
-                    ],
-                    onChanged: (value) => setDialogState(() => plan = value),
-                  ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    final picked = await showDateRangePicker(
-                      context: context,
-                      firstDate: DateTime.now(),
-                      lastDate: DateTime.now().add(const Duration(days: 365)),
-                      initialDateRange: range,
-                    );
-                    if (picked != null) {
-                      final pickup = await showTimePicker(
-                        context: context,
-                        initialTime: pickupTime ?? TimeOfDay.now(),
-                        helpText: 'Horário de retirada',
-                      );
-                      if (pickup == null || !context.mounted) return;
-                      final returned = await showTimePicker(
-                        context: context,
-                        initialTime: returnTime ?? pickup,
-                        helpText: 'Horário de devolução',
-                      );
-                      if (returned != null)
-                        setDialogState(() {
-                          range = picked;
-                          pickupTime = pickup;
-                          returnTime = returned;
-                        });
-                    }
-                  },
-                  icon: const Icon(Icons.date_range),
-                  label: Text(
-                    range == null
-                        ? 'Escolher data e horário'
-                        : '${_dateTime(range!.start, pickupTime)} até ${_dateTime(range!.end, returnTime)}',
-                  ),
+                const CircleAvatar(child: Icon(Icons.directions_car_filled)),
+                const SizedBox(width: 12),
+                const Expanded(child: Text('Nova reserva de locação')),
+                IconButton(
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close),
                 ),
               ],
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancelar'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560, maxHeight: 560),
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Card(
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.surfaceContainerHighest,
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.info_outline),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'Escolha o veículo, plano e período. O valor é calculado antes de confirmar.',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<Map<String, dynamic>>(
+                      initialValue: vehicle,
+                      decoration: const InputDecoration(labelText: 'Veículo'),
+                      items: [
+                        for (final item in data.vehicles)
+                          DropdownMenuItem(
+                            value: item,
+                            child: Text(
+                              '${item['brand'] ?? ''} ${item['model'] ?? ''}',
+                            ),
+                          ),
+                      ],
+                      onChanged: (value) =>
+                          setDialogState(() => vehicle = value),
+                    ),
+                    if (data.plans.isNotEmpty)
+                      DropdownButtonFormField<Map<String, dynamic>>(
+                        initialValue: plan,
+                        decoration: const InputDecoration(labelText: 'Plano'),
+                        items: [
+                          for (final item in data.plans)
+                            DropdownMenuItem(
+                              value: item,
+                              child: Text(item['name'] as String? ?? 'Plano'),
+                            ),
+                        ],
+                        onChanged: (value) =>
+                            setDialogState(() => plan = value),
+                      ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final picked = await showDateRangePicker(
+                          context: context,
+                          firstDate: DateTime.now(),
+                          lastDate: DateTime.now().add(
+                            const Duration(days: 365),
+                          ),
+                          initialDateRange: range,
+                        );
+                        if (picked != null) {
+                          final pickup = await showTimePicker(
+                            context: context,
+                            initialTime: pickupTime ?? TimeOfDay.now(),
+                            helpText: 'Horário de retirada',
+                          );
+                          if (pickup == null || !context.mounted) return;
+                          final returned = await showTimePicker(
+                            context: context,
+                            initialTime: returnTime ?? pickup,
+                            helpText: 'Horário de devolução',
+                          );
+                          if (returned != null)
+                            setDialogState(() {
+                              range = picked;
+                              pickupTime = pickup;
+                              returnTime = returned;
+                            });
+                        }
+                      },
+                      icon: const Icon(Icons.date_range),
+                      label: Text(
+                        range == null
+                            ? 'Escolher data e horário'
+                            : '${_dateTime(range!.start, pickupTime)} até ${_dateTime(range!.end, returnTime)}',
+                      ),
+                    ),
+                    if (days > 0) ...[
+                      const SizedBox(height: 12),
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '$days ${days == 1 ? 'diária' : 'diárias'}',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  Text(
+                                    'R\$ ${daily.toStringAsFixed(2)} / dia',
+                                    style: const TextStyle(
+                                      color: Colors.black54,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Text(
+                                'R\$ ${estimate.toStringAsFixed(2)}',
+                                style: Theme.of(context).textTheme.titleLarge
+                                    ?.copyWith(fontWeight: FontWeight.w800),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
-            FilledButton(
-              onPressed:
-                  range == null ||
-                      vehicle == null ||
-                      pickupTime == null ||
-                      returnTime == null
-                  ? null
-                  : () async {
-                      try {
-                        final start = DateTime(
-                          range!.start.year,
-                          range!.start.month,
-                          range!.start.day,
-                          pickupTime!.hour,
-                          pickupTime!.minute,
-                        );
-                        final end = DateTime(
-                          range!.end.year,
-                          range!.end.month,
-                          range!.end.day,
-                          returnTime!.hour,
-                          returnTime!.minute,
-                        );
-                        if (!end.isAfter(start)) {
-                          if (context.mounted)
-                            ScaffoldMessenger.of(context).showSnackBar(
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed:
+                    range == null ||
+                        vehicle == null ||
+                        pickupTime == null ||
+                        returnTime == null
+                    ? null
+                    : () async {
+                        try {
+                          final start = DateTime(
+                            range!.start.year,
+                            range!.start.month,
+                            range!.start.day,
+                            pickupTime!.hour,
+                            pickupTime!.minute,
+                          );
+                          final end = DateTime(
+                            range!.end.year,
+                            range!.end.month,
+                            range!.end.day,
+                            returnTime!.hour,
+                            returnTime!.minute,
+                          );
+                          if (!end.isAfter(start)) {
+                            if (context.mounted)
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'A devolução deve ser posterior à retirada.',
+                                  ),
+                                ),
+                              );
+                            return;
+                          }
+                          await _service.reserve(
+                            companyId: companyId,
+                            vehicleId: vehicle!['id'] as String,
+                            planId: plan?['id'] as String?,
+                            start: start,
+                            end: end,
+                            token: token,
+                          );
+                          if (context.mounted) Navigator.pop(context);
+                          if (mounted)
+                            ScaffoldMessenger.of(this.context).showSnackBar(
                               const SnackBar(
                                 content: Text(
-                                  'A devolução deve ser posterior à retirada.',
+                                  'Reserva criada. O contrato será disponibilizado na próxima etapa.',
                                 ),
                               ),
                             );
-                          return;
+                        } catch (error) {
+                          if (context.mounted)
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Não foi possível reservar: $error',
+                                ),
+                              ),
+                            );
                         }
-                        await _service.reserve(
-                          companyId: companyId,
-                          vehicleId: vehicle!['id'] as String,
-                          planId: plan?['id'] as String?,
-                          start: start,
-                          end: end,
-                          token: token,
-                        );
-                        if (context.mounted) Navigator.pop(context);
-                        if (mounted)
-                          ScaffoldMessenger.of(this.context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Reserva criada. O contrato será disponibilizado na próxima etapa.',
-                              ),
-                            ),
-                          );
-                      } catch (error) {
-                        if (context.mounted)
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                'Não foi possível reservar: $error',
-                              ),
-                            ),
-                          );
-                      }
-                    },
-              child: const Text('Criar reserva'),
-            ),
-          ],
-        ),
+                      },
+                child: const Text('Criar reserva'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

@@ -43,7 +43,7 @@ from app.modules.platform_fees.models import AdminAuditLog
 from app.modules.platform_fees.feature_catalog import feature_by_key, features_for_service_type
 from app.modules.tenants.models.tenant_models import Tenant
 from app.modules.partners.document_models import PartnerDocument
-from app.modules.rentals.models import RentalCompany
+from app.modules.rentals.models import RentalCompany, RentalReservation
 from app.modules.payments.models import PartnerPaymentAccount, PartnerFeeDebt, PartnerFeeSettlement, PaymentTransaction
 from app.modules.reservations.service import (
     calculate_checkout_excess,
@@ -1426,6 +1426,8 @@ async def get_partner_financial_summary(
     start_date: str | None = None,
     end_date: str | None = None,
     parking_id: str | None = None,
+    rental_company_id: str | None = None,
+    service_type: str | None = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -1471,7 +1473,7 @@ async def get_partner_financial_summary(
     if end_time:
         res_query = res_query.where(Reservation.created_at <= end_time)
 
-    reservations = (await db.scalars(res_query)).all()
+    reservations = [] if service_type == "vehicle_rental" else (await db.scalars(res_query)).all()
 
     parking_paid = [r for r in reservations if r.payment_status == 'paid']
     parking_refunded = [r for r in reservations if r.payment_status in ('refunded', 'refunded_pending')]
@@ -1482,7 +1484,28 @@ async def get_partner_financial_summary(
     parking_fees = sum(r.platform_fee_amount or 0 for r in parking_paid)
     parking_net = round(parking_revenue - parking_refunds - parking_fees, 2)
 
-    # 2. Convenience sales query
+    # 2. Rental reservations query (kept separate from parking units)
+    rental_query = (
+        select(RentalReservation)
+        .join(RentalCompany, RentalCompany.id == RentalReservation.company_id)
+        .where(RentalCompany.tenant_id == current_user.tenant_id)
+    )
+    if rental_company_id:
+        rental_query = rental_query.where(RentalReservation.company_id == rental_company_id)
+    if start_time:
+        rental_query = rental_query.where(RentalReservation.created_at >= start_time)
+    if end_time:
+        rental_query = rental_query.where(RentalReservation.created_at <= end_time)
+    rental_reservations = [] if service_type == "parking" else (await db.scalars(rental_query)).all()
+    rental_paid = [r for r in rental_reservations if r.payment_status == "paid"]
+    rental_refunded = [r for r in rental_reservations if r.payment_status in ("refunded", "refunded_pending")]
+    rental_cancelled = [r for r in rental_reservations if r.status == "cancelled"]
+    rental_revenue = sum(float(r.final_total or r.total_price or 0) for r in rental_paid)
+    rental_refunds = sum(float(r.final_total or r.total_price or 0) for r in rental_refunded)
+    rental_fees = sum(float(r.platform_fee_amount or 0) for r in rental_paid)
+    rental_net = round(rental_revenue - rental_refunds - rental_fees, 2)
+
+    # 3. Convenience sales query
     conv_query = select(ParkingConvenienceSale).where(
         ParkingConvenienceSale.tenant_id == current_user.tenant_id
     )
@@ -1493,7 +1516,7 @@ async def get_partner_financial_summary(
     if end_time:
         conv_query = conv_query.where(ParkingConvenienceSale.created_at <= end_time)
 
-    conv_sales = (await db.scalars(conv_query)).all()
+    conv_sales = [] if service_type not in (None, "parking") else (await db.scalars(conv_query)).all()
 
     conv_completed = [s for s in conv_sales if getattr(s, 'status', 'completed') != 'cancelled']
     conv_cancelled = [s for s in conv_sales if getattr(s, 'status', 'completed') == 'cancelled']
@@ -1503,7 +1526,7 @@ async def get_partner_financial_summary(
     conv_cancelled_amount = sum(s.total_amount or 0 for s in conv_cancelled)
     conv_net = round(conv_revenue - conv_cancelled_amount, 2)
 
-    # 3. Manual Financial Entries (Entradas e Saídas manuais por centro de custo)
+    # 4. Manual Financial Entries (Entradas e Saídas manuais por centro de custo)
     entries_query = select(FinancialEntry).where(
         FinancialEntry.tenant_id == current_user.tenant_id,
         FinancialEntry.status == "completed",
@@ -1519,7 +1542,7 @@ async def get_partner_financial_summary(
     manual_income_total = sum(e.amount for e in manual_incomes)
     manual_expense_total = sum(e.amount for e in manual_expenses)
 
-    # 4. Cash Bleeds (Sangrias de caixa realizadas)
+    # 5. Cash Bleeds (Sangrias de caixa realizadas)
     bleeds_query = select(PartnerCashBleed).where(PartnerCashBleed.tenant_id == current_user.tenant_id)
     if start_time:
         bleeds_query = bleeds_query.where(PartnerCashBleed.created_at >= start_time)
@@ -1528,11 +1551,13 @@ async def get_partner_financial_summary(
     cash_bleeds = (await db.scalars(bleeds_query)).all()
     cash_bleeds_total = sum(b.amount for b in cash_bleeds)
 
-    # 5. Consolidated totals
-    total_gross = round(parking_revenue + conv_revenue + manual_income_total, 2)
-    total_refunds = round(parking_refunds + conv_cancelled_amount, 2)
+    # 6. Consolidated totals. Rental is intentionally additive and never
+    # mixed into the parking/convenience buckets, so matrix/branch reports
+    # can reconcile each service independently.
+    total_gross = round(parking_revenue + rental_revenue + conv_revenue + manual_income_total, 2)
+    total_refunds = round(parking_refunds + rental_refunds + conv_cancelled_amount, 2)
     total_expenses = round(manual_expense_total, 2)
-    total_fees = round(parking_fees, 2)
+    total_fees = round(parking_fees + rental_fees, 2)
     total_net = round(total_gross - total_refunds - total_expenses - total_fees, 2)
 
     return {
@@ -1559,6 +1584,16 @@ async def get_partner_financial_summary(
             "net_revenue": conv_net,
             "average_ticket": round(conv_revenue / len(conv_completed), 2) if conv_completed else 0.0,
         },
+        "rental": {
+            "paid_count": len(rental_paid),
+            "refunded_count": len(rental_refunded),
+            "cancelled_count": len(rental_cancelled),
+            "gross_revenue": round(rental_revenue, 2),
+            "refunds_amount": round(rental_refunds, 2),
+            "platform_fees": round(rental_fees, 2),
+            "net_revenue": rental_net,
+            "average_ticket": round(rental_revenue / len(rental_paid), 2) if rental_paid else 0.0,
+        },
         "manual_entries": {
             "income_count": len(manual_incomes),
             "expense_count": len(manual_expenses),
@@ -1574,7 +1609,12 @@ async def get_partner_financial_summary(
             "total_platform_fees": total_fees,
             "total_net_revenue": total_net,
             "cash_bleeds_total": round(cash_bleeds_total, 2),
-            "total_operations": len(parking_paid) + len(conv_completed) + len(manual_entries),
+            "total_operations": len(parking_paid) + len(rental_paid) + len(conv_completed) + len(manual_entries),
+        },
+        "filters": {
+            "service_type": service_type,
+            "parking_id": parking_id,
+            "rental_company_id": rental_company_id,
         },
     }
 

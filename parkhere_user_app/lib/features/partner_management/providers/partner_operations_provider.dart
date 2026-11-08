@@ -56,12 +56,14 @@ class FinancialFilterParams {
   final String? startDate;
   final String? endDate;
   final String? parkingId;
+  final String? serviceType;
 
   const FinancialFilterParams({
     this.periodDays,
     this.startDate,
     this.endDate,
     this.parkingId,
+    this.serviceType,
   });
 
   @override
@@ -72,15 +74,23 @@ class FinancialFilterParams {
           periodDays == other.periodDays &&
           startDate == other.startDate &&
           endDate == other.endDate &&
-          parkingId == other.parkingId;
+          parkingId == other.parkingId &&
+          serviceType == other.serviceType;
 
   @override
   int get hashCode =>
-      periodDays.hashCode ^ startDate.hashCode ^ endDate.hashCode ^ parkingId.hashCode;
+      periodDays.hashCode ^
+      startDate.hashCode ^
+      endDate.hashCode ^
+      parkingId.hashCode ^
+      serviceType.hashCode;
 }
 
 final partnerFilteredFinancialSummaryProvider =
-    FutureProvider.family<Map<String, dynamic>, FinancialFilterParams>((ref, params) async {
+    FutureProvider.family<Map<String, dynamic>, FinancialFilterParams>((
+      ref,
+      params,
+    ) async {
       final token = ref.read(authProvider).accessToken;
       if (token == null) throw Exception('Sessao expirada. Entre novamente.');
 
@@ -91,7 +101,10 @@ final partnerFilteredFinancialSummaryProvider =
       } else if (params.periodDays != null) {
         queryParams.add('period_days=${params.periodDays}');
       }
-      if (params.parkingId != null) queryParams.add('parking_id=${params.parkingId}');
+      if (params.parkingId != null)
+        queryParams.add('parking_id=${params.parkingId}');
+      if (params.serviceType != null)
+        queryParams.add('service_type=${params.serviceType}');
 
       final qs = queryParams.isNotEmpty ? '?${queryParams.join('&')}' : '';
       return ApiService().getAuthorizedMap(
@@ -100,20 +113,24 @@ final partnerFilteredFinancialSummaryProvider =
       );
     });
 
-final partnerCostCentersProvider =
-    FutureProvider<List<Map<String, dynamic>>>((ref) async {
-      final token = ref.read(authProvider).accessToken;
-      if (token == null) throw Exception('Sessao expirada. Entre novamente.');
+final partnerCostCentersProvider = FutureProvider<List<Map<String, dynamic>>>((
+  ref,
+) async {
+  final token = ref.read(authProvider).accessToken;
+  if (token == null) throw Exception('Sessao expirada. Entre novamente.');
 
-      final res = await ApiService().getAuthorized(
-        '/partners/financial/cost-centers',
-        token,
-      );
-      return res.whereType<Map<String, dynamic>>().toList();
-    });
+  final res = await ApiService().getAuthorized(
+    '/partners/financial/cost-centers',
+    token,
+  );
+  return res.whereType<Map<String, dynamic>>().toList();
+});
 
 final partnerFinancialEntriesProvider =
-    FutureProvider.family<List<Map<String, dynamic>>, FinancialFilterParams>((ref, params) async {
+    FutureProvider.family<List<Map<String, dynamic>>, FinancialFilterParams>((
+      ref,
+      params,
+    ) async {
       final token = ref.read(authProvider).accessToken;
       if (token == null) throw Exception('Sessao expirada. Entre novamente.');
 

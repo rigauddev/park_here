@@ -1,4 +1,5 @@
 from datetime import datetime
+import json
 from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -171,6 +172,30 @@ class ReservationOut(BaseModel):
     km_end: int | None = None
     created_at: datetime
     updated_at: datetime
+
+    @field_validator("platform_fee_snapshot", mode="before")
+    @classmethod
+    def normalize_fee_snapshot(cls, value):
+        if value in (None, ""):
+            return []
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except json.JSONDecodeError:
+                return []
+        return value if isinstance(value, list) else []
+
+    @field_validator("extras", mode="before")
+    @classmethod
+    def normalize_extras(cls, value):
+        if value in (None, ""):
+            return None
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except json.JSONDecodeError:
+                return None
+        return value if isinstance(value, dict) else None
 
 class CheckinCreate(BaseModel):
     reservation_id: str

@@ -1151,13 +1151,15 @@ e credenciais apenas no backend.
 ## Gestão Financeira Pro: Centros de Custo e Lançamentos Manuais
 
 ### 1. `GET /partners/financial-summary`
-- Parâmetros opcionais: `start_date` (YYYY-MM-DD), `end_date` (YYYY-MM-DD), `period_days` (inteiro) e `parking_id`.
+- Parâmetros opcionais: `start_date` (YYYY-MM-DD), `end_date` (YYYY-MM-DD), `period_days` (inteiro), `parking_id`, `rental_company_id` e `service_type` (`parking` ou `vehicle_rental`).
 - `parking_id` filtra simultaneamente as receitas de reservas e as vendas de conveniência daquela unidade; sem o filtro, o resumo permanece consolidado para todo o tenant.
 - Se omitidos, o padrão é o **mês calendário atual** (do primeiro ao último dia).
 - Response inclui:
   - `consolidated`: Receita bruta combinada, estornos, taxas da plataforma, receita líquida real e número de operações.
   - `parking`: Faturamento de vagas, estornos, taxas e ticket médio.
+  - `rental`: Reservas de locação pagas, estornos, taxas da plataforma, receita líquida e ticket médio.
   - `convenience`: Vendas no balcão, descontos, cancelamentos e receita líquida.
+  - `filters`: filtros aplicados ao resumo. O consolidado soma os serviços, mas cada bloco permanece separado para conciliação por matriz/filial.
   - `manual_entries`: `total_income`, `total_expense`, `incomes_count`, `expenses_count`.
   - `cash_bleeds`: `total_amount`, `count`.
 
