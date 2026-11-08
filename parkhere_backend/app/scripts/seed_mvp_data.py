@@ -605,6 +605,35 @@ async def seed_homologation_valenca():
                 billing_prices=json.dumps({"monthly": price, "annual": price * 10}),
                 notes="Homologação Cotia",
             ))
+        # No ambiente de homologação todos os parceiros começam com os
+        # módulos pagos liberados, para que o QA consiga percorrer o fluxo
+        # inteiro sem depender de aprovação manual de entitlement.
+        homologation_tenants = [
+            tenant.id, rental_tenant.id, hybrid_tenant.id, cotia_tenant.id,
+            *(guide_tenant.id for guide_tenant in guide_tenants),
+        ]
+        for tenant_id in homologation_tenants:
+            for feature_key, price in (
+                ("financial_management", 49.90),
+                ("dashboard", 39.90),
+                ("convenience", 29.90),
+                ("rental_management", 49.90),
+                ("rental_operations", 69.90),
+            ):
+                entitlement = await db.scalar(select(PartnerFeatureEntitlement).where(
+                    PartnerFeatureEntitlement.tenant_id == tenant_id,
+                    PartnerFeatureEntitlement.feature_key == feature_key,
+                ))
+                if entitlement is None:
+                    entitlement = PartnerFeatureEntitlement(
+                        tenant_id=tenant_id, feature_key=feature_key, price=price,
+                        billing_period="monthly",
+                        billing_prices=json.dumps({"monthly": price, "annual": price * 10}),
+                        notes="Homologação: funcionalidade liberada",
+                    )
+                    db.add(entitlement)
+                entitlement.is_enabled = True
+                entitlement.is_paid = True
         await ensure_seed_reservations(db, commit=False)
         await db.commit()
         print("Seed de homologação criado: estacionamento, locadora, dois guias, empresa híbrida e cenários de reservas.")

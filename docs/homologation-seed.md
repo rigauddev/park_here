@@ -17,6 +17,9 @@ O seed local cria um cenário pequeno e repetível para os testes manuais:
   valida a busca manual por cidade e a descoberta de serviços em raio de 10 km.
 - a locadora de Cotia possui reservas pendente, em check-in e concluída, para
   validar pagamento, vistoria e checkout.
+- todos os parceiros do seed recebem entitlements pagos habilitados no ambiente
+  de homologação (dashboard, financeiro, conveniência e locação), permitindo
+  testar as telas sem uma compra real.
 
 Para recriar o banco de dados de teste (a migração deve estar aplicada):
 
