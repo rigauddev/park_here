@@ -23,6 +23,16 @@ from app.core.mfa_service import (
 )
 from app.core.email_service import EmailService
 from app.core.sms_service import SMSService
+import re
+
+
+def _normalize_phone(value: str | None) -> str | None:
+    if value is None:
+        return None
+    digits = re.sub(r"\D", "", value)
+    if digits.startswith("55") and len(digits) in {12, 13}:
+        digits = digits[2:]
+    return digits or None
 
 class AuthService:
     DEV_EMAIL_CODE = "000000"
@@ -40,6 +50,9 @@ class AuthService:
     ):
 
         try:
+            phone = _normalize_phone(phone)
+            if phone and await db.scalar(select(User.id).where(User.phone == phone)):
+                raise HTTPException(status_code=409, detail="Telefone já cadastrado")
 
             tenant = Tenant(
                 name=tenant_name,
@@ -86,6 +99,9 @@ class AuthService:
         if existing.scalar_one_or_none():
             from fastapi import HTTPException
             raise HTTPException(status_code=409, detail="Email already registered")
+        phone = _normalize_phone(data.phone)
+        if phone and await db.scalar(select(User.id).where(User.phone == phone)):
+            raise HTTPException(status_code=409, detail="Telefone já cadastrado")
 
         tenant = Tenant(
             name=data.company_name,
@@ -103,7 +119,7 @@ class AuthService:
             firt_name=data.responsible_name.split(" ")[0],
             email=normalized_email,
             password_hash=hash_password(data.password),
-            phone=data.phone,
+            phone=phone,
             role=(
                 UserRoleEnum.TOUR_GUIDE
                 if data.service_type == 'tour_guide'
@@ -154,11 +170,14 @@ class AuthService:
         if existing.scalar_one_or_none():
             from fastapi import HTTPException
             raise HTTPException(status_code=409, detail="E-mail já cadastrado")
+        phone = _normalize_phone(data.phone)
+        if phone and await db.scalar(select(User.id).where(User.phone == phone)):
+            raise HTTPException(status_code=409, detail="Telefone já cadastrado")
         # Criar customer
         user = User(
             name=data.name,
             firt_name=data.firt_name,
-            phone=data.phone,
+            phone=phone,
             email=data.email,
             password_hash=hash_password(data.password),
             role=UserRoleEnum.CUSTOMER

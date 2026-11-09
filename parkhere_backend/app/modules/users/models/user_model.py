@@ -19,7 +19,9 @@ class User(BaseModel):
     email = Column(String(255), nullable=False, unique=True)
     password_hash = Column(String(255), nullable=False)
 
-    phone = Column(String(20), nullable=True)
+    # Telefones são identificadores de contato únicos; o backend normaliza
+    # números brasileiros antes de persistir para evitar duplicidade por máscara.
+    phone = Column(String(20), nullable=True, unique=True)
     cpf = Column(String(14), nullable=True, unique=True)
 
     phone_verified = Column(Boolean, default=False)

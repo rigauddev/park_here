@@ -152,7 +152,9 @@ Primeiro bloco implementavel da fase de gestao:
 
 Todos exigem bearer token de parceiro/admin e isolamento por `tenant_id`. No MVP, `SUPER_ADMIN` pode usar endpoints tecnicos para suporte, mas a interface de admin do sistema deve ficar separada da interface do parceiro.
 
-`GET /partners/operators` pode ser usado por gestor e operador do tenant para listar equipe. `POST /partners/operators` exige `PARTNER_MANAGER`, aceite de termos, respeita o limite gratuito de 2 operadores e cria o operador sempre no mesmo `tenant_id` do parceiro gestor.
+`GET /partners/operators` pode ser usado por gestor e operador do tenant para listar equipe. `POST /partners/operators` exige `PARTNER_MANAGER`, aceite de termos, respeita o limite gratuito de 2 operadores por unidade/serviço e cria o operador sempre no mesmo `tenant_id` do parceiro gestor. O telefone é normalizado e único em toda a base; reutilização retorna `409`.
+
+Os endpoints de associação de equipe também atendem locadoras e guias. A gestão não exige mais que o perfil principal seja estacionamento; a escala vincula o operador à unidade específica do módulo (`parking_id` ou `rental_company_id`).
 
 ## Permissoes Do Parceiro
 

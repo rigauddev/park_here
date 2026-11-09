@@ -2209,9 +2209,14 @@ async def create_partner_operator(
         )
 
     normalized_email = data.email.strip().lower()
+    normalized_phone = re.sub(r"\D", "", data.phone or "") or None
+    if normalized_phone and normalized_phone.startswith("55") and len(normalized_phone) in {12, 13}:
+        normalized_phone = normalized_phone[2:]
     existing_result = await db.execute(select(User).where(User.email == normalized_email))
     if existing_result.scalar_one_or_none():
         raise HTTPException(status_code=409, detail="Email already registered")
+    if normalized_phone and await db.scalar(select(User.id).where(User.phone == normalized_phone)):
+        raise HTTPException(status_code=409, detail="Telefone já cadastrado")
     if data.cpf and await db.scalar(select(User.id).where(User.cpf == data.cpf)):
         raise HTTPException(status_code=409, detail="CPF já cadastrado")
 
@@ -2280,7 +2285,7 @@ async def create_partner_operator(
         firt_name=data.name.strip().split(" ")[0],
         email=normalized_email,
         password_hash=hash_password(data.password),
-        phone=data.phone,
+        phone=normalized_phone,
         cpf=data.cpf,
         phone_verified=False,
         email_verified=True,
@@ -2374,7 +2379,7 @@ async def upload_operator_package_receipt(
 
 @router.get("/operators/{operator_id}/parkings")
 async def operator_parkings(operator_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
-    await _ensure_parking_partner(db, current_user)
+    await _ensure_partner_manager(db, current_user)
     await _ensure_partner_feature(db, current_user, 'team_management')
     operator = await db.scalar(select(User).where(User.id == operator_id, User.tenant_id == current_user.tenant_id, User.role == UserRoleEnum.OPERATOR))
     if operator is None: raise HTTPException(status_code=404, detail="Operador não encontrado")
@@ -2383,7 +2388,7 @@ async def operator_parkings(operator_id: str, db: AsyncSession = Depends(get_db)
 
 @router.put("/operators/{operator_id}/parkings")
 async def assign_operator_parkings(operator_id: str, data: OperatorParkingAssignmentRequest, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
-    await _ensure_parking_partner(db, current_user)
+    await _ensure_partner_manager(db, current_user)
     await _ensure_partner_feature(db, current_user, 'team_management')
     operator = await db.scalar(select(User).where(User.id == operator_id, User.tenant_id == current_user.tenant_id, User.role == UserRoleEnum.OPERATOR))
     if operator is None: raise HTTPException(status_code=404, detail="Operador não encontrado")
