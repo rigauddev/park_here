@@ -82,7 +82,13 @@ class _PartnerManagementBody extends StatelessWidget {
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: unit.serviceType == 'vehicle_rental'
-                    ? () => _open(context, const RentalManagementPage())
+                    ? () => _open(
+                        context,
+                        RentalManagementPage(
+                          operatorMode: partner.role == 'operator',
+                          managementMode: partner.role != 'operator',
+                        ),
+                      )
                     : () => _open(context, const ParkingManagementPage()),
               ),
             ),
@@ -330,16 +336,12 @@ class _PartnerManagementBody extends StatelessWidget {
           ),
           _ManagementAction(
             icon: Icons.directions_car_filled,
-            title: 'Gestão de serviços',
+            title: 'Gestão da frota',
             description: 'Unidades, frota, grupos, planos e disponibilidade.',
-            onTap: () => _open(context, const RentalManagementPage()),
-            featureKey: 'rental_management',
-          ),
-          _ManagementAction(
-            icon: Icons.assignment_outlined,
-            title: 'Serviços',
-            description: 'Operação da frota e reservas de locação.',
-            onTap: () => _open(context, const RentalManagementPage()),
+            onTap: () => _open(
+              context,
+              const RentalManagementPage(managementMode: true),
+            ),
             featureKey: 'rental_management',
           ),
           _ManagementAction(

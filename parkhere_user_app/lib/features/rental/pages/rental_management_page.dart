@@ -4,12 +4,20 @@ import 'package:file_picker/file_picker.dart';
 import '../../../core/services/local_storage_service.dart';
 import '../services/rental_service.dart';
 
-/// Operação da locadora pelo gestor. O módulo usa endpoints próprios e não
-/// altera mapa, vagas ou reservas do estacionamento.
+/// Gestão e operação da locadora.
+///
+/// O modo de gestão concentra frota, grupos, tarifas e manutenção; o modo
+/// operacional concentra disponibilidade e reservas. Ambos usam endpoints
+/// próprios e não alteram mapa, vagas ou reservas do estacionamento.
 class RentalManagementPage extends StatefulWidget {
   final bool operatorMode;
+  final bool managementMode;
 
-  const RentalManagementPage({super.key, this.operatorMode = false});
+  const RentalManagementPage({
+    super.key,
+    this.operatorMode = false,
+    this.managementMode = false,
+  });
 
   @override
   State<RentalManagementPage> createState() => _RentalManagementPageState();
@@ -228,7 +236,9 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Operação da frota'),
+        title: Text(
+          widget.managementMode ? 'Gestão da frota' : 'Operação da frota',
+        ),
         actions: [
           IconButton(
             onPressed: () => setState(() => _future = _load()),
@@ -310,12 +320,16 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
                         style: Theme.of(context).textTheme.labelLarge,
                       ),
                       Text(
-                        'Operação da frota',
+                        widget.managementMode
+                            ? 'Gestão da frota'
+                            : 'Operação da frota',
                         style: Theme.of(context).textTheme.headlineMedium
                             ?.copyWith(fontWeight: FontWeight.w800),
                       ),
-                      const Text(
-                        'Disponibilidade, reservas e status dos veículos da unidade.',
+                      Text(
+                        widget.managementMode
+                            ? 'Cadastre veículos, grupos, tarifas e revisões da unidade.'
+                            : 'Disponibilidade, reservas e status dos veículos da unidade.',
                       ),
                     ],
                   ),
@@ -498,55 +512,57 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
                   : _vehicleList(vehicles),
               const SizedBox(height: 24),
               _maintenanceSection(context, data.maintenance, vehicles),
-              const SizedBox(height: 28),
-              _sectionHeader(
-                context,
-                'Reservas',
-                'Acompanhe as reservas por status de pagamento.',
-              ),
-              const SizedBox(height: 12),
-              if (compact)
-                Column(
-                  children: [
-                    _reservationPanel(
-                      context,
-                      'Confirmadas e pagas',
-                      paid,
-                      Colors.green,
-                    ),
-                    const SizedBox(height: 16),
-                    _reservationPanel(
-                      context,
-                      'Aguardando pagamento',
-                      pending,
-                      Colors.orange,
-                    ),
-                  ],
-                )
-              else
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: _reservationPanel(
+              if (!widget.managementMode) ...[
+                const SizedBox(height: 28),
+                _sectionHeader(
+                  context,
+                  'Reservas',
+                  'Acompanhe as reservas por status de pagamento.',
+                ),
+                const SizedBox(height: 12),
+                if (compact)
+                  Column(
+                    children: [
+                      _reservationPanel(
                         context,
                         'Confirmadas e pagas',
                         paid,
                         Colors.green,
                       ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: _reservationPanel(
+                      const SizedBox(height: 16),
+                      _reservationPanel(
                         context,
                         'Aguardando pagamento',
                         pending,
                         Colors.orange,
                       ),
-                    ),
-                  ],
-                ),
-              const SizedBox(height: 18),
+                    ],
+                  )
+                else
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: _reservationPanel(
+                          context,
+                          'Confirmadas e pagas',
+                          paid,
+                          Colors.green,
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: _reservationPanel(
+                          context,
+                          'Aguardando pagamento',
+                          pending,
+                          Colors.orange,
+                        ),
+                      ),
+                    ],
+                  ),
+                const SizedBox(height: 18),
+              ],
               if (!widget.operatorMode)
                 OutlinedButton.icon(
                   onPressed: _createCompany,
