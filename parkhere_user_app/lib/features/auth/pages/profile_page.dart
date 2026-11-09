@@ -78,7 +78,9 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          isPartner ? 'Parceiro ParkHere' : 'Cliente ParkHere',
+                          isPartner
+                              ? 'Parceiro ServiceHub'
+                              : 'Cliente ServiceHub',
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                         const SizedBox(height: 3),

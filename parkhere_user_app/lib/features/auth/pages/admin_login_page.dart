@@ -66,7 +66,7 @@ class _AdminLoginPageState extends ConsumerState<AdminLoginPage> {
                       ),
                       const SizedBox(height: 4),
                       const Text(
-                        'Rigaud Tech · ParkHere',
+                        'Rigaud Tech · ServiceHub',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: Color(0xFF55708F)),
                       ),
@@ -142,7 +142,7 @@ class _AdminLoginPageState extends ConsumerState<AdminLoginPage> {
                         onPressed: loading
                             ? null
                             : () => Navigator.pop(context),
-                        child: const Text('Voltar ao ParkHere'),
+                        child: const Text('Voltar ao ServiceHub'),
                       ),
                     ],
                   ),

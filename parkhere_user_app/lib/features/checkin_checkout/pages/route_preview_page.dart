@@ -60,7 +60,8 @@ class _RoutePreviewPageState extends State<RoutePreviewPage> {
                   ),
                   children: [
                     TileLayer(
-                      urlTemplate: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+                      urlTemplate:
+                          'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
                       subdomains: const ['a', 'b', 'c'],
                       userAgentPackageName: 'br.com.rptech.parkhere_user_app',
                     ),
@@ -68,7 +69,10 @@ class _RoutePreviewPageState extends State<RoutePreviewPage> {
                       polylines: [
                         Polyline(
                           points: [
-                            LatLng(widget.preCheckin.userLocationLat, widget.preCheckin.userLocationLng),
+                            LatLng(
+                              widget.preCheckin.userLocationLat,
+                              widget.preCheckin.userLocationLng,
+                            ),
                             LatLng(parking.lat, parking.lng),
                           ],
                           color: const Color(0xFF169FC4),
@@ -79,8 +83,14 @@ class _RoutePreviewPageState extends State<RoutePreviewPage> {
                     MarkerLayer(
                       markers: [
                         Marker(
-                          point: LatLng(widget.preCheckin.userLocationLat, widget.preCheckin.userLocationLng),
-                          child: const Icon(Icons.my_location, color: Color(0xFF169FC4)),
+                          point: LatLng(
+                            widget.preCheckin.userLocationLat,
+                            widget.preCheckin.userLocationLng,
+                          ),
+                          child: const Icon(
+                            Icons.my_location,
+                            color: Color(0xFF169FC4),
+                          ),
                         ),
                         Marker(
                           point: LatLng(parking.lat, parking.lng),
@@ -109,7 +119,7 @@ class _RoutePreviewPageState extends State<RoutePreviewPage> {
             ),
             const SizedBox(height: 15),
             const Text(
-              'Ao iniciar, a pré-reserva será enviada ao estacionamento com o tempo estimado da rota + 5 minutos. Ao chegar, retorne ao ParkHere para realizar o check-in.',
+              'Ao iniciar, a pré-reserva será enviada ao estacionamento com o tempo estimado da rota + 5 minutos. Ao chegar, retorne ao ServiceHub para realizar o check-in.',
               textAlign: TextAlign.center,
             ),
 
@@ -121,7 +131,7 @@ class _RoutePreviewPageState extends State<RoutePreviewPage> {
                       ? null
                       : _guaranteeReservation,
                   icon: const Icon(Icons.lock_clock_outlined),
-                label: const Text('Confirmar reserva'),
+                  label: const Text('Confirmar reserva'),
                 ),
               ),
             const SizedBox(height: 10),
@@ -191,9 +201,7 @@ class _RoutePreviewPageState extends State<RoutePreviewPage> {
       time.minute,
     );
     if (!arrival.isAfter(now)) {
-      _showError(
-        'Informe uma data e hora de chegada futuras.',
-      );
+      _showError('Informe uma data e hora de chegada futuras.');
       return null;
     }
     if (_isOutsideOperatingHours(arrival)) {
@@ -206,8 +214,17 @@ class _RoutePreviewPageState extends State<RoutePreviewPage> {
     if (!widget.preCheckin.parking.isOpen) return true;
     final hours = widget.preCheckin.parking.operatingHours;
     if (hours.isEmpty) return false;
-    final names = const ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
-    final raw = hours[names[arrival.weekday - 1]] ?? hours['${arrival.weekday}'];
+    final names = const [
+      'monday',
+      'tuesday',
+      'wednesday',
+      'thursday',
+      'friday',
+      'saturday',
+      'sunday',
+    ];
+    final raw =
+        hours[names[arrival.weekday - 1]] ?? hours['${arrival.weekday}'];
     if (raw is! Map) return false;
     final open = _parseMinutes(raw['open'] ?? raw['opening']);
     final close = _parseMinutes(raw['close'] ?? raw['closing']);
@@ -319,8 +336,8 @@ class _RoutePreviewPageState extends State<RoutePreviewPage> {
                   ],
                   Text(
                     english
-                        ? 'ParkHere facilitates discovery, communication and the digital booking flow. The identified provider performs the booked service. ParkHere remains responsible for its own platform duties as required by law; this acceptance does not waive consumer rights.'
-                        : 'O ParkHere facilita a descoberta, comunicação e fluxo digital da reserva. O prestador identificado executa o serviço contratado. O ParkHere mantém as obrigações próprias da plataforma conforme sua atuação e a legislação; este aceite não renuncia a direitos legais do consumidor.',
+                        ? 'ServiceHub facilitates discovery, communication and the digital booking flow. The identified provider performs the booked service. ServiceHub remains responsible for its own platform duties as required by law; this acceptance does not waive consumer rights.'
+                        : 'O ServiceHub facilita a descoberta, comunicação e fluxo digital da reserva. O prestador identificado executa o serviço contratado. O ServiceHub mantém as obrigações próprias da plataforma conforme sua atuação e a legislação; este aceite não renuncia a direitos legais do consumidor.',
                   ),
                   const SizedBox(height: 12),
                   CheckboxListTile(

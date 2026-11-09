@@ -285,7 +285,7 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       ),
     );
     final topBar = AppBar(
-      title: const Text('ParkHere'),
+      title: const Text('ServiceHub'),
       automaticallyImplyLeading: false,
       actions: isOperator
           ? [
@@ -840,7 +840,7 @@ class _WebMenu extends ConsumerWidget {
               ),
             if (isAdmin) const Divider(height: 24),
             if (expanded)
-              Text('ParkHere', style: Theme.of(context).textTheme.titleLarge),
+              Text('ServiceHub', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 18),
             if (!isAdmin && isPartner && !isGuide)
               _MenuCategory(
@@ -1155,7 +1155,7 @@ class _MobileDrawer extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Text('ParkHere', style: Theme.of(context).textTheme.titleLarge),
+            Text('ServiceHub', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 16),
             if (isAdmin) ...[
               const Divider(),

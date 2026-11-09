@@ -399,6 +399,10 @@ async def get_my_partner_profile(
         Parking.is_active.is_(True),
         ParkingService.is_active.is_(True),
     )) or 0
+    rental_service_count = await db.scalar(select(func.count(RentalCompany.id)).where(
+        RentalCompany.tenant_id == current_user.tenant_id,
+        RentalCompany.is_active.is_(True),
+    )) or 0
     units_with_services = await db.scalar(select(func.count(func.distinct(Parking.id))).join(
         ParkingService, ParkingService.parking_id == Parking.id
     ).where(
@@ -406,7 +410,11 @@ async def get_my_partner_profile(
         Parking.is_active.is_(True),
         ParkingService.is_active.is_(True),
     )) or 0
-    operator_slots = int(active_service_count) + max(0, int(parking_count) - int(units_with_services))
+    # Cada unidade/serviço operacional libera dois operadores. Serviços extras
+    # do estacionamento não criam novas cotas; locação é uma unidade própria.
+    guide_service_slots = 1 if profile and profile.service_type == 'tour_guide' else 0
+    parking_service_slots = int(parking_count)
+    operator_slots = parking_service_slots + int(rental_service_count) + guide_service_slots
     base_operator_limit = (
         tenant.operator_limit_override if tenant and tenant.operator_limit_override is not None
         else max(FREE_OPERATOR_LIMIT, operator_slots * FREE_OPERATOR_LIMIT)
@@ -2173,7 +2181,10 @@ async def create_partner_operator(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    await _ensure_parking_partner(db, current_user)
+    # A team belongs to the partner tenant, not to the parking module. This
+    # keeps the same 1 gestor + 2 operadores rule for parking, rental and guide
+    # services, including tenants that have no parking unit.
+    await _ensure_partner_manager(db, current_user)
     await _ensure_partner_feature(db, current_user, 'team_management')
 
     if not data.accepted_terms:
@@ -2224,6 +2235,10 @@ async def create_partner_operator(
         Parking.is_active.is_(True),
         ParkingService.is_active.is_(True),
     )) or 0
+    rental_service_count = await db.scalar(select(func.count(RentalCompany.id)).where(
+        RentalCompany.tenant_id == current_user.tenant_id,
+        RentalCompany.is_active.is_(True),
+    )) or 0
     units_with_services = await db.scalar(select(func.count(func.distinct(Parking.id))).join(
         ParkingService, ParkingService.parking_id == Parking.id
     ).where(
@@ -2231,7 +2246,11 @@ async def create_partner_operator(
         Parking.is_active.is_(True),
         ParkingService.is_active.is_(True),
     )) or 0
-    operator_slots = int(active_service_count) + max(0, int(parking_count or 0) - int(units_with_services))
+    partner_profile = await db.scalar(select(PartnerProfile).where(
+        PartnerProfile.tenant_id == current_user.tenant_id,
+    ))
+    guide_service_slots = 1 if partner_profile and partner_profile.service_type == 'tour_guide' else 0
+    operator_slots = int(parking_count or 0) + int(rental_service_count) + guide_service_slots
     base_limit = (
         tenant.operator_limit_override if tenant and tenant.operator_limit_override is not None
         else max(FREE_OPERATOR_LIMIT, operator_slots * FREE_OPERATOR_LIMIT)
@@ -3133,6 +3152,23 @@ def _is_valid_password(value: str) -> bool:
 async def _ensure_parking_partner(db: AsyncSession, user: User):
     _ensure_parking_manager(user)
     await _ensure_parking_profile(db, user)
+
+
+async def _ensure_partner_manager(db: AsyncSession, user: User):
+    """Authorize team management for any approved partner service."""
+    _ensure_parking_manager(user)
+    if not user.tenant_id:
+        raise HTTPException(status_code=403, detail="Tenant required")
+    profile = await db.scalar(select(PartnerProfile).where(
+        PartnerProfile.tenant_id == user.tenant_id,
+        PartnerProfile.approval_status == "approved",
+    ))
+    rental = await db.scalar(select(RentalCompany.id).where(
+        RentalCompany.tenant_id == user.tenant_id,
+        RentalCompany.is_active.is_(True),
+    ))
+    if profile is None and rental is None:
+        raise HTTPException(status_code=403, detail="Partner service required")
 
 
 async def _ensure_shift_partner(db: AsyncSession, user: User, require_manager: bool = True):

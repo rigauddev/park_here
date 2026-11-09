@@ -164,8 +164,8 @@ class _HelpCenterPageState extends ConsumerState<HelpCenterPage> {
               const SizedBox(height: 16),
               Text(
                 en
-                    ? 'If the issue continues, contact your parking manager or ParkHere support.'
-                    : 'Se o problema continuar, fale com o gestor do estacionamento ou com o suporte ParkHere.',
+                    ? 'If the issue continues, contact your parking manager or ServiceHub support.'
+                    : 'Se o problema continuar, fale com o gestor do estacionamento ou com o suporte ServiceHub.',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodySmall,
               ),
@@ -199,7 +199,7 @@ class _HelpCenterPageState extends ConsumerState<HelpCenterPage> {
           _HelpEntry(
             'Reservations',
             'Can I cancel a pre-reservation?',
-            'You can cancel your own pre-reservation while its arrival hold is still valid and payment has not been approved. Once the hold expires, the system releases the spot automatically. A confirmed or paid reservation cannot be cancelled with this action. The refund request and review flow is not available in this version; contact the parking partner and ParkHere support for help.',
+            'You can cancel your own pre-reservation while its arrival hold is still valid and payment has not been approved. Once the hold expires, the system releases the spot automatically. A confirmed or paid reservation cannot be cancelled with this action. The refund request and review flow is not available in this version; contact the parking partner and ServiceHub support for help.',
             'Customer',
           ),
           _HelpEntry(
@@ -285,7 +285,7 @@ class _HelpCenterPageState extends ConsumerState<HelpCenterPage> {
           _HelpEntry(
             'Reservas',
             'Posso cancelar uma pré-reserva?',
-            'Você pode cancelar a sua pré-reserva enquanto o prazo de chegada estiver válido e o pagamento não tiver sido aprovado. Quando o prazo termina, o sistema libera a vaga automaticamente. Uma reserva confirmada ou paga não pode ser cancelada por essa ação. O fluxo de solicitação e análise de reembolso ainda não está disponível nesta versão; fale com o estacionamento e o suporte ParkHere.',
+            'Você pode cancelar a sua pré-reserva enquanto o prazo de chegada estiver válido e o pagamento não tiver sido aprovado. Quando o prazo termina, o sistema libera a vaga automaticamente. Uma reserva confirmada ou paga não pode ser cancelada por essa ação. O fluxo de solicitação e análise de reembolso ainda não está disponível nesta versão; fale com o estacionamento e o suporte ServiceHub.',
             'Cliente',
           ),
           _HelpEntry(

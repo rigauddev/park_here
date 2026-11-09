@@ -442,10 +442,10 @@ class _PartnerFeatureAccessPageState
               Text(
                 en
                     ? (_paymentCompleted
-                          ? 'Payment registered. Attach the proof so ParkHere management can review and activate the feature.'
+                          ? 'Payment registered. Attach the proof so ServiceHub management can review and activate the feature.'
                           : 'Complete payment before attaching proof.')
                     : (_paymentCompleted
-                          ? 'Pagamento registrado. Anexe o comprovante para a gestão ParkHere analisar e liberar a funcionalidade.'
+                          ? 'Pagamento registrado. Anexe o comprovante para a gestão ServiceHub analisar e liberar a funcionalidade.'
                           : 'Conclua o pagamento antes de anexar o comprovante.'),
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodySmall,

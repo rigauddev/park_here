@@ -253,7 +253,7 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
                         const Text('QR Code Pix / Pix QR Code'),
                         QrImageView(
                           data:
-                              'parkhere://pix/${widget.reservationId ?? widget.amount}',
+                              'servicehub://pix/${widget.reservationId ?? widget.amount}',
                           size: 150,
                         ),
                         const Text('Validade: 15:00 / Valid for 15:00'),
@@ -261,7 +261,7 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
                           onPressed: () => Clipboard.setData(
                             ClipboardData(
                               text:
-                                  'parkhere://pix/${widget.reservationId ?? widget.amount}',
+                                  'servicehub://pix/${widget.reservationId ?? widget.amount}',
                             ),
                           ),
                           icon: const Icon(Icons.copy),
@@ -366,7 +366,7 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
               if (widget.reservationId != null) ...[
                 const SizedBox(height: 8),
                 const Text(
-                  "Pagamento via Mercado Pago preparado com split ParkHere/parceiro.",
+                  "Pagamento via Mercado Pago preparado com split ServiceHub/parceiro.",
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Color(0xFF55708F)),
                 ),
@@ -484,7 +484,7 @@ class PaymentReceiptPage extends StatelessWidget {
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
             pw.Text(
-              'ParkHere — Comprovante de pagamento',
+              'ServiceHub — Comprovante de pagamento',
               style: pw.TextStyle(fontSize: 18),
             ),
             pw.SizedBox(height: 18),
@@ -503,7 +503,7 @@ class PaymentReceiptPage extends StatelessWidget {
   Future<void> _share() async {
     await Printing.sharePdf(
       bytes: Uint8List.fromList(await _pdfBytes()),
-      filename: 'comprovante-parkhere-${result.transactionId}.pdf',
+      filename: 'comprovante-servicehub-${result.transactionId}.pdf',
     );
   }
 
