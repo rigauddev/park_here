@@ -4,6 +4,21 @@ import 'package:file_picker/file_picker.dart';
 import '../../../core/services/local_storage_service.dart';
 import '../services/rental_service.dart';
 
+/// Modelos mais comuns para acelerar o cadastro. O catálogo remoto continua
+/// disponível pelo botão de busca e pode complementar esta lista.
+const Map<String, List<String>> _commonVehicleModels = {
+  'Fiat': ['Argo', 'Mobi', 'Strada', 'Toro', 'Cronos', 'Pulse'],
+  'Volkswagen': ['Gol', 'Polo', 'T-Cross', 'Nivus', 'Saveiro', 'Virtus'],
+  'Chevrolet': ['Onix', 'Onix Plus', 'Tracker', 'Spin', 'Montana', 'S10'],
+  'Toyota': ['Corolla', 'Yaris', 'Hilux', 'SW4', 'Corolla Cross'],
+  'Hyundai': ['HB20', 'HB20S', 'Creta', 'Tucson', 'Kona'],
+  'Honda': ['City', 'Civic', 'Fit', 'HR-V', 'CG 160'],
+  'Renault': ['Kwid', 'Sandero', 'Logan', 'Duster', 'Oroch'],
+  'Nissan': ['Kicks', 'Versa', 'Frontier', 'March'],
+  'Yamaha': ['Factor 125', 'Fazer 250', 'MT-03', 'NMAX', 'XTZ 250'],
+  'BMW': ['G 310 R', 'G 310 GS', 'F 850 GS', 'X1'],
+};
+
 /// Gestão e operação da locadora.
 ///
 /// O modo de gestão concentra frota, grupos, tarifas e manutenção; o modo
@@ -1159,6 +1174,14 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
             }
           }
 
+          List<String> modelOptions() {
+            final curated = _commonVehicleModels[brand.text.trim()] ?? const [];
+            final catalog = suggestions
+                .map((item) => item['model']?.toString() ?? '')
+                .where((item) => item.isNotEmpty);
+            return {...curated, ...catalog}.toList()..sort();
+          }
+
           void finish() {
             final parsed = double.tryParse(price.text.replaceAll(',', '.'));
             if (brand.text.trim().isEmpty ||
@@ -1320,48 +1343,46 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
                       });
                     },
                   ),
-                  if (suggestions.isEmpty)
+                  if (brand.text.trim().isEmpty || brand.text == 'Outra')
                     TextField(
                       controller: model,
-                      decoration: const InputDecoration(
-                        labelText: 'Modelo (busque para selecionar)',
-                      ),
+                      decoration: const InputDecoration(labelText: 'Modelo'),
                     )
                   else
                     DropdownButtonFormField<String>(
-                      initialValue:
-                          suggestions.any((item) => item['model'] == model.text)
+                      initialValue: modelOptions().contains(model.text)
                           ? model.text
                           : null,
-                      decoration: const InputDecoration(
-                        labelText: 'Modelo encontrado',
-                      ),
+                      decoration: const InputDecoration(labelText: 'Modelo'),
                       items: [
-                        for (final item in suggestions)
+                        for (final option in modelOptions())
                           DropdownMenuItem(
-                            value: item['model']?.toString(),
+                            value: option,
                             child: Text(
-                              item['model']?.toString() ?? 'Modelo',
+                              option,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
                       ],
                       onChanged: (value) {
-                        final selected = suggestions.firstWhere(
-                          (item) => item['model']?.toString() == value,
-                        );
+                        final selected = suggestions
+                            .where((item) => item['model']?.toString() == value)
+                            .firstOrNull;
                         setDialogState(() {
                           model.text = value ?? '';
-                          photoUrls = [
-                            for (final url
-                                in (selected['photo_urls'] as List<dynamic>? ??
-                                    const []))
-                              url.toString(),
-                          ];
-                          specifications =
-                              (selected['specifications']
-                                  as Map<String, dynamic>?) ??
-                              const {};
+                          if (selected != null) {
+                            photoUrls = [
+                              for (final url
+                                  in (selected['photo_urls']
+                                          as List<dynamic>? ??
+                                      const []))
+                                url.toString(),
+                            ];
+                            specifications =
+                                (selected['specifications']
+                                    as Map<String, dynamic>?) ??
+                                const {};
+                          }
                         });
                       },
                     ),
@@ -1416,10 +1437,14 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
                       padding: EdgeInsets.all(12),
                       child: LinearProgressIndicator(),
                     ),
-                  if (!searching && suggestions.isEmpty)
+                  if (!searching &&
+                      modelOptions().isEmpty &&
+                      brand.text.trim().isNotEmpty)
                     const Align(
                       alignment: Alignment.centerLeft,
-                      child: Text('Nenhum modelo encontrado ainda.'),
+                      child: Text(
+                        'Nenhum modelo catalogado. Informe o modelo manualmente.',
+                      ),
                     ),
                   if (photoUrls.isNotEmpty)
                     SizedBox(
