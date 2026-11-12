@@ -95,7 +95,7 @@ class _RoutePreviewPageState extends State<RoutePreviewPage> {
                         Marker(
                           point: LatLng(parking.lat, parking.lng),
                           child: Image.asset(
-                            'assets/branding/icon_padrao_transparent.png',
+                            'assets/branding/servicehub_icon_concept.svg',
                             width: 36,
                             height: 36,
                           ),
@@ -127,7 +127,10 @@ class _RoutePreviewPageState extends State<RoutePreviewPage> {
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton.icon(
-                  onPressed: _loading || widget.onGuaranteeReservation == null
+                  onPressed:
+                      _loading ||
+                          widget.onGuaranteeReservation == null ||
+                          widget.preCheckin.scheduledArrival == null
                       ? null
                       : _guaranteeReservation,
                   icon: const Icon(Icons.lock_clock_outlined),
@@ -150,8 +153,12 @@ class _RoutePreviewPageState extends State<RoutePreviewPage> {
   }
 
   Future<void> _guaranteeReservation() async {
-    final arrival = await _pickArrival();
-    if (arrival == null || !mounted) return;
+    final arrival = widget.preCheckin.scheduledArrival;
+    if (arrival == null) {
+      _showError('Selecione a data e o horário antes de confirmar a reserva.');
+      return;
+    }
+    if (!mounted) return;
     setState(() => _loading = true);
     try {
       final accepted = await _requestTermsAcceptance();
@@ -175,93 +182,6 @@ class _RoutePreviewPageState extends State<RoutePreviewPage> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
-  }
-
-  Future<DateTime?> _pickArrival() async {
-    final now = DateTime.now();
-    final date = await showDatePicker(
-      context: context,
-      firstDate: DateTime(now.year, now.month, now.day),
-      lastDate: now.add(const Duration(days: 365)),
-      initialDate: now,
-      helpText: 'Informe data e hora de chegada',
-    );
-    if (date == null || !mounted) return null;
-    final time = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(now.add(const Duration(minutes: 30))),
-      helpText: 'Informe o horário de chegada',
-    );
-    if (time == null) return null;
-    final arrival = DateTime(
-      date.year,
-      date.month,
-      date.day,
-      time.hour,
-      time.minute,
-    );
-    if (!arrival.isAfter(now)) {
-      _showError('Informe uma data e hora de chegada futuras.');
-      return null;
-    }
-    if (_isOutsideOperatingHours(arrival)) {
-      await _showOutsideHoursNotice();
-    }
-    return arrival;
-  }
-
-  bool _isOutsideOperatingHours(DateTime arrival) {
-    if (!widget.preCheckin.parking.isOpen) return true;
-    final hours = widget.preCheckin.parking.operatingHours;
-    if (hours.isEmpty) return false;
-    final names = const [
-      'monday',
-      'tuesday',
-      'wednesday',
-      'thursday',
-      'friday',
-      'saturday',
-      'sunday',
-    ];
-    final raw =
-        hours[names[arrival.weekday - 1]] ?? hours['${arrival.weekday}'];
-    if (raw is! Map) return false;
-    final open = _parseMinutes(raw['open'] ?? raw['opening']);
-    final close = _parseMinutes(raw['close'] ?? raw['closing']);
-    if (open == null || close == null || (open == 0 && close == 0)) return true;
-    final minute = arrival.hour * 60 + arrival.minute;
-    return minute < open || minute > close;
-  }
-
-  int? _parseMinutes(Object? value) {
-    if (value is num) return value.toInt();
-    if (value is! String) return null;
-    final parts = value.split(':');
-    if (parts.length != 2) return null;
-    final hour = int.tryParse(parts[0]);
-    final minute = int.tryParse(parts[1]);
-    if (hour == null || minute == null) return null;
-    return hour * 60 + minute;
-  }
-
-  Future<void> _showOutsideHoursNotice() async {
-    if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Chegada fora do expediente'),
-        content: const Text(
-          'O estacionamento receberá uma solicitação. O pagamento ficará agendado e só será processado após a confirmação do estabelecimento.',
-          textAlign: TextAlign.center,
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Entendi'),
-          ),
-        ],
-      ),
-    );
   }
 
   Future<void> _selectRoute(String appName) async {

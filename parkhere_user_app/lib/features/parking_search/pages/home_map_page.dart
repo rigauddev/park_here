@@ -880,32 +880,31 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
                       },
                     ),
 
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: OutlinedButton.icon(
-                      icon: const Icon(Icons.calendar_month_outlined),
-                      label: const Text('Agendar reserva'),
-                      onPressed: () async {
-                        final date = await showDatePicker(
-                          context: context,
-                          firstDate: DateTime.now(),
-                          lastDate: DateTime.now().add(
-                            const Duration(days: 365),
-                          ),
-                          initialDate: DateTime.now(),
-                        );
-                        if (date != null && context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                'Chegada agendada para ${date.day}/${date.month}/${date.year}.',
-                              ),
-                            ),
+                  if (plan != PlanType.hourly)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.calendar_month_outlined),
+                        label: Text(
+                          ref.watch(selectedArrivalEstimateProvider) == null
+                              ? 'Agendar reserva'
+                              : 'Chegada: ${_formatArrival(ref.watch(selectedArrivalEstimateProvider)!)}',
+                        ),
+                        onPressed: () async {
+                          final arrival = await _pickScheduledArrival(
+                            context,
+                            parking,
                           );
-                        }
-                      },
+                          if (!context.mounted || arrival == null) return;
+                          ref
+                                  .read(
+                                    selectedArrivalEstimateProvider.notifier,
+                                  )
+                                  .state =
+                              arrival;
+                        },
+                      ),
                     ),
-                  ),
 
                   const SizedBox(height: 15),
 
@@ -986,15 +985,12 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
     ParkingModel parking,
   ) async {
     final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
     final date = await showDatePicker(
       context: context,
-      firstDate: DateTime(
-        now.year,
-        now.month,
-        now.day,
-      ).add(const Duration(days: 1)),
+      firstDate: parking.isOpen ? today : today.add(const Duration(days: 1)),
       lastDate: now.add(const Duration(days: 365)),
-      initialDate: now.add(const Duration(days: 1)),
+      initialDate: parking.isOpen ? today : today.add(const Duration(days: 1)),
       helpText: 'Escolha o dia da reserva',
     );
     if (date == null || !context.mounted) return null;
@@ -1016,6 +1012,14 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
       return null;
     }
     return arrival;
+  }
+
+  String _formatArrival(DateTime arrival) {
+    final day = arrival.day.toString().padLeft(2, '0');
+    final month = arrival.month.toString().padLeft(2, '0');
+    final hour = arrival.hour.toString().padLeft(2, '0');
+    final minute = arrival.minute.toString().padLeft(2, '0');
+    return '$day/$month ${hour}h$minute';
   }
 
   @override
@@ -1675,6 +1679,7 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
       platformFeeAmount: 0,
       userLocationLat: userLocationLat,
       userLocationLng: userLocationLng,
+      scheduledArrival: scheduledArrival,
     );
     Future<String?> createPreReservation(DateTime? arrival) async {
       final token = ref.read(authProvider).accessToken;

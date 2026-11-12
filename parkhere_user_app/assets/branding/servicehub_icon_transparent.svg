@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">ServiceHub</title>
+  <desc id="desc">Ícone ServiceHub sem fundo</desc>
+  <defs><linearGradient id="route" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#19C7D9"/><stop offset="1" stop-color="#1677FF"/></linearGradient></defs>
+  <path d="M128 83V58M94 145 63 182M162 145 193 182" fill="none" stroke="url(#route)" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="128" cy="58" r="6" fill="#1677FF"/><circle cx="63" cy="182" r="6" fill="#19C7D9"/><circle cx="193" cy="182" r="6" fill="#35D39A"/>
+  <circle cx="128" cy="128" r="49" fill="#fff"/>
+  <path d="M128 91c-28 0-45 22-45 50 0 35 45 67 45 67s45-32 45-67c0-28-17-50-45-50Z" fill="#081A3A"/>
+  <circle cx="128" cy="137" r="15" fill="#fff"/><circle cx="128" cy="137" r="7" fill="#1677FF"/>
+  <circle cx="128" cy="39" r="27" fill="#1677FF"/><path d="M116 29h24v20h-24z" fill="none" stroke="#fff" stroke-width="5"/>
+  <circle cx="58" cy="203" r="27" fill="#19C7D9"/><path d="M43 207c0-10 7-17 15-17s15 7 15 17M47 207h22M50 197h16" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="198" cy="203" r="27" fill="#35D39A"/><path d="M188 211v-14h20v14M185 197h26M195 191h6" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

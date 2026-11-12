@@ -1089,30 +1089,6 @@ class _LoginBackgroundPainter extends CustomPainter {
       }
     }
 
-    final pulse = (math.sin(progress * math.pi * 2) + 1) / 2;
-    final movingPoint = _routePoint(size, progress);
-    canvas.drawCircle(
-      movingPoint,
-      14 + pulse * 8,
-      Paint()..color = const Color(0xFF28D8FF).withValues(alpha: 0.14),
-    );
-    canvas.drawCircle(movingPoint, 6, Paint()..color = const Color(0xFFE9FCFF));
-
-    _drawMovingVehicle(
-      canvas,
-      movingPoint,
-      mode == LoginMode.customer ? Icons.directions_car : Icons.storefront,
-      mode == LoginMode.customer ? 28 : 25,
-    );
-
-    final secondProgress = (progress + 0.52) % 1;
-    _drawMovingVehicle(
-      canvas,
-      _routePoint(size, secondProgress),
-      mode == LoginMode.customer ? Icons.two_wheeler : Icons.analytics_outlined,
-      mode == LoginMode.customer ? 23 : 21,
-    );
-
     final path = Path()
       ..moveTo(-size.width * 0.04, size.height * 0.72)
       ..cubicTo(
@@ -1165,6 +1141,31 @@ class _LoginBackgroundPainter extends CustomPainter {
     _drawPin(canvas, Offset(size.width * 0.10, size.height * 0.72), 14);
     _drawPin(canvas, Offset(size.width * 0.88, size.height * 0.42), 14);
     _drawPin(canvas, Offset(size.width * 0.56, size.height * 0.24), 11);
+
+    // Os veículos ficam acima das rotas e dos pins para manter a leitura da
+    // animação mesmo quando o card de login ocupa parte da tela.
+    final pulse = (math.sin(progress * math.pi * 2) + 1) / 2;
+    final movingPoint = _routePoint(size, progress);
+    canvas.drawCircle(
+      movingPoint,
+      14 + pulse * 8,
+      Paint()..color = const Color(0xFF28D8FF).withValues(alpha: 0.14),
+    );
+    canvas.drawCircle(movingPoint, 6, Paint()..color = const Color(0xFFE9FCFF));
+    _drawMovingVehicle(
+      canvas,
+      movingPoint,
+      mode == LoginMode.customer ? Icons.directions_car : Icons.storefront,
+      mode == LoginMode.customer ? 28 : 25,
+    );
+
+    final secondProgress = (progress + 0.52) % 1;
+    _drawMovingVehicle(
+      canvas,
+      _routePoint(size, secondProgress),
+      mode == LoginMode.customer ? Icons.two_wheeler : Icons.analytics_outlined,
+      mode == LoginMode.customer ? 23 : 21,
+    );
   }
 
   Offset _routePoint(Size size, double t) {

@@ -18,6 +18,11 @@ class PreCheckinModel {
   String? reservationId;
   final double platformFeeAmount;
 
+  /// Arrival selected for a future/scheduled reservation. Kept in the
+  /// pre-checkin model so the confirmation step never asks the customer to
+  /// enter the same date and time twice.
+  final DateTime? scheduledArrival;
+
   PreCheckinModel({
     required this.parking,
     required this.plan,
@@ -27,6 +32,7 @@ class PreCheckinModel {
     required this.total,
     this.reservationId,
     this.platformFeeAmount = 0,
+    this.scheduledArrival,
     required this.userLocationLat,
     required this.userLocationLng,
   });

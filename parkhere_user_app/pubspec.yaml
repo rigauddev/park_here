@@ -93,6 +93,8 @@ flutter:
     - assets/branding/servicehub_logo_service_blue.svg
     - assets/branding/servicehub_logo_service_white.svg
     - assets/branding/servicehub_icon_concept.svg
+    - assets/branding/servicehub_icon_transparent.svg
+    - assets/branding/servicehub_icon_launcher.png
 
   # To add assets to your application, add an assets section, like this:
   # assets:
@@ -130,9 +132,9 @@ flutter_launcher_icons:
   ios: true
   web:
     generate: true
-    image_path: assets/branding/icon_padrao_transparent.png
+    image_path: assets/branding/servicehub_icon_launcher.png
     background_color: "#FFFFFF"
-  image_path: assets/branding/icon_padrao_transparent.png
+  image_path: assets/branding/servicehub_icon_launcher.png
   remove_alpha_ios: true
   adaptive_icon_background: "#FFFFFF"
-  adaptive_icon_foreground: assets/branding/icon_padrao_transparent.png
+  adaptive_icon_foreground: assets/branding/servicehub_icon_launcher.png
