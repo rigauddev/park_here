@@ -201,7 +201,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const _ServiceHubBrand(),
+                                const _ServiceHubBrand(onLight: true),
                                 const SizedBox(height: 4),
                                 Text(
                                   context.strings.loginTagline,
@@ -662,39 +662,18 @@ class _ServiceFeature extends StatelessWidget {
 
 class _ServiceHubBrand extends StatelessWidget {
   final double scale;
+  final bool onLight;
 
-  const _ServiceHubBrand({this.scale = 1});
+  const _ServiceHubBrand({this.scale = 1, this.onLight = false});
 
   @override
-  Widget build(BuildContext context) => Row(
-    mainAxisAlignment: MainAxisAlignment.center,
-    children: [
-      SvgPicture.asset(
-        'assets/branding/servicehub_icon_concept.svg',
-        width: 62 * scale,
-        height: 62 * scale,
-      ),
-      SizedBox(width: 10 * scale),
-      Text.rich(
-        TextSpan(
-          children: [
-            TextSpan(
-              text: 'Service',
-              style: TextStyle(color: Color(0xFF081A3A)),
-            ),
-            TextSpan(
-              text: 'Hub',
-              style: TextStyle(color: Color(0xFF1677FF)),
-            ),
-          ],
-        ),
-        style: TextStyle(
-          fontSize: 34 * scale,
-          fontWeight: FontWeight.w800,
-          letterSpacing: -1.2 * scale,
-        ),
-      ),
-    ],
+  Widget build(BuildContext context) => SvgPicture.asset(
+    onLight
+        ? 'assets/branding/servicehub_logo_service_blue.svg'
+        : 'assets/branding/servicehub_logo_service_white.svg',
+    width: 260 * scale,
+    height: 76 * scale,
+    fit: BoxFit.contain,
   );
 }
 

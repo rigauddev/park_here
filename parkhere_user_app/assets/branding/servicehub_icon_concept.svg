@@ -1,19 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
   <title id="title">ServiceHub</title>
+  <desc id="desc">Um ponto central conectado a estacionamento, locação e serviços de guia</desc>
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#081A3A"/>
-      <stop offset="1" stop-color="#123D78"/>
-    </linearGradient>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06142F"/><stop offset="1" stop-color="#123D78"/></linearGradient>
+    <linearGradient id="route" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#19C7D9"/><stop offset="1" stop-color="#1677FF"/></linearGradient>
   </defs>
-  <rect width="256" height="256" rx="56" fill="url(#bg)"/>
-  <circle cx="128" cy="126" r="48" fill="#fff" opacity=".98"/>
-  <path d="M128 87c-27 0-44 22-44 49 0 35 44 65 44 65s44-30 44-65c0-27-17-49-44-49Z" fill="#081A3A"/>
-  <circle cx="128" cy="132" r="13" fill="#fff"/>
-  <circle cx="128" cy="132" r="6" fill="#1677FF"/>
-  <circle cx="128" cy="48" r="28" fill="#1677FF"/>
-  <path d="M114 39h28v18h-28z" fill="none" stroke="#fff" stroke-width="5"/>
-  <circle cx="62" cy="202" r="25" fill="#19C7D9"/>
-  <circle cx="194" cy="202" r="25" fill="#35D39A"/>
-  <path d="M80 187l30-29M176 187l-30-29" stroke="#fff" stroke-width="7" stroke-linecap="round"/>
+  <rect width="256" height="256" rx="58" fill="url(#bg)"/>
+  <path d="M38 64C64 35 91 29 111 48M145 48C167 30 195 34 218 64M46 195C72 220 96 219 116 198M140 198C163 220 191 217 214 193" fill="none" stroke="#1677FF" stroke-width="3" opacity=".38"/>
+  <path d="M128 83V58M94 145 63 182M162 145 193 182" fill="none" stroke="url(#route)" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="128" cy="58" r="6" fill="#fff"/><circle cx="63" cy="182" r="6" fill="#fff"/><circle cx="193" cy="182" r="6" fill="#fff"/>
+  <circle cx="128" cy="128" r="49" fill="#fff" opacity=".98"/>
+  <path d="M128 91c-28 0-45 22-45 50 0 35 45 67 45 67s45-32 45-67c0-28-17-50-45-50Z" fill="#081A3A"/>
+  <circle cx="128" cy="137" r="15" fill="#fff"/><circle cx="128" cy="137" r="7" fill="#1677FF"/>
+  <circle cx="128" cy="39" r="27" fill="#1677FF"/><path d="M116 29h24v20h-24z" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round"/>
+  <circle cx="58" cy="203" r="27" fill="#19C7D9"/><path d="M43 207c0-10 7-17 15-17s15 7 15 17M47 207h22M50 197h16" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="198" cy="203" r="27" fill="#35D39A"/><path d="M188 211v-14h20v14M185 197h26M195 191h6" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

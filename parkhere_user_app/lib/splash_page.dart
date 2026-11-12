@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import 'core/widgets/main_navigation.dart';
 import 'features/auth/models/auth_state.dart';
@@ -68,8 +69,8 @@ class _SplashPageState extends ConsumerState<SplashPage>
                 child: child,
               ),
             ),
-            child: Image.asset(
-              'assets/branding/icon_padrao_transparent.png',
+            child: SvgPicture.asset(
+              'assets/branding/servicehub_icon_concept.svg',
               width: 230,
               height: 230,
               fit: BoxFit.contain,

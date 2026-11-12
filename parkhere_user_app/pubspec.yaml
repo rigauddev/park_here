@@ -90,6 +90,7 @@ flutter:
     - assets/branding/logo_park_here.svg
     - assets/branding/icon_padrao.svg
     - assets/branding/servicehub_logo_concept.svg
+    - assets/branding/servicehub_logo_service_blue.svg
     - assets/branding/servicehub_logo_service_white.svg
     - assets/branding/servicehub_icon_concept.svg
 
