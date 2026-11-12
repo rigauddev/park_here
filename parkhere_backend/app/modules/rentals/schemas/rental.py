@@ -219,6 +219,8 @@ class MaintenanceCreate(BaseModel):
     next_due_odometer: int | None = Field(default=None, ge=0)
     cost: float | None = Field(default=None, ge=0)
     parts: list[str] = Field(default_factory=list, max_length=30)
+    part_details: list[dict[str, Any]] = Field(default_factory=list, max_length=30)
+    photo_urls: list[str] = Field(default_factory=list, max_length=8)
     incident: str | None = Field(default=None, max_length=4000)
     status: str = Field(default="completed", pattern=r"^(scheduled|in_progress|completed|cancelled)$")
 
@@ -226,6 +228,18 @@ class MaintenanceCreate(BaseModel):
 class MaintenanceOut(MaintenanceCreate):
     model_config = ConfigDict(from_attributes=True)
     id: str
+
+    @field_validator("parts", "part_details", "photo_urls", mode="before")
+    @classmethod
+    def normalize_json_lists(cls, value):
+        if value in (None, ""):
+            return []
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except json.JSONDecodeError:
+                return []
+        return value if isinstance(value, list) else []
 
 
 class RentalItemCreate(BaseModel):

@@ -331,6 +331,52 @@ class RentalService:
         db.add(row); await db.commit(); await db.refresh(row); return row
 
     @staticmethod
+    async def upload_maintenance_photo(db, maintenance_id, file, current_user: User):
+        maintenance = await db.scalar(select(RentalMaintenance).where(RentalMaintenance.id == maintenance_id))
+        if maintenance is None:
+            raise HTTPException(status_code=404, detail='Revisão não encontrada')
+        vehicle = await db.scalar(select(RentalVehicle).where(RentalVehicle.id == maintenance.vehicle_id, RentalVehicle.is_active.is_(True)))
+        if vehicle is None:
+            raise HTTPException(status_code=404, detail='Veículo da revisão não encontrado')
+        company = await RentalService.company(db, vehicle.company_id, current_user)
+        if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN} or company.tenant_id != current_user.tenant_id:
+            raise HTTPException(status_code=403, detail='Sem permissão para adicionar fotos da revisão')
+        suffix = Path(file.filename or '').suffix.lower()
+        if suffix not in {'.jpg', '.jpeg', '.png', '.webp'}:
+            raise HTTPException(status_code=415, detail='A imagem deve estar em JPG, PNG ou WEBP')
+        content = await file.read()
+        if len(content) > 30 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail='A imagem deve ter no máximo 30 MB')
+        folder = Path(os.getenv('RENTAL_DOCUMENTS_DIR', '/app/storage/rental_documents'))
+        folder.mkdir(parents=True, exist_ok=True)
+        name = f'maintenance-{maintenance.id}-{uuid4().hex}{suffix}'
+        (folder / name).write_bytes(content)
+        urls = list(maintenance.photo_urls or [])
+        url = f'/rentals/maintenance/{maintenance.id}/photos/{name}'
+        urls.append(url)
+        maintenance.photo_urls = urls[:8]
+        await db.commit(); await db.refresh(maintenance)
+        return {'photo_url': url, 'file_name': file.filename}
+
+    @staticmethod
+    async def read_maintenance_photo(db, maintenance_id, name, current_user: User):
+        maintenance = await db.scalar(select(RentalMaintenance).where(RentalMaintenance.id == maintenance_id))
+        if maintenance is None:
+            raise HTTPException(status_code=404, detail='Revisão não encontrada')
+        vehicle = await db.scalar(select(RentalVehicle).where(RentalVehicle.id == maintenance.vehicle_id, RentalVehicle.is_active.is_(True)))
+        if vehicle is None:
+            raise HTTPException(status_code=404, detail='Veículo da revisão não encontrado')
+        company = await RentalService.company(db, vehicle.company_id, current_user)
+        allowed_staff = current_user.role in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN} and company.tenant_id == current_user.tenant_id
+        allowed_customer = current_user.role == UserRoleEnum.CUSTOMER and await db.scalar(select(RentalReservation.id).where(RentalReservation.vehicle_id == vehicle.id, RentalReservation.user_id == current_user.id)) is not None
+        if not (allowed_staff or allowed_customer) or not any(str(item).endswith('/' + name) for item in (maintenance.photo_urls or [])):
+            raise HTTPException(status_code=403, detail='Sem permissão para acessar esta foto')
+        path = Path(os.getenv('RENTAL_DOCUMENTS_DIR', '/app/storage/rental_documents')) / name
+        if not path.exists():
+            raise HTTPException(status_code=404, detail='Foto da revisão não encontrada')
+        return path
+
+    @staticmethod
     async def list_companies(db: AsyncSession, current_user: User):
         stmt = select(RentalCompany).where(RentalCompany.is_active.is_(True))
         if current_user.role not in {UserRoleEnum.CUSTOMER, UserRoleEnum.SUPER_ADMIN}:

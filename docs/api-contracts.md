@@ -1323,7 +1323,10 @@ Planos e frota:
   manutenção em ordem decrescente.
 - `POST /rentals/maintenance` registra manutenção, próxima revisão,
   quilometragem, intervalo em km, próximo odômetro, custo, peças substituídas,
-  incidentes e status. Quando `interval_km` e `odometer` são enviados, a API
+  detalhes das peças (`part_details`), fotos (`photo_urls`), incidentes e status.
+  `POST /rentals/maintenance/{maintenance_id}/photos` recebe imagens das peças
+  em armazenamento privado; o endpoint de leitura exige autenticação e escopo
+  do parceiro/cliente relacionado à reserva. Quando `interval_km` e `odometer` são enviados, a API
   calcula `next_due_odometer` automaticamente e atualiza a quilometragem do
   veículo. A operação é restrita ao gestor do parceiro.
 

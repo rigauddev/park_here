@@ -17,6 +17,8 @@ class RentalMaintenance(BaseModel):
     next_due_odometer = Column(Integer, nullable=True)
     cost = Column(Float, nullable=True)
     parts = Column(JSON, nullable=True)
+    part_details = Column(JSON, nullable=True)
+    photo_urls = Column(JSON, nullable=True)
     incident = Column(Text, nullable=True)
     status = Column(String(20), nullable=False, default="completed")
 

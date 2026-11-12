@@ -259,6 +259,7 @@ class RentalService {
     int? intervalKm,
     int? nextDueOdometer,
     List<String> parts = const [],
+    List<Map<String, dynamic>> partDetails = const [],
     String? incident,
   }) => _api.postAuthorized('/rentals/maintenance', {
     'vehicle_id': vehicleId,
@@ -270,11 +271,34 @@ class RentalService {
     if (intervalKm != null) 'interval_km': intervalKm,
     if (nextDueOdometer != null) 'next_due_odometer': nextDueOdometer,
     'parts': parts,
+    'part_details': partDetails,
+    'photo_urls': const <String>[],
     if (description != null && description.trim().isNotEmpty)
       'description': description.trim(),
     if (incident != null && incident.trim().isNotEmpty)
       'incident': incident.trim(),
   }, token);
+
+  Future<Map<String, dynamic>> uploadMaintenancePhoto({
+    required String maintenanceId,
+    required String token,
+    required String fileName,
+    required List<int> bytes,
+  }) => _api.uploadAuthorizedFile(
+    '/rentals/maintenance/$maintenanceId/photos',
+    token,
+    fileName,
+    bytes,
+  );
+
+  Future<List<int>> maintenancePhotoBytes({
+    required String maintenanceId,
+    required String name,
+    required String token,
+  }) => _api.getAuthorizedBytes(
+    '/rentals/maintenance/$maintenanceId/photos/$name',
+    token,
+  );
 
   Future<List<Map<String, dynamic>>> items(
     String companyId,

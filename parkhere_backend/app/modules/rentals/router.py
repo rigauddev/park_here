@@ -84,6 +84,15 @@ async def list_maintenance(vehicle_id: str, db: AsyncSession = Depends(get_db), 
 async def create_maintenance(data: MaintenanceCreate, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     return await RentalService.create_maintenance(db, data, current_user)
 
+@router.post("/maintenance/{maintenance_id}/photos")
+async def upload_maintenance_photo(maintenance_id: str, file: UploadFile = File(...), db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    return await RentalService.upload_maintenance_photo(db, maintenance_id, file, current_user)
+
+@router.get("/maintenance/{maintenance_id}/photos/{name}")
+async def read_maintenance_photo(maintenance_id: str, name: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    path = await RentalService.read_maintenance_photo(db, maintenance_id, name, current_user)
+    return FileResponse(path)
+
 @router.get("/reservations/{reservation_id}/contract", response_model=RentalContractOut)
 async def get_contract(reservation_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     return await RentalService.get_contract(db, reservation_id, current_user)

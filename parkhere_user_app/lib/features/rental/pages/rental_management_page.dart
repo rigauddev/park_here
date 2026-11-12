@@ -1,5 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/services/local_storage_service.dart';
 import '../services/rental_service.dart';
@@ -679,6 +682,7 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
     final parts = TextEditingController();
     final incident = TextEditingController();
     final cost = TextEditingController();
+    final List<PlatformFile> photos = [];
     String? vehicleId = vehicles.first['id']?.toString();
     final saved = await showDialog<bool>(
       context: context,
@@ -755,6 +759,30 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
                   labelText: 'Peças trocadas (separe por vírgula)',
                 ),
               ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    final picked = await FilePicker.platform.pickFiles(
+                      type: FileType.image,
+                      allowMultiple: true,
+                      withData: true,
+                    );
+                    if (picked == null) return;
+                    photos
+                      ..clear()
+                      ..addAll(
+                        picked.files.where((file) => file.bytes != null),
+                      );
+                  },
+                  icon: const Icon(Icons.add_a_photo_outlined),
+                  label: Text(
+                    photos.isEmpty
+                        ? 'Anexar fotos das peças'
+                        : '${photos.length} foto(s) selecionada(s)',
+                  ),
+                ),
+              ),
               TextField(
                 controller: incident,
                 maxLines: 2,
@@ -774,7 +802,7 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
             onPressed: () async {
               if (vehicleId == null || type.text.trim().isEmpty) return;
               try {
-                await _service.createMaintenance(
+                final created = await _service.createMaintenance(
                   vehicleId: vehicleId!,
                   token: _token!,
                   maintenanceType: type.text,
@@ -788,8 +816,22 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
                       .map((item) => item.trim())
                       .where((item) => item.isNotEmpty)
                       .toList(),
+                  partDetails: parts.text
+                      .split(',')
+                      .map((item) => item.trim())
+                      .where((item) => item.isNotEmpty)
+                      .map((item) => {'name': item})
+                      .toList(),
                   incident: incident.text,
                 );
+                for (final photo in photos) {
+                  await _service.uploadMaintenancePhoto(
+                    maintenanceId: created['id'].toString(),
+                    token: _token!,
+                    fileName: photo.name,
+                    bytes: photo.bytes!,
+                  );
+                }
                 if (dialogContext.mounted) Navigator.pop(dialogContext, true);
               } catch (error) {
                 if (dialogContext.mounted) {
@@ -860,18 +902,91 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
                   itemCount: records.length,
                   itemBuilder: (_, index) {
                     final item = records[index];
-                    return ListTile(
-                      leading: const Icon(Icons.build_circle_outlined),
-                      title: Text(
-                        item['maintenance_type']?.toString() ?? 'Revisão',
+                    final photoUrls =
+                        (item['photo_urls'] as List<dynamic>?)
+                            ?.map((value) => value.toString())
+                            .toList() ??
+                        const <String>[];
+                    final partDetails =
+                        (item['part_details'] as List<dynamic>?)
+                            ?.map(
+                              (value) => value is Map
+                                  ? (value['name'] ??
+                                            value['description'] ??
+                                            value.toString())
+                                        .toString()
+                                  : value.toString(),
+                            )
+                            .where((value) => value.isNotEmpty)
+                            .toList() ??
+                        const <String>[];
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(Icons.build_circle_outlined),
+                            title: Text(
+                              item['maintenance_type']?.toString() ?? 'Revisão',
+                            ),
+                            subtitle: Text(
+                              'Km ${item['odometer'] ?? '-'} · próxima em ${item['next_due_odometer'] ?? '-'} km\n'
+                              '${partDetails.isNotEmpty
+                                  ? partDetails.join(', ')
+                                  : item['parts'] is List
+                                  ? (item['parts'] as List).join(', ')
+                                  : 'Nenhuma peça informada'}',
+                            ),
+                            trailing: item['cost'] == null
+                                ? null
+                                : Text('R\$ ${item['cost']}'),
+                          ),
+                          if (photoUrls.isNotEmpty)
+                            SizedBox(
+                              height: 72,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                itemCount: photoUrls.length,
+                                separatorBuilder: (_, __) =>
+                                    const SizedBox(width: 8),
+                                itemBuilder: (_, photoIndex) {
+                                  final url = photoUrls[photoIndex];
+                                  final name = url.split('/').last;
+                                  return FutureBuilder<List<int>>(
+                                    future: _service.maintenancePhotoBytes(
+                                      maintenanceId: item['id'].toString(),
+                                      name: name,
+                                      token: _token!,
+                                    ),
+                                    builder: (_, snapshot) {
+                                      if (!snapshot.hasData) {
+                                        return const SizedBox(
+                                          width: 72,
+                                          child: Center(
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                      return ClipRRect(
+                                        borderRadius: BorderRadius.circular(8),
+                                        child: Image.memory(
+                                          Uint8List.fromList(snapshot.data!),
+                                          width: 72,
+                                          height: 72,
+                                          fit: BoxFit.cover,
+                                        ),
+                                      );
+                                    },
+                                  );
+                                },
+                              ),
+                            ),
+                        ],
                       ),
-                      subtitle: Text(
-                        'Km ${item['odometer'] ?? '-'} · próxima em ${item['next_due_odometer'] ?? '-'} km\n'
-                        '${item['parts'] is List ? (item['parts'] as List).join(', ') : ''}',
-                      ),
-                      trailing: item['cost'] == null
-                          ? null
-                          : Text('R\$ ${item['cost']}'),
                     );
                   },
                 ),
@@ -1407,6 +1522,24 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
                       label: const Text('Buscar modelo e especificações'),
                     ),
                   ),
+                  if (brand.text.trim().isNotEmpty &&
+                      model.text.trim().isNotEmpty)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () async {
+                          final query = Uri.encodeQueryComponent(
+                            '${brand.text} ${model.text} ${year.text} manual proprietário',
+                          );
+                          await launchUrl(
+                            Uri.parse('https://www.google.com/search?q=$query'),
+                            mode: LaunchMode.externalApplication,
+                          );
+                        },
+                        icon: const Icon(Icons.menu_book_outlined),
+                        label: const Text('Consultar manual online'),
+                      ),
+                    ),
                   Align(
                     alignment: Alignment.centerLeft,
                     child: OutlinedButton.icon(
