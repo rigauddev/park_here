@@ -1422,3 +1422,21 @@ são expostos tenant, usuários, caixa ou dados internos.
 No Flutter Web, o caminho `/menu/{parking_id}` abre uma página pública de
 catálogo que consome esse endpoint, sem passar pelo login. O QR Code exibido
 na gestão aponta para esse endereço.
+
+## Comandas da conveniência
+
+- `POST /partners/parking-management/{parking_id}/convenience-orders` cria uma
+  comanda aberta com itens e cliente opcional (`customer_user_id` ou
+  `customer_name`/`customer_cpf`/`customer_phone`). Os valores de couvert e
+  serviço de garçom são calculados pela configuração da unidade.
+- `GET /partners/parking-management/{parking_id}/convenience-orders?status=open`
+  lista comandas abertas, pagas ou canceladas.
+- `POST /partners/parking-management/{parking_id}/convenience-orders/{id}/pay`
+  encerra a comanda com `cash`, `pix`, `credit_card` ou `debit_card`; no
+  dinheiro, `cash_received` deve ser suficiente e `change_amount` é calculado
+  pela API.
+
+O estoque só é baixado no pagamento da comanda. Operadores precisam de turno e
+permissão `convenience.sell`; gestores mantêm o controle de catálogo e
+configuração. A comanda não substitui a venda finalizada: ela representa o
+atendimento aberto e mantém o histórico do cliente.

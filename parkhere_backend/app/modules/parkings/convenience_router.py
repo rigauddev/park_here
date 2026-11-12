@@ -14,6 +14,8 @@ from app.modules.parkings.convenience_models import (
     ParkingConvenienceSale,
     ParkingConvenienceSaleItem,
     ParkingConvenienceSettings,
+    ParkingConvenienceOrder,
+    ParkingConvenienceOrderItem,
 )
 from app.modules.partners.cash_session_models import PartnerCashSession, PartnerCashBleed
 from app.modules.parkings.models import Parking
@@ -84,6 +86,19 @@ class ConvenienceSaleInput(BaseModel):
     payment_method: str = "cash"
     cash_received: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     customer_cpf: str | None = Field(default=None, max_length=14)
+
+
+class ConvenienceOrderInput(BaseModel):
+    items: list[SaleItemInput] = Field(min_length=1)
+    customer_user_id: str | None = None
+    customer_name: str | None = Field(default=None, max_length=160)
+    customer_cpf: str | None = Field(default=None, max_length=14)
+    customer_phone: str | None = Field(default=None, max_length=30)
+
+
+class ConvenienceOrderPaymentInput(BaseModel):
+    payment_method: str = "cash"
+    cash_received: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
 
 class CancelSaleInput(BaseModel):
@@ -385,6 +400,172 @@ async def create_convenience_sale(
                 "discount_amount": item.discount_amount,
             }
             for item in sale_items
+        ],
+    }
+
+
+@router.post("/{parking_id}/convenience-orders", status_code=201)
+async def create_convenience_order(
+    parking_id: str,
+    data: ConvenienceOrderInput,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _unit(db, parking_id, current_user)
+    await _ensure_access(db, current_user)
+    _require_operator_permission(current_user, "convenience.sell")
+    product_ids = [item.product_id for item in data.items]
+    products = (await db.scalars(select(ParkingConvenienceProduct).where(
+        ParkingConvenienceProduct.id.in_(product_ids),
+        ParkingConvenienceProduct.parking_id == parking_id,
+        ParkingConvenienceProduct.is_active.is_(True),
+    ))).all()
+    by_id = {product.id: product for product in products}
+    if len(by_id) != len(set(product_ids)):
+        raise HTTPException(status_code=404, detail="Produto não encontrado ou inativo")
+    subtotal = 0.0
+    order_items: list[ParkingConvenienceOrderItem] = []
+    for item in data.items:
+        product = by_id[item.product_id]
+        line_total = round(float(product.price) * item.quantity, 2)
+        subtotal += line_total
+        order_items.append(ParkingConvenienceOrderItem(
+            product_id=product.id,
+            quantity=item.quantity,
+            unit_price=product.price,
+            total_price=line_total,
+        ))
+    settings = await db.scalar(select(ParkingConvenienceSettings).where(
+        ParkingConvenienceSettings.parking_id == parking_id,
+    ))
+    cover = settings.cover_charge if settings and settings.cover_charge_enabled else 0
+    waiter = (
+        round(subtotal * settings.waiter_service_percent / 100, 2)
+        if settings and settings.waiter_service_enabled else 0
+    )
+    order = ParkingConvenienceOrder(
+        tenant_id=current_user.tenant_id,
+        parking_id=parking_id,
+        operator_id=current_user.id,
+        customer_user_id=data.customer_user_id,
+        customer_name=data.customer_name.strip() if data.customer_name else None,
+        customer_cpf=data.customer_cpf.strip() if data.customer_cpf else None,
+        customer_phone=data.customer_phone.strip() if data.customer_phone else None,
+        subtotal=round(subtotal, 2),
+        cover_amount=round(cover, 2),
+        waiter_service_amount=round(waiter, 2),
+        total_amount=round(subtotal + cover + waiter, 2),
+    )
+    db.add(order)
+    await db.flush()
+    for item in order_items:
+        item.order_id = order.id
+        db.add(item)
+    await db.commit()
+    await db.refresh(order)
+    return await _order_payload(db, order)
+
+
+@router.get("/{parking_id}/convenience-orders")
+async def list_convenience_orders(
+    parking_id: str,
+    status: str | None = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _unit(db, parking_id, current_user)
+    await _ensure_access(db, current_user)
+    _require_operator_permission(current_user, "convenience.view")
+    query = select(ParkingConvenienceOrder).where(
+        ParkingConvenienceOrder.parking_id == parking_id,
+    ).order_by(ParkingConvenienceOrder.created_at.desc())
+    if status in {"open", "paid", "cancelled"}:
+        query = query.where(ParkingConvenienceOrder.status == status)
+    orders = await db.scalars(query.limit(100))
+    return [await _order_payload(db, order) for order in orders.all()]
+
+
+@router.post("/{parking_id}/convenience-orders/{order_id}/pay")
+async def pay_convenience_order(
+    parking_id: str,
+    order_id: str,
+    data: ConvenienceOrderPaymentInput,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _unit(db, parking_id, current_user)
+    await _ensure_access(db, current_user)
+    _require_operator_permission(current_user, "convenience.sell")
+    order = await db.scalar(select(ParkingConvenienceOrder).where(
+        ParkingConvenienceOrder.id == order_id,
+        ParkingConvenienceOrder.parking_id == parking_id,
+    ))
+    if order is None:
+        raise HTTPException(status_code=404, detail="Comanda não encontrada")
+    if order.status != "open":
+        raise HTTPException(status_code=409, detail="Comanda já encerrada")
+    if data.payment_method not in {"cash", "pix", "credit_card", "debit_card"}:
+        raise HTTPException(status_code=422, detail="Forma de pagamento inválida")
+    items = (await db.scalars(select(ParkingConvenienceOrderItem).where(
+        ParkingConvenienceOrderItem.order_id == order.id,
+    ))).all()
+    products = (await db.scalars(select(ParkingConvenienceProduct).where(
+        ParkingConvenienceProduct.id.in_([item.product_id for item in items]),
+        ParkingConvenienceProduct.parking_id == parking_id,
+        ParkingConvenienceProduct.is_active.is_(True),
+    ))).all()
+    by_id = {product.id: product for product in products}
+    for item in items:
+        product = by_id.get(item.product_id)
+        if product is None:
+            raise HTTPException(status_code=404, detail="Produto da comanda indisponível")
+        if product.stock_quantity is not None and product.stock_quantity < item.quantity:
+            raise HTTPException(status_code=409, detail=f"Estoque insuficiente para {product.name}")
+    if data.payment_method == "cash" and (data.cash_received is None or data.cash_received < order.total_amount):
+        raise HTTPException(status_code=422, detail="Informe dinheiro recebido suficiente para a comanda")
+    order.payment_method = data.payment_method
+    order.cash_received = data.cash_received
+    order.change_amount = round((data.cash_received or 0) - order.total_amount, 2) if data.payment_method == "cash" else 0
+    order.status = "paid"
+    order.paid_at = datetime.utcnow()
+    for item in items:
+        product = by_id[item.product_id]
+        if product.stock_quantity is not None:
+            product.stock_quantity -= item.quantity
+    await db.commit()
+    await db.refresh(order)
+    return await _order_payload(db, order)
+
+
+async def _order_payload(db: AsyncSession, order: ParkingConvenienceOrder) -> dict:
+    items = await db.scalars(select(ParkingConvenienceOrderItem).where(
+        ParkingConvenienceOrderItem.order_id == order.id,
+    ))
+    return {
+        "id": order.id,
+        "parking_id": order.parking_id,
+        "customer_user_id": order.customer_user_id,
+        "customer_name": order.customer_name,
+        "customer_cpf": order.customer_cpf,
+        "customer_phone": order.customer_phone,
+        "status": order.status,
+        "payment_method": order.payment_method,
+        "subtotal": order.subtotal,
+        "cover_amount": order.cover_amount,
+        "waiter_service_amount": order.waiter_service_amount,
+        "total_amount": order.total_amount,
+        "cash_received": order.cash_received,
+        "change_amount": order.change_amount,
+        "created_at": order.created_at.isoformat() if order.created_at else None,
+        "paid_at": order.paid_at.isoformat() if order.paid_at else None,
+        "items": [
+            {
+                "product_id": item.product_id,
+                "quantity": item.quantity,
+                "unit_price": item.unit_price,
+                "total_price": item.total_price,
+            }
+            for item in items.all()
         ],
     }
 

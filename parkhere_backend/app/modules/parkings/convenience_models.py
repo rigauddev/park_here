@@ -84,3 +84,41 @@ class ParkingConvenienceSaleItem(BaseModel):
 
     sale = relationship("ParkingConvenienceSale", back_populates="items")
     product = relationship("ParkingConvenienceProduct")
+
+
+class ParkingConvenienceOrder(BaseModel):
+    """Open or paid customer tab (comanda), separate from a finalized sale."""
+
+    __tablename__ = "parking_convenience_orders"
+
+    tenant_id = Column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    parking_id = Column(String(36), ForeignKey("parkings.id"), nullable=False, index=True)
+    operator_id = Column(String(36), ForeignKey("users.id"), nullable=False)
+    customer_user_id = Column(String(36), ForeignKey("users.id"), nullable=True, index=True)
+    customer_name = Column(String(160), nullable=True)
+    customer_cpf = Column(String(14), nullable=True, index=True)
+    customer_phone = Column(String(30), nullable=True)
+    status = Column(String(20), nullable=False, default="open")
+    payment_method = Column(String(20), nullable=True)
+    subtotal = Column(Float, nullable=False, default=0)
+    cover_amount = Column(Float, nullable=False, default=0)
+    waiter_service_amount = Column(Float, nullable=False, default=0)
+    total_amount = Column(Float, nullable=False, default=0)
+    cash_received = Column(Float, nullable=True)
+    change_amount = Column(Float, nullable=False, default=0)
+    paid_at = Column(DateTime, nullable=True)
+
+    items = relationship("ParkingConvenienceOrderItem", back_populates="order", cascade="all, delete-orphan")
+
+
+class ParkingConvenienceOrderItem(BaseModel):
+    __tablename__ = "parking_convenience_order_items"
+
+    order_id = Column(String(36), ForeignKey("parking_convenience_orders.id"), nullable=False, index=True)
+    product_id = Column(String(36), ForeignKey("parking_convenience_products.id"), nullable=False)
+    quantity = Column(Integer, nullable=False, default=1)
+    unit_price = Column(Float, nullable=False, default=0)
+    total_price = Column(Float, nullable=False, default=0)
+
+    order = relationship("ParkingConvenienceOrder", back_populates="items")
+    product = relationship("ParkingConvenienceProduct")

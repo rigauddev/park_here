@@ -25,6 +25,8 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
   final _search = TextEditingController();
   final _received = TextEditingController();
   final _cpfController = TextEditingController();
+  final _customerName = TextEditingController();
+  final _customerPhone = TextEditingController();
 
   late TabController _tabController;
 
@@ -33,7 +35,9 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
   final Map<String, double> _discounts = {}; // product_id -> discount_percent
 
   List<Map<String, dynamic>> _salesHistory = [];
+  List<Map<String, dynamic>> _orders = [];
   bool _loadingSales = false;
+  bool _loadingOrders = false;
 
   String _paymentMethod = 'cash';
   bool _loading = true;
@@ -42,10 +46,13 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
     _tabController.addListener(() {
       if (_tabController.index == 1 && !_tabController.indexIsChanging) {
         _loadSalesHistory();
+      }
+      if (_tabController.index == 2 && !_tabController.indexIsChanging) {
+        _loadOrders();
       }
     });
     _loadProducts();
@@ -56,6 +63,8 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
     _search.dispose();
     _received.dispose();
     _cpfController.dispose();
+    _customerName.dispose();
+    _customerPhone.dispose();
     _tabController.dispose();
     super.dispose();
   }
@@ -102,10 +111,70 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
     } catch (error) {
       if (mounted) setState(() => _loadingSales = false);
       if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Erro ao carregar histórico: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _loadOrders() async {
+    setState(() => _loadingOrders = true);
+    try {
+      final result = await _api.getAuthorized(
+        '/partners/parking-management/${widget.parkingId}/convenience-orders',
+        await _token(),
+      );
+      if (!mounted) return;
+      setState(() {
+        _orders = result.whereType<Map<String, dynamic>>().toList();
+        _loadingOrders = false;
+      });
+    } catch (error) {
+      if (mounted) setState(() => _loadingOrders = false);
+    }
+  }
+
+  Future<void> _createOrder() async {
+    if (_cart.isEmpty) return;
+    setState(() => _saving = true);
+    try {
+      await _api.postAuthorized(
+        '/partners/parking-management/${widget.parkingId}/convenience-orders',
+        {
+          'items': _cart.entries
+              .map(
+                (entry) => {'product_id': entry.key, 'quantity': entry.value},
+              )
+              .toList(),
+          if (_customerName.text.trim().isNotEmpty)
+            'customer_name': _customerName.text.trim(),
+          if (_customerPhone.text.trim().isNotEmpty)
+            'customer_phone': _customerPhone.text.trim(),
+          if (_cpfController.text.trim().isNotEmpty)
+            'customer_cpf': _cpfController.text.trim(),
+        },
+        await _token(),
+      );
+      if (!mounted) return;
+      setState(() {
+        _cart.clear();
+        _discounts.clear();
+        _customerName.clear();
+        _customerPhone.clear();
+        _cpfController.clear();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Comanda aberta com sucesso.')),
+      );
+      _loadOrders();
+    } catch (error) {
+      if (mounted)
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('Erro ao carregar histórico: $error')));
-      }
+        ).showSnackBar(SnackBar(content: Text('$error')));
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -152,7 +221,9 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
             const SizedBox(height: 12),
             TextField(
               controller: controller,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               autofocus: true,
               decoration: const InputDecoration(
                 labelText: 'Desconto (%)',
@@ -174,7 +245,9 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
                 Navigator.pop(ctx, val);
               } else {
                 ScaffoldMessenger.of(ctx).showSnackBar(
-                  const SnackBar(content: Text('Porcentagem inválida (0 a 100).')),
+                  const SnackBar(
+                    content: Text('Porcentagem inválida (0 a 100).'),
+                  ),
                 );
               }
             },
@@ -255,7 +328,10 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
             children: [
               Text(
                 'Total: R\$ ${totalPaid.toStringAsFixed(2)}',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 18,
+                ),
               ),
               if (discountVal > 0)
                 Text(
@@ -292,7 +368,8 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
                 const Text('Use este QR Code apenas para simulação local.'),
                 const SizedBox(height: 12),
                 QrImageView(
-                  data: 'PARKHERE-MOCK-PIX-${result['id']}-${result['total_amount']}',
+                  data:
+                      'PARKHERE-MOCK-PIX-${result['id']}-${result['total_amount']}',
                   size: 220,
                 ),
               ],
@@ -331,8 +408,12 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Venda: #${saleId.substring(saleId.length > 6 ? saleId.length - 6 : 0)}'),
-              Text('Valor: R\$ ${(sale['total_amount'] as num? ?? 0).toStringAsFixed(2)}'),
+              Text(
+                'Venda: #${saleId.substring(saleId.length > 6 ? saleId.length - 6 : 0)}',
+              ),
+              Text(
+                'Valor: R\$ ${(sale['total_amount'] as num? ?? 0).toStringAsFixed(2)}',
+              ),
               const SizedBox(height: 12),
               TextField(
                 controller: reasonController,
@@ -347,7 +428,8 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
                 obscureText: true,
                 decoration: const InputDecoration(
                   labelText: 'Senha do gestor (se necessário)',
-                  helperText: 'Obrigatória caso o operador não tenha permissão.',
+                  helperText:
+                      'Obrigatória caso o operador não tenha permissão.',
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -364,7 +446,9 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
             onPressed: () {
               if (reasonController.text.trim().isEmpty) {
                 ScaffoldMessenger.of(ctx).showSnackBar(
-                  const SnackBar(content: Text('Informe o motivo do cancelamento.')),
+                  const SnackBar(
+                    content: Text('Informe o motivo do cancelamento.'),
+                  ),
                 );
                 return;
               }
@@ -394,15 +478,17 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Venda cancelada com sucesso! Estoque estornado.')),
+        const SnackBar(
+          content: Text('Venda cancelada com sucesso! Estoque estornado.'),
+        ),
       );
       _loadSalesHistory();
       _loadProducts(); // recarrega estoque atualizado
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Erro ao cancelar venda: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Erro ao cancelar venda: $e')));
       }
     }
   }
@@ -417,15 +503,13 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
           tabs: const [
             Tab(icon: Icon(Icons.point_of_sale), text: 'Frente de Caixa'),
             Tab(icon: Icon(Icons.receipt_long), text: 'Últimas Vendas'),
+            Tab(icon: Icon(Icons.table_restaurant), text: 'Comandas'),
           ],
         ),
       ),
       body: TabBarView(
         controller: _tabController,
-        children: [
-          _buildPosTab(),
-          _buildSalesHistoryTab(),
-        ],
+        children: [_buildPosTab(), _buildSalesHistoryTab(), _buildOrdersTab()],
       ),
     );
   }
@@ -466,7 +550,11 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.receipt_long_outlined, size: 64, color: Colors.grey),
+            const Icon(
+              Icons.receipt_long_outlined,
+              size: 64,
+              color: Colors.grey,
+            ),
             const SizedBox(height: 12),
             const Text('Nenhuma venda registrada recentemente.'),
             const SizedBox(height: 8),
@@ -493,8 +581,12 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
           final items = (sale['items'] as List<dynamic>? ?? []);
           final cpf = sale['customer_cpf'] as String?;
           final saleId = sale['id'] as String? ?? '';
-          final shortId = saleId.length > 6 ? saleId.substring(saleId.length - 6) : saleId;
-          final createdAt = sale['created_at'] != null ? DateTime.tryParse(sale['created_at'] as String) : null;
+          final shortId = saleId.length > 6
+              ? saleId.substring(saleId.length - 6)
+              : saleId;
+          final createdAt = sale['created_at'] != null
+              ? DateTime.tryParse(sale['created_at'] as String)
+              : null;
           final dateStr = createdAt != null
               ? '${createdAt.day.toString().padLeft(2, '0')}/${createdAt.month.toString().padLeft(2, '0')} ${createdAt.hour.toString().padLeft(2, '0')}:${createdAt.minute.toString().padLeft(2, '0')}'
               : '';
@@ -504,22 +596,32 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
             color: isCancelled ? Colors.grey.shade100 : null,
             child: ExpansionTile(
               leading: CircleAvatar(
-                backgroundColor: isCancelled ? Colors.red.shade100 : Colors.green.shade100,
+                backgroundColor: isCancelled
+                    ? Colors.red.shade100
+                    : Colors.green.shade100,
                 foregroundColor: isCancelled ? Colors.red : Colors.green,
                 child: Icon(isCancelled ? Icons.cancel : Icons.check),
               ),
               title: Row(
                 children: [
-                  Text('#$shortId · R\$ ${total.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  Text(
+                    '#$shortId · R\$ ${total.toStringAsFixed(2)}',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
                   const Spacer(),
                   Chip(
                     label: Text(
                       isCancelled ? 'CANCELADA' : 'CONCLUÍDA',
-                      style: TextStyle(fontSize: 10, color: isCancelled ? Colors.red : Colors.green),
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: isCancelled ? Colors.red : Colors.green,
+                      ),
                     ),
                     padding: EdgeInsets.zero,
                     materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    backgroundColor: isCancelled ? Colors.red.shade50 : Colors.green.shade50,
+                    backgroundColor: isCancelled
+                        ? Colors.red.shade50
+                        : Colors.green.shade50,
                   ),
                 ],
               ),
@@ -530,21 +632,34 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
               ),
               children: [
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Divider(),
-                      const Text('Itens da venda:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                      const Text(
+                        'Itens da venda:',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
+                      ),
                       const SizedBox(height: 4),
                       for (final item in items)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 2),
                           child: Row(
                             children: [
-                              Text('${item['quantity']}x ${item['product_name'] ?? 'Produto'}'),
+                              Text(
+                                '${item['quantity']}x ${item['product_name'] ?? 'Produto'}',
+                              ),
                               const Spacer(),
-                              Text('R\$ ${(item['total_price'] as num? ?? 0).toStringAsFixed(2)}'),
+                              Text(
+                                'R\$ ${(item['total_price'] as num? ?? 0).toStringAsFixed(2)}',
+                              ),
                             ],
                           ),
                         ),
@@ -552,22 +667,36 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
                         const SizedBox(height: 4),
                         Row(
                           children: [
-                            const Text('Desconto concedido:', style: TextStyle(color: Colors.green)),
+                            const Text(
+                              'Desconto concedido:',
+                              style: TextStyle(color: Colors.green),
+                            ),
                             const Spacer(),
-                            Text('- R\$ ${discount.toStringAsFixed(2)}', style: const TextStyle(color: Colors.green)),
+                            Text(
+                              '- R\$ ${discount.toStringAsFixed(2)}',
+                              style: const TextStyle(color: Colors.green),
+                            ),
                           ],
                         ),
                       ],
                       if (isCancelled && sale['cancel_reason'] != null) ...[
                         const SizedBox(height: 8),
-                        Text('Motivo do cancelamento: ${sale['cancel_reason']}', style: const TextStyle(color: Colors.red, fontStyle: FontStyle.italic)),
+                        Text(
+                          'Motivo do cancelamento: ${sale['cancel_reason']}',
+                          style: const TextStyle(
+                            color: Colors.red,
+                            fontStyle: FontStyle.italic,
+                          ),
+                        ),
                       ],
                       if (!isCancelled) ...[
                         const SizedBox(height: 12),
                         Align(
                           alignment: Alignment.centerRight,
                           child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.red,
+                            ),
                             onPressed: () => _cancelSale(sale),
                             icon: const Icon(Icons.cancel_outlined, size: 18),
                             label: const Text('Cancelar Venda'),
@@ -583,6 +712,141 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
         },
       ),
     );
+  }
+
+  Widget _buildOrdersTab() {
+    if (_loadingOrders) return const Center(child: CircularProgressIndicator());
+    if (_orders.isEmpty) {
+      return const Center(child: Text('Nenhuma comanda registrada.'));
+    }
+    return RefreshIndicator(
+      onRefresh: _loadOrders,
+      child: ListView.builder(
+        padding: const EdgeInsets.all(12),
+        itemCount: _orders.length,
+        itemBuilder: (context, index) {
+          final order = _orders[index];
+          final status = order['status'] as String? ?? 'open';
+          final total = (order['total_amount'] as num? ?? 0).toDouble();
+          final name = (order['customer_name'] as String?)?.trim();
+          return Card(
+            child: ListTile(
+              leading: Icon(
+                status == 'paid' ? Icons.check_circle : Icons.table_restaurant,
+                color: status == 'paid' ? Colors.green : Colors.orange,
+              ),
+              title: Text(
+                name?.isNotEmpty == true ? name! : 'Comanda sem cliente',
+              ),
+              subtitle: Text(
+                '${status == 'paid' ? 'Paga' : 'Aberta'} · R\$ ${total.toStringAsFixed(2)}',
+              ),
+              trailing: status == 'open'
+                  ? TextButton(
+                      onPressed: () => _payOrder(order),
+                      child: const Text('Pagar'),
+                    )
+                  : null,
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _payOrder(Map<String, dynamic> order) async {
+    final received = TextEditingController();
+    var method = 'cash';
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: const Text('Pagar comanda'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: method,
+                items: const [
+                  DropdownMenuItem(value: 'cash', child: Text('Dinheiro')),
+                  DropdownMenuItem(value: 'pix', child: Text('Pix')),
+                  DropdownMenuItem(
+                    value: 'credit_card',
+                    child: Text('Cartão de crédito'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'debit_card',
+                    child: Text('Cartão de débito'),
+                  ),
+                ],
+                onChanged: (value) => setState(() => method = value ?? 'cash'),
+              ),
+              if (method == 'cash')
+                TextField(
+                  controller: received,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Valor recebido',
+                  ),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, {
+                'method': method,
+                'received': received.text,
+              }),
+              child: const Text('Confirmar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    received.dispose();
+    if (result == null || !mounted) return;
+    try {
+      final body = <String, dynamic>{'payment_method': result['method']};
+      if (result['method'] == 'cash') {
+        body['cash_received'] = double.tryParse(
+          (result['received'] as String).replaceAll(',', '.'),
+        );
+      }
+      final paid = await _api.postAuthorized(
+        '/partners/parking-management/${widget.parkingId}/convenience-orders/${order['id']}/pay',
+        body,
+        await _token(),
+      );
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: const Text('Comanda paga'),
+          content: Text(
+            'Total: R\$ ${(paid['total_amount'] as num? ?? 0).toStringAsFixed(2)}\nTroco: R\$ ${(paid['change_amount'] as num? ?? 0).toStringAsFixed(2)}',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      _loadOrders();
+      _loadProducts();
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$error')));
+    }
   }
 
   Widget _catalog(List<Map<String, dynamic>> products) => Column(
@@ -704,7 +968,10 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
                     }
                   }),
                 ),
-                Text('$quantity', style: const TextStyle(fontWeight: FontWeight.bold)),
+                Text(
+                  '$quantity',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
                 IconButton(
                   icon: const Icon(Icons.add),
                   onPressed: () => setState(() => _cart[id] = quantity + 1),
@@ -734,21 +1001,27 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
                     _cart.clear();
                     _discounts.clear();
                   }),
-                  child: const Text('Limpar', style: TextStyle(color: Colors.red)),
+                  child: const Text(
+                    'Limpar',
+                    style: TextStyle(color: Colors.red),
+                  ),
                 ),
             ],
           ),
           Text(
             'Total: R\$ ${_total.toStringAsFixed(2)}',
             style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.blue.shade900,
-                ),
+              fontWeight: FontWeight.bold,
+              color: Colors.blue.shade900,
+            ),
           ),
           if (_totalDiscount > 0)
             Text(
               'Desconto: - R\$ ${_totalDiscount.toStringAsFixed(2)}',
-              style: const TextStyle(color: Colors.green, fontWeight: FontWeight.w600),
+              style: const TextStyle(
+                color: Colors.green,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           const SizedBox(height: 8),
           TextField(
@@ -757,6 +1030,25 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
             decoration: const InputDecoration(
               labelText: 'CPF do Cliente (opcional)',
               prefixIcon: Icon(Icons.badge_outlined),
+              isDense: true,
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _customerName,
+            decoration: const InputDecoration(
+              labelText: 'Nome do cliente (comanda opcional)',
+              isDense: true,
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _customerPhone,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(
+              labelText: 'Telefone do cliente (opcional)',
               isDense: true,
               border: OutlineInputBorder(),
             ),
@@ -804,16 +1096,29 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
                   alignment: Alignment.centerLeft,
                   child: Text(
                     'Troco: R\$ ${(double.parse(_received.text.replaceAll(',', '.')) - _total).toStringAsFixed(2)}',
-                    style: const TextStyle(fontWeight: FontWeight.w700, color: Colors.green),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: Colors.green,
+                    ),
                   ),
                 ),
               ),
           ],
           const Spacer(),
+          OutlinedButton.icon(
+            onPressed: (_saving || _cart.isEmpty) ? null : _createOrder,
+            icon: const Icon(Icons.table_restaurant),
+            label: const Text('Abrir comanda'),
+          ),
+          const SizedBox(height: 8),
           FilledButton.icon(
             onPressed: (_saving || _cart.isEmpty) ? null : _finishSale,
             icon: const Icon(Icons.point_of_sale),
-            label: Text(_saving ? 'Registrando...' : 'Finalizar venda (R\$ ${_total.toStringAsFixed(2)})'),
+            label: Text(
+              _saving
+                  ? 'Registrando...'
+                  : 'Finalizar venda (R\$ ${_total.toStringAsFixed(2)})',
+            ),
           ),
         ],
       ),
