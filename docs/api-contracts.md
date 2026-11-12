@@ -1418,3 +1418,7 @@ altera essa configuração. O catálogo público para QR Code é:
 Quando o menu está desativado, a API retorna `404`; quando ativo, retorna
 somente nome/cidade da unidade, configurações públicas e produtos ativos. Não
 são expostos tenant, usuários, caixa ou dados internos.
+
+No Flutter Web, o caminho `/menu/{parking_id}` abre uma página pública de
+catálogo que consome esse endpoint, sem passar pelo login. O QR Code exibido
+na gestão aponta para esse endereço.

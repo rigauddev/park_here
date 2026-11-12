@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
@@ -178,6 +179,36 @@ class _ParkingConveniencePageState extends State<ParkingConveniencePage> {
     }
   }
 
+  Future<void> _showMenuQr() async {
+    if (!_menuEnabled) {
+      await _editMenuSettings();
+      return;
+    }
+    final origin = Uri.base.origin == 'null' ? '' : Uri.base.origin;
+    final url = '$origin/menu/${widget.parkingId}';
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('QR Code do menu online'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            QrImageView(data: url, size: 220),
+            const SizedBox(height: 12),
+            SelectableText(url, textAlign: TextAlign.center),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Fechar'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _add() async {
     final data = await showDialog<Map<String, dynamic>>(
       context: context,
@@ -233,7 +264,7 @@ class _ParkingConveniencePageState extends State<ParkingConveniencePage> {
             icon: Icon(
               _menuEnabled ? Icons.qr_code_2 : Icons.qr_code_2_outlined,
             ),
-            onPressed: _editMenuSettings,
+            onPressed: _showMenuQr,
           ),
         ],
       ),
