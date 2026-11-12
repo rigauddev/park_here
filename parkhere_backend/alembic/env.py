@@ -13,6 +13,7 @@ from app.modules.parkings.convenience_models import (
     ParkingConvenienceCategory,
     ParkingConvenienceSale,
     ParkingConvenienceSaleItem,
+    ParkingConvenienceSettings,
 )
 from app.modules.partners.models import PartnerProfile
 from app.modules.partners.guide_models import GuideParkingLink

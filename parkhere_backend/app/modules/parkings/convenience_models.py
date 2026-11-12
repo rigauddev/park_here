@@ -22,6 +22,21 @@ class ParkingConvenienceProduct(BaseModel):
     is_active = Column(Boolean, nullable=False, default=True)
 
 
+class ParkingConvenienceSettings(BaseModel):
+    """Public menu and optional service settings for a convenience unit."""
+
+    __tablename__ = "parking_convenience_settings"
+
+    parking_id = Column(
+        String(36), ForeignKey("parkings.id"), nullable=False, unique=True, index=True
+    )
+    menu_enabled = Column(Boolean, nullable=False, default=False)
+    cover_charge_enabled = Column(Boolean, nullable=False, default=False)
+    cover_charge = Column(Float, nullable=False, default=0)
+    waiter_service_enabled = Column(Boolean, nullable=False, default=False)
+    waiter_service_percent = Column(Float, nullable=False, default=10)
+
+
 class ParkingConvenienceCategory(BaseModel):
     """Tenant-owned reusable category and optional subcategory for products."""
 

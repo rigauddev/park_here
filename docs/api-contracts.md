@@ -1390,3 +1390,31 @@ Quando `city` não é informado, a consulta aceita `latitude`, `longitude` e
 No app, a localização do usuário é a primeira fonte; a busca manual por cidade
 substitui esse filtro e aceita municípios sem estacionamento, incluindo
 locadoras e guias.
+
+## Menu online da conveniência
+
+Configuração autenticada por unidade:
+
+- `GET /partners/parking-management/{parking_id}/convenience-menu/settings`
+- `PUT /partners/parking-management/{parking_id}/convenience-menu/settings`
+
+Payload:
+
+```json
+{
+  "menu_enabled": true,
+  "cover_charge_enabled": false,
+  "cover_charge": 0,
+  "waiter_service_enabled": true,
+  "waiter_service_percent": 10
+}
+```
+
+O gestor pode ativar/desativar o menu e as cobranças opcionais. O operador não
+altera essa configuração. O catálogo público para QR Code é:
+
+- `GET /partners/parking-management/public-menu/{parking_id}`
+
+Quando o menu está desativado, a API retorna `404`; quando ativo, retorna
+somente nome/cidade da unidade, configurações públicas e produtos ativos. Não
+são expostos tenant, usuários, caixa ou dados internos.

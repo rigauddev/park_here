@@ -13,6 +13,7 @@ from app.modules.parkings.convenience_models import (
     ParkingConvenienceProduct,
     ParkingConvenienceSale,
     ParkingConvenienceSaleItem,
+    ParkingConvenienceSettings,
 )
 from app.modules.partners.cash_session_models import PartnerCashSession, PartnerCashBleed
 from app.modules.parkings.models import Parking
@@ -62,6 +63,14 @@ def _payload(item: ParkingConvenienceProduct) -> dict:
 class ConvenienceCategoryInput(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     subcategory: str | None = Field(default=None, max_length=80)
+
+
+class ConvenienceSettingsInput(BaseModel):
+    menu_enabled: bool = False
+    cover_charge_enabled: bool = False
+    cover_charge: float = Field(default=0, ge=0, allow_inf_nan=False)
+    waiter_service_enabled: bool = False
+    waiter_service_percent: float = Field(default=10, ge=0, le=100, allow_inf_nan=False)
 
 
 class SaleItemInput(BaseModel):
@@ -159,6 +168,97 @@ async def list_convenience_categories(
         ParkingConvenienceCategory.is_active.is_(True),
     ).order_by(ParkingConvenienceCategory.name, ParkingConvenienceCategory.subcategory))
     return [{"id": row.id, "name": row.name, "subcategory": row.subcategory} for row in rows.all()]
+
+
+@router.get("/{parking_id}/convenience-menu/settings")
+async def get_convenience_menu_settings(
+    parking_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _unit(db, parking_id, current_user)
+    await _ensure_access(db, current_user)
+    row = await db.scalar(
+        select(ParkingConvenienceSettings).where(
+            ParkingConvenienceSettings.parking_id == parking_id
+        )
+    )
+    if row is None:
+        return {
+            "parking_id": parking_id,
+            "menu_enabled": False,
+            "cover_charge_enabled": False,
+            "cover_charge": 0,
+            "waiter_service_enabled": False,
+            "waiter_service_percent": 10,
+        }
+    return _settings_payload(row)
+
+
+@router.put("/{parking_id}/convenience-menu/settings")
+async def update_convenience_menu_settings(
+    parking_id: str,
+    data: ConvenienceSettingsInput,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _unit(db, parking_id, current_user)
+    await _ensure_access(db, current_user, mutate=True)
+    row = await db.scalar(
+        select(ParkingConvenienceSettings).where(
+            ParkingConvenienceSettings.parking_id == parking_id
+        )
+    )
+    if row is None:
+        row = ParkingConvenienceSettings(parking_id=parking_id)
+        db.add(row)
+    for field, value in data.model_dump().items():
+        setattr(row, field, value)
+    await db.commit()
+    await db.refresh(row)
+    return _settings_payload(row)
+
+
+@router.get("/public-menu/{parking_id}")
+async def public_convenience_menu(
+    parking_id: str,
+    db: AsyncSession = Depends(get_db),
+):
+    """QR/menu endpoint: catalog only, never exposes tenant or operator data."""
+    parking = await db.scalar(select(Parking).where(Parking.id == parking_id, Parking.is_active.is_(True)))
+    if parking is None:
+        raise HTTPException(status_code=404, detail="Unidade não encontrada")
+    row = await db.scalar(
+        select(ParkingConvenienceSettings).where(
+            ParkingConvenienceSettings.parking_id == parking_id
+        )
+    )
+    if row is None or not row.menu_enabled:
+        raise HTTPException(status_code=404, detail="Menu online indisponível")
+    products = await db.scalars(
+        select(ParkingConvenienceProduct)
+        .where(
+            ParkingConvenienceProduct.parking_id == parking_id,
+            ParkingConvenienceProduct.is_active.is_(True),
+        )
+        .order_by(ParkingConvenienceProduct.category, ParkingConvenienceProduct.name)
+    )
+    return {
+        "parking": {"id": parking.id, "name": parking.name, "city": parking.city},
+        "settings": _settings_payload(row),
+        "products": [_payload(item) for item in products.all()],
+    }
+
+
+def _settings_payload(row: ParkingConvenienceSettings) -> dict:
+    return {
+        "parking_id": row.parking_id,
+        "menu_enabled": row.menu_enabled,
+        "cover_charge_enabled": row.cover_charge_enabled,
+        "cover_charge": row.cover_charge,
+        "waiter_service_enabled": row.waiter_service_enabled,
+        "waiter_service_percent": row.waiter_service_percent,
+    }
 
 
 @router.post("/{parking_id}/convenience-categories", status_code=201)
