@@ -1797,3 +1797,5 @@ afiliados/operadores e receita líquida do módulo turístico.
 `GET /tourism/sales` retorna uma lista com número da reserva, data, passeio, vendedor, participantes, situação da reserva, situação do pagamento e valor acordado. O gestor vê a agência e o operador recebe apenas suas vendas. O valor acordado pode incluir valores ainda a receber.
 
 O relatório `GET /tourism/commissions/report` aceita filtros opcionais `start` e `end` (datas do passeio) e inclui o nome do vendedor nas linhas pagas. No dashboard, `tourism_insights.operators` e `.affiliates` agrupam quantidade e valor das reservas pagas no período.
+
+A operação consulta `GET /tourism/offers/{offer_id}/departures/{dia}/stops` para obter as etapas registradas e usa POST na mesma rota com `{"label":"Ilha das Pedras"}` para registrar o ponto atual. A escrita exige embarque iniciado na saída. Operadores precisam estar vinculados à unidade. O registro representa a posição informada pela equipe.

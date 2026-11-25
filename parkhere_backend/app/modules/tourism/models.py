@@ -124,3 +124,11 @@ class TourismFuelLog(BaseModel):
     cost = Column(Float, nullable=True)
     recorded_by_id = Column(String(36), ForeignKey("users.id"), nullable=False)
     notes = Column(Text, nullable=True)
+
+
+class TourismTripStop(BaseModel):
+    __tablename__ = "tourism_trip_stops"
+    offer_id = Column(String(36), ForeignKey("tourism_offers.id"), nullable=False, index=True)
+    trip_date = Column(Date, nullable=False)
+    label = Column(String(160), nullable=False)
+    recorded_by = Column(String(36), ForeignKey("users.id"), nullable=False)

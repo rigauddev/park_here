@@ -263,7 +263,10 @@ class _TourismOperationsPageState extends State<TourismOperationsPage> {
                 LayoutBuilder(
                   builder: (context, constraints) {
                     final wide = constraints.maxWidth > 650;
-                    final itinerary = _ItineraryCard(reservations: manifest);
+                    final itinerary = _ItineraryCard(
+                      key: ValueKey((selected, now.year, now.month, now.day)),
+                      reservations: manifest,
+                    );
                     final participants = _ParticipantsCard(
                       reservations: manifest,
                     );
@@ -478,9 +481,56 @@ class _RoutePainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-class _ItineraryCard extends StatelessWidget {
+class _ItineraryCard extends StatefulWidget {
   final List<Map<String, dynamic>> reservations;
-  const _ItineraryCard({required this.reservations});
+  const _ItineraryCard({super.key, required this.reservations});
+  @override
+  State<_ItineraryCard> createState() => _ItineraryCardState();
+}
+
+class _ItineraryCardState extends State<_ItineraryCard> {
+  final controller = TextEditingController();
+  bool saving = false;
+  String get path {
+    final r = widget.reservations.first;
+    return '/tourism/offers/${r["offer_id"]}/departures/${r["scheduled_date"]}/stops';
+  }
+
+  Future<String> token() async =>
+      (await LocalStorageService().getTokens())['access'] ??
+      (throw Exception('Sessão expirada'));
+  Future<List<dynamic>> load() async => widget.reservations.isEmpty
+      ? []
+      : ApiService().getAuthorized(path, await token());
+  late var request = load();
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> record() async {
+    if (saving || controller.text.trim().isEmpty) return;
+    setState(() => saving = true);
+    try {
+      await ApiService().postAuthorized(path, {
+        'label': controller.text.trim(),
+      }, await token());
+      if (mounted)
+        setState(() {
+          controller.clear();
+          request = load();
+        });
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$error')));
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Card(
     child: Padding(
@@ -489,25 +539,54 @@ class _ItineraryCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Andamento do passeio',
+            'Itinerário do passeio',
             style: Theme.of(context).textTheme.titleMedium,
           ),
-          for (final row in reservations)
-            ListTile(
-              leading: Icon(
-                row['checkin_at'] == null
-                    ? Icons.schedule
-                    : Icons.directions_boat,
-              ),
-              title: Text(row['reservation_number'] ?? 'Reserva'),
-              subtitle: Text(
-                row['checkin_at'] == null
-                    ? 'Aguardando embarque'
-                    : 'Embarque registrado · ${DateTime.tryParse(row['checkin_at'])?.toLocal() ?? ''}',
+          FutureBuilder(
+            future: request,
+            builder: (context, s) {
+              if (s.hasError)
+                return TextButton(
+                  onPressed: () => setState(() => request = load()),
+                  child: Text('Tentar novamente · ${s.error}'),
+                );
+              if (!s.hasData) return const LinearProgressIndicator();
+              final stops = s.data!;
+              return Column(
+                children: [
+                  if (stops.isEmpty) const Text('Nenhuma etapa registrada.'),
+                  for (final (i, stop) in stops.indexed)
+                    ListTile(
+                      leading: Icon(
+                        i == stops.length - 1
+                            ? Icons.location_on
+                            : Icons.check_circle_outline,
+                      ),
+                      title: Text(stop['label']),
+                      subtitle: Text(
+                        i == stops.length - 1
+                            ? 'Última posição informada'
+                            : 'Etapa anterior',
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+          if (widget.reservations.any((r) => r['status'] == 'checked_in')) ...[
+            TextField(
+              controller: controller,
+              maxLength: 160,
+              decoration: const InputDecoration(
+                labelText: 'Ponto atual do itinerário',
               ),
             ),
-          if (reservations.isEmpty)
-            const Text('Sem embarques para acompanhar.'),
+            OutlinedButton.icon(
+              onPressed: saving ? null : record,
+              icon: const Icon(Icons.add_location_alt),
+              label: const Text('Registrar posição'),
+            ),
+          ],
         ],
       ),
     ),

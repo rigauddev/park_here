@@ -12,6 +12,8 @@ from app.core.dependencies import get_current_user
 from app.modules.users.models.user_model import User
 from app.modules.users.models.user_model_role_enum import UserRoleEnum
 from app.modules.partners.models import PartnerProfile
+from app.modules.partners.operator_service_assignment_models import OperatorServiceAssignment
+from .models import TourismTripStop
 from .models import (
     TourismFleetItem,
     TourismFuelLog,
@@ -199,10 +201,20 @@ def _reservation_payload(row: TourismReservation, offer: TourismOffer | None = N
             "created_at": row.created_at.isoformat()}
 
 
+def _assigned_tourism_units(user: User):
+    return select(OperatorServiceAssignment.service_unit_id).where(
+        OperatorServiceAssignment.operator_id == user.id,
+        OperatorServiceAssignment.service_type.in_(["tourism", "tourism_company"]),
+        OperatorServiceAssignment.deleted_at.is_(None),
+    )
+
+
 async def _unit_for_user(db: AsyncSession, unit_id: str, user: User) -> TourismUnit:
     row = await db.scalar(select(TourismUnit).where(TourismUnit.id == unit_id, TourismUnit.is_active.is_(True)))
     if row is None or (user.role != UserRoleEnum.CUSTOMER and user.role != UserRoleEnum.SUPER_ADMIN and row.tenant_id != user.tenant_id):
         raise HTTPException(status_code=404, detail="Serviço turístico não encontrado")
+    if user.role == UserRoleEnum.OPERATOR and not await db.scalar(_assigned_tourism_units(user).where(OperatorServiceAssignment.service_unit_id == unit_id)):
+        raise HTTPException(403, "Operador sem acesso a esta unidade")
     return row
 
 
@@ -211,6 +223,8 @@ async def list_units(city: str | None = Query(default=None), mine: bool = False,
     stmt = select(TourismUnit).where(TourismUnit.is_active.is_(True))
     if current_user.role in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR} and mine:
         stmt = stmt.where(TourismUnit.tenant_id == current_user.tenant_id)
+    if mine and current_user.role == UserRoleEnum.OPERATOR:
+        stmt = stmt.where(TourismUnit.id.in_(_assigned_tourism_units(current_user)))
     if city: stmt = stmt.where(func.lower(TourismUnit.city) == city.strip().lower())
     return [_unit_payload(row) for row in (await db.scalars(stmt.order_by(TourismUnit.name))).all()]
 
@@ -381,7 +395,7 @@ async def offer_availability(
         TourismReservation.offer_id == offer_id,
         func.extract("month", TourismReservation.scheduled_date) == month,
         func.extract("year", TourismReservation.scheduled_date) == year,
-        TourismReservation.status.in_(["pending_whatsapp", "pending_payment", "confirmed"]),
+        TourismReservation.status.in_(["pending_whatsapp", "pending_payment", "confirmed", "checked_in", "completed"]),
     ).group_by(TourismReservation.scheduled_date))
     return {date.isoformat(): max(0, offer.capacity_per_day - int(used)) for date, used in rows.all()}
 
@@ -428,7 +442,7 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
     scheduled_date = data.scheduled_date.date()
     used = int(await db.scalar(select(func.coalesce(func.sum(TourismReservation.party_size), 0)).where(
         TourismReservation.offer_id == offer.id, TourismReservation.scheduled_date == scheduled_date,
-        TourismReservation.status.in_(["pending_whatsapp", "pending_payment", "confirmed"]))) or 0)
+        TourismReservation.status.in_(["pending_whatsapp", "pending_payment", "confirmed", "checked_in", "completed"]))) or 0)
     if used + data.party_size > offer.capacity_per_day and data.booking_mode != "waitlist":
         raise HTTPException(status_code=409, detail="Não há vagas para esta data")
     initial_status = "waitlist" if data.booking_mode == "waitlist" else ("pending_payment" if data.booking_mode == "pay" else "pending_whatsapp")
@@ -476,6 +490,8 @@ async def list_reservations(db: AsyncSession = Depends(get_db), current_user: Us
             .order_by(TourismReservation.created_at.desc()))
     if current_user.role == UserRoleEnum.CUSTOMER: stmt = stmt.where(TourismReservation.customer_user_id == current_user.id)
     elif current_user.role != UserRoleEnum.SUPER_ADMIN: stmt = stmt.where(TourismReservation.tenant_id == current_user.tenant_id)
+    if current_user.role == UserRoleEnum.OPERATOR:
+        stmt = stmt.where(TourismReservation.unit_id.in_(_assigned_tourism_units(current_user)))
     return [_reservation_payload(row, offer, customer) for row, offer, customer in (await db.execute(stmt)).all()]
 
 
@@ -536,6 +552,7 @@ async def confirm_reservation(reservation_id: str, data: ReservationConfirm, db:
     if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN}: raise HTTPException(status_code=403, detail="Sem permissão para confirmar")
     row = await db.scalar(select(TourismReservation).where(TourismReservation.id == reservation_id, TourismReservation.tenant_id == current_user.tenant_id))
     if row is None: raise HTTPException(status_code=404, detail="Pré-reserva não encontrada")
+    await _unit_for_user(db, row.unit_id, current_user)
     row.agreed_amount = data.amount; row.payment_mode = data.payment_mode; row.status = "pending_payment"; row.confirmed_at = datetime.now(timezone.utc); row.confirmed_by_id = current_user.id
     await db.commit(); await db.refresh(row); return _reservation_payload(row)
 
@@ -571,6 +588,7 @@ async def checkin_reservation(
         raise HTTPException(status_code=404, detail="Reserva turística não encontrada")
     if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN} or row.tenant_id != current_user.tenant_id:
         raise HTTPException(status_code=403, detail="Somente a equipe da agência pode confirmar o embarque")
+    await _unit_for_user(db, row.unit_id, current_user)
     if row.status != "confirmed":
         raise HTTPException(status_code=409, detail="A reserva precisa estar confirmada antes do embarque")
     row.status = "checked_in"
@@ -583,3 +601,39 @@ async def checkin_reservation(
         row.answers = json.dumps(answers)
     await db.commit(); await db.refresh(row)
     return _reservation_payload(row)
+
+
+class TripStopCreate(BaseModel):
+    label: str = Field(min_length=1, max_length=160, pattern=r"\S")
+
+
+async def _staff_trip_offer(offer_id: str, db: AsyncSession, user: User):
+    if user.role not in {UserRoleEnum.OPERATOR, UserRoleEnum.PARTNER_MANAGER}:
+        raise HTTPException(403, "Acesso exclusivo da agência")
+    offer = await db.get(TourismOffer, offer_id)
+    if not offer:
+        raise HTTPException(404, "Passeio não encontrado")
+    await _unit_for_user(db, offer.unit_id, user)
+
+
+@router.get("/offers/{offer_id}/departures/{day}/stops")
+async def trip_stops(offer_id: str, day: date, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    await _staff_trip_offer(offer_id, db, current_user)
+    rows = await db.scalars(select(TourismTripStop).where(
+        TourismTripStop.offer_id == offer_id, TourismTripStop.trip_date == day
+    ).order_by(TourismTripStop.created_at, TourismTripStop.id))
+    return [{"label": r.label, "recorded_at": r.created_at} for r in rows]
+
+
+@router.post("/offers/{offer_id}/departures/{day}/stops", status_code=201)
+async def register_trip_stop(offer_id: str, day: date, data: TripStopCreate, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    await _staff_trip_offer(offer_id, db, current_user)
+    active = await db.scalar(select(TourismReservation.id).where(
+        TourismReservation.offer_id == offer_id, TourismReservation.scheduled_date == day,
+        TourismReservation.status == "checked_in",
+    ).limit(1))
+    if not active:
+        raise HTTPException(409, "Registre o embarque antes de atualizar o itinerário")
+    db.add(TourismTripStop(offer_id=offer_id, trip_date=day, label=data.label.strip(), recorded_by=current_user.id))
+    await db.commit()
+    return {"label": data.label.strip()}
