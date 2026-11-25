@@ -68,6 +68,7 @@ class OfferCreate(BaseModel):
     photos: list[str] = Field(default_factory=list, max_length=8)
     questionnaire: list[dict] = Field(default_factory=list, max_length=20)
     fleet_id: str | None = None
+    fleet_ids: list[str] = Field(default_factory=list, max_length=30)
     fuel_liters_per_trip: float | None = Field(default=None, ge=0)
     crew_capacity: int | None = Field(default=None, ge=0)
 
@@ -85,6 +86,9 @@ class FleetCreate(BaseModel):
     transport_mode: str = Field(pattern=r"^(terrestrial|aquatic|aerial)$")
     category: str = Field(min_length=2, max_length=40)
     name: str = Field(min_length=2, max_length=160)
+    ownership_type: str = Field(default="owned", pattern=r"^(owned|partner)$")
+    partner_name: str | None = Field(default=None, max_length=160)
+    partner_contact: str | None = Field(default=None, max_length=40)
     serial_number: str | None = None
     registration_number: str | None = None
     passenger_capacity: int = Field(default=1, ge=1)
@@ -179,27 +183,41 @@ def _offer_payload(row: TourismOffer) -> dict:
     except json.JSONDecodeError: photos = []
     try: questionnaire = json.loads(row.questionnaire or "[]")
     except json.JSONDecodeError: questionnaire = []
+    try: fleet_ids = json.loads(row.fleet_ids or "[]")
+    except json.JSONDecodeError: fleet_ids = []
+    if not fleet_ids and row.fleet_id:
+        fleet_ids = [row.fleet_id]
     return {"id": row.id, "unit_id": row.unit_id, "name": row.name, "offer_type": row.offer_type,
             "description": row.description, "price": row.price,
             "duration_minutes": row.duration_minutes,
             "capacity_per_day": row.capacity_per_day, "photos": photos,
             "questionnaire": questionnaire, "is_active": row.is_active,
-            "fleet_id": row.fleet_id, "fuel_liters_per_trip": row.fuel_liters_per_trip,
+            "fleet_id": row.fleet_id, "fleet_ids": fleet_ids,
+            "fuel_liters_per_trip": row.fuel_liters_per_trip,
             "crew_capacity": row.crew_capacity}
 
 
-def _departure_payload(row: TourismDeparture, remaining: int | None = None) -> dict:
+def _departure_payload(
+    row: TourismDeparture,
+    remaining: int | None = None,
+    fleet: TourismFleetItem | None = None,
+) -> dict:
     return {
         "id": row.id, "unit_id": row.unit_id, "offer_id": row.offer_id,
         "fleet_id": row.fleet_id, "departure_at": row.departure_at.isoformat(),
         "capacity": row.capacity, "remaining": remaining,
         "status": row.status, "notes": row.notes,
+        "fleet_name": fleet.name if fleet else None,
+        "fleet_ownership_type": fleet.ownership_type if fleet else None,
+        "fleet_partner_name": fleet.partner_name if fleet else None,
     }
 
 
 def _fleet_payload(row: TourismFleetItem) -> dict:
     return {"id": row.id, "unit_id": row.unit_id, "transport_mode": row.transport_mode,
-            "category": row.category, "name": row.name, "serial_number": row.serial_number,
+            "category": row.category, "name": row.name,
+            "ownership_type": row.ownership_type, "partner_name": row.partner_name,
+            "partner_contact": row.partner_contact, "serial_number": row.serial_number,
             "registration_number": row.registration_number,
             "passenger_capacity": row.passenger_capacity, "crew_capacity": row.crew_capacity,
             "fuel_capacity_liters": row.fuel_capacity_liters, "engine_brand": row.engine_brand,
@@ -326,14 +344,15 @@ def _normalized_participants(
         if not name:
             raise HTTPException(status_code=422, detail=f"Informe o nome do passageiro {index}")
         cpf = "".join(ch for ch in str(item.get("cpf") or "") if ch.isdigit())
-        birth_date = item.get("birth_date")
-        if birth_date:
+        birth_date: date | None = None
+        raw_birth_date = str(item.get("birth_date") or "").strip()
+        if raw_birth_date:
             try:
-                birth_date = date.fromisoformat(str(birth_date).replace("/", "-"))
+                birth_date = date.fromisoformat(raw_birth_date.replace("/", "-"))
             except ValueError:
                 # The Flutter form accepts dd/mm/yyyy; normalize it here.
                 try:
-                    birth_date = datetime.strptime(str(birth_date), "%d/%m/%Y").date()
+                    birth_date = datetime.strptime(raw_birth_date, "%d/%m/%Y").date()
                 except ValueError as exc:
                     raise HTTPException(status_code=422, detail=f"Data de nascimento inválida para {name}") from exc
         normalized.append({
@@ -486,6 +505,8 @@ async def create_fleet_item(data: FleetCreate, db: AsyncSession = Depends(get_db
     unit = await _unit_for_user(db, data.unit_id, current_user)
     if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN} or unit.tenant_id != current_user.tenant_id:
         raise HTTPException(status_code=403, detail="Somente o gestor pode cadastrar a frota")
+    if data.ownership_type == "partner" and not (data.partner_name or "").strip():
+        raise HTTPException(status_code=422, detail="Informe o parceiro responsável pelo veículo")
     row = TourismFleetItem(tenant_id=unit.tenant_id, **data.model_dump())
     db.add(row); await db.commit(); await db.refresh(row)
     return _fleet_payload(row)
@@ -562,17 +583,19 @@ async def create_offer(data: OfferCreate, db: AsyncSession = Depends(get_db), cu
     unit = await _unit_for_user(db, data.unit_id, current_user)
     if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN} or unit.tenant_id != current_user.tenant_id:
         raise HTTPException(status_code=403, detail="Somente o gestor pode cadastrar passeios")
-    if data.fleet_id:
-        fleet = await db.scalar(select(TourismFleetItem).where(
-            TourismFleetItem.id == data.fleet_id, TourismFleetItem.unit_id == unit.id,
+    fleet_ids = list(dict.fromkeys([*data.fleet_ids, *([data.fleet_id] if data.fleet_id else [])]))
+    if fleet_ids:
+        matching = list((await db.scalars(select(TourismFleetItem.id).where(
+            TourismFleetItem.id.in_(fleet_ids), TourismFleetItem.unit_id == unit.id,
             TourismFleetItem.is_active.is_(True)
-        ))
-        if fleet is None:
-            raise HTTPException(status_code=422, detail="Embarcação não pertence a esta unidade")
+        ))).all())
+        if len(matching) != len(fleet_ids):
+            raise HTTPException(status_code=422, detail="Um ou mais veículos não pertencem a esta agência")
     row = TourismOffer(unit_id=unit.id, name=data.name.strip(), offer_type=data.offer_type.strip(), description=data.description,
                        price=data.price, duration_minutes=data.duration_minutes,
                        capacity_per_day=data.capacity_per_day, photos=json.dumps(data.photos),
-                       questionnaire=json.dumps(data.questionnaire), fleet_id=data.fleet_id,
+                       questionnaire=json.dumps(data.questionnaire), fleet_id=fleet_ids[0] if fleet_ids else None,
+                       fleet_ids=json.dumps(fleet_ids),
                        fuel_liters_per_trip=data.fuel_liters_per_trip,
                        crew_capacity=data.crew_capacity)
     db.add(row); await db.commit(); await db.refresh(row); return _offer_payload(row)
@@ -610,7 +633,15 @@ async def list_departures(
         TourismReservation.status.in_(["pending_whatsapp", "pending_payment", "confirmed", "checked_in", "completed"]),
     ).group_by(TourismReservation.departure_id))
     used = {departure_id: int(count) for departure_id, count in used_rows.all()}
-    return [_departure_payload(row, max(0, row.capacity - used.get(row.id, 0))) for row in rows]
+    fleet_ids = [row.fleet_id for row in rows if row.fleet_id]
+    fleet_rows = (await db.scalars(select(TourismFleetItem).where(TourismFleetItem.id.in_(fleet_ids)))).all() if fleet_ids else []
+    fleets = {fleet.id: fleet for fleet in fleet_rows}
+    return [
+        _departure_payload(
+            row, max(0, row.capacity - used.get(row.id, 0)), fleets.get(row.fleet_id)
+        )
+        for row in rows
+    ]
 
 
 @router.post("/departures", status_code=201)
@@ -622,6 +653,14 @@ async def create_departure(data: DepartureCreate, db: AsyncSession = Depends(get
     if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN}:
         raise HTTPException(status_code=403, detail="Somente o gestor pode criar saídas")
     fleet_id = data.fleet_id or offer.fleet_id
+    try:
+        allowed_fleet_ids = json.loads(offer.fleet_ids or "[]")
+    except json.JSONDecodeError:
+        allowed_fleet_ids = []
+    if not allowed_fleet_ids and offer.fleet_id:
+        allowed_fleet_ids = [offer.fleet_id]
+    if allowed_fleet_ids and fleet_id not in allowed_fleet_ids:
+        raise HTTPException(status_code=422, detail="Veículo não está autorizado para este passeio")
     if fleet_id:
         fleet = await db.scalar(select(TourismFleetItem).where(
             TourismFleetItem.id == fleet_id,
@@ -637,7 +676,7 @@ async def create_departure(data: DepartureCreate, db: AsyncSession = Depends(get
         departure_at=data.departure_at, capacity=data.capacity, notes=data.notes,
     )
     db.add(row); await db.commit(); await db.refresh(row)
-    return _departure_payload(row, row.capacity)
+    return _departure_payload(row, row.capacity, fleet if fleet_id else None)
 
 
 @router.post("/reservations", status_code=201)
@@ -692,7 +731,8 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
         customer_user_id=customer_id, seller_id=current_user.id if is_staff else None, scheduled_date=scheduled_date, departure_id=departure.id if departure else None, party_size=data.party_size,
         answers=json.dumps(answers), status=initial_status,
         agreed_amount=agreed_amount, payment_mode="full" if data.booking_mode == "pay" else None,
-        reservation_number=short_number, fleet_id=offer.fleet_id,
+        reservation_number=short_number,
+        fleet_id=departure.fleet_id if departure else offer.fleet_id,
         affiliate_code=data.affiliate_code, affiliate_commission_amount=affiliate_amount if data.affiliate_code else 0,
         operator_commission_amount=operator_amount if is_staff else 0)
     db.add(row)

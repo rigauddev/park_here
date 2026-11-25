@@ -44,6 +44,9 @@ class TourismOffer(BaseModel):
     photos = Column(Text, nullable=True)
     questionnaire = Column(Text, nullable=True)
     fleet_id = Column(String(36), ForeignKey("tourism_fleet.id"), nullable=True, index=True)
+    # Lista de veículos/embarcações aptos a executar o passeio. ``fleet_id``
+    # permanece como compatibilidade para os passeios antigos de veículo único.
+    fleet_ids = Column(Text, nullable=True)
     fuel_liters_per_trip = Column(Float, nullable=True)
     crew_capacity = Column(Integer, nullable=True)
     is_active = Column(Boolean, nullable=False, default=True)
@@ -156,6 +159,9 @@ class TourismFleetItem(BaseModel):
     transport_mode = Column(String(20), nullable=False, default="aquatic")
     category = Column(String(40), nullable=False, default="boat")
     name = Column(String(160), nullable=False)
+    ownership_type = Column(String(20), nullable=False, default="owned")
+    partner_name = Column(String(160), nullable=True)
+    partner_contact = Column(String(40), nullable=True)
     serial_number = Column(String(80), nullable=True)
     registration_number = Column(String(80), nullable=True)
     passenger_capacity = Column(Integer, nullable=False, default=1)

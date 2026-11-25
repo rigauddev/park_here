@@ -1852,6 +1852,21 @@ própria. Isso permite vender várias saídas do mesmo passeio no mesmo dia.
   e capacidade são calculadas a partir da saída selecionada, não da capacidade
   geral do passeio.
 
+#### Frota própria e de parceiros
+
+`POST /tourism/fleet` aceita `ownership_type` (`owned` ou `partner`). Para
+`partner`, `partner_name` é obrigatório e `partner_contact` é opcional. Isso
+permite cadastrar embarcações de parceiros sem misturar sua titularidade com a
+frota própria da agência.
+
+Ao criar um passeio, `POST /tourism/offers` aceita `fleet_ids`, a lista dos
+veículos próprios e parceiros autorizados a operar aquela oferta. Uma saída
+(`POST /tourism/departures`) precisa usar um veículo desta lista; o servidor
+rejeita qualquer outro. A reserva sempre aponta para uma saída concreta, logo
+para a embarcação/veículo que terá sua lotação reduzida. A resposta de saídas
+inclui `fleet_name`, `fleet_ownership_type` e `fleet_partner_name` para a
+equipe e o cliente escolherem conscientemente o transporte disponível.
+
 Para atendimento sem cliente previamente cadastrado, o titular não precisa
 informar um ID interno: o primeiro passageiro precisa de contato, e a reserva
 pode ficar sem `customer_user_id` até que a pessoa crie/associe sua conta.

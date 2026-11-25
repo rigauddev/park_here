@@ -307,7 +307,8 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
                         (item) => DropdownMenuItem(
                           value: item['id']?.toString(),
                           child: Text(
-                            '${DateTime.tryParse(item['departure_at']?.toString() ?? '')?.hour.toString().padLeft(2, '0') ?? '--'}:${DateTime.tryParse(item['departure_at']?.toString() ?? '')?.minute.toString().padLeft(2, '0') ?? '--'} · ${item['remaining']} vaga(s)',
+                            '${DateTime.tryParse(item['departure_at']?.toString() ?? '')?.hour.toString().padLeft(2, '0') ?? '--'}:${DateTime.tryParse(item['departure_at']?.toString() ?? '')?.minute.toString().padLeft(2, '0') ?? '--'} · ${item['fleet_name'] ?? 'Transporte a definir'} · ${item['remaining']} vaga(s)',
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                       )

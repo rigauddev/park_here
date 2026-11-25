@@ -533,7 +533,41 @@ async def seed_homologation_valenca():
             fuel_capacity_liters=70, engine_brand="Mercedes-Benz", engine_model="Sprinter",
             is_active=True,
         )
-        db.add_all([tourism_boat, tourism_van])
+        tourism_boat_two = TourismFleetItem(
+            tenant_id=tourism_tenant.id, unit_id=tourism_unit.id,
+            transport_mode="aquatic", category="lancha", name="Lancha Mar Azul",
+            serial_number="BA-7846", registration_number="BR-VAL-002",
+            passenger_capacity=14, crew_capacity=2, fuel_capacity_liters=240,
+            engine_brand="Yamaha", engine_model="F225", is_active=True,
+        )
+        tourism_partner_boat_one = TourismFleetItem(
+            tenant_id=tourism_tenant.id, unit_id=tourism_unit.id,
+            transport_mode="aquatic", category="barco", name="Barco Ilha Serena",
+            ownership_type="partner", partner_name="Náutica Baía Azul",
+            partner_contact="557599991100", serial_number="PAR-VAL-101",
+            passenger_capacity=18, crew_capacity=2, fuel_capacity_liters=300,
+            engine_brand="Mercury", engine_model="150 EFI", is_active=True,
+        )
+        tourism_partner_boat_two = TourismFleetItem(
+            tenant_id=tourism_tenant.id, unit_id=tourism_unit.id,
+            transport_mode="aquatic", category="lancha", name="Lancha Costa Dourada",
+            ownership_type="partner", partner_name="Costa Dourada Passeios",
+            partner_contact="557599992200", serial_number="PAR-VAL-102",
+            passenger_capacity=10, crew_capacity=2, fuel_capacity_liters=180,
+            engine_brand="Yamaha", engine_model="F150", is_active=True,
+        )
+        tourism_partner_boat_three = TourismFleetItem(
+            tenant_id=tourism_tenant.id, unit_id=tourism_unit.id,
+            transport_mode="aquatic", category="balsa", name="Balsa Encantos da Baía",
+            ownership_type="partner", partner_name="Travessias do Sul",
+            partner_contact="557599993300", serial_number="PAR-VAL-103",
+            passenger_capacity=30, crew_capacity=3, fuel_capacity_liters=450,
+            engine_brand="Volvo Penta", engine_model="D4", is_active=True,
+        )
+        db.add_all([
+            tourism_boat, tourism_boat_two, tourism_partner_boat_one,
+            tourism_partner_boat_two, tourism_partner_boat_three, tourism_van,
+        ])
         await db.flush()
         db.add(TourismInventoryItem(
             tenant_id=tourism_tenant.id, unit_id=tourism_unit.id,
@@ -544,7 +578,11 @@ async def seed_homologation_valenca():
             unit_id=tourism_unit.id, name="Volta pela ilha", price=180,
             offer_type="passeio de barco",
             description="Passeio de um dia com roteiro e acompanhamento local.",
-            capacity_per_day=12, duration_minutes=480, fleet_id=tourism_boat.id,
+            capacity_per_day=84, duration_minutes=480, fleet_id=tourism_boat.id,
+            fleet_ids=json.dumps([
+                tourism_boat.id, tourism_boat_two.id, tourism_partner_boat_one.id,
+                tourism_partner_boat_two.id, tourism_partner_boat_three.id,
+            ]),
             fuel_liters_per_trip=85, crew_capacity=2,
             photos=json.dumps(["https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?w=1200", "https://images.unsplash.com/photo-1507527276853-7e0ea8f6a2c1?w=1200"]), questionnaire=json.dumps([
                 {"key": "observacoes", "label": "Observações"},
@@ -554,7 +592,10 @@ async def seed_homologation_valenca():
             unit_id=tourism_unit.id, name="Travessia para a ilha", price=95,
             offer_type="passagem de barco",
             description="Passagem com embarque no Porto Central e QR Code para conferência.",
-            capacity_per_day=40, duration_minutes=90, fleet_id=tourism_boat.id,
+            capacity_per_day=42, duration_minutes=90, fleet_id=tourism_boat.id,
+            fleet_ids=json.dumps([
+                tourism_boat.id, tourism_boat_two.id, tourism_partner_boat_one.id,
+            ]),
             fuel_liters_per_trip=20, crew_capacity=2,
             photos=json.dumps(["https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=1200", "https://images.unsplash.com/photo-1500534623283-312aade485b7?w=1200"]), questionnaire=json.dumps([
                 {"key": "documento", "label": "Documento do passageiro"},
@@ -564,7 +605,8 @@ async def seed_homologation_valenca():
             unit_id=tourism_unit.id, name="Rota histórica terrestre",
             price=120, offer_type="passeio terrestre",
             description="Caminhada guiada pelo centro histórico e pelos mirantes de Valença.",
-            capacity_per_day=20, duration_minutes=180,
+            capacity_per_day=15, duration_minutes=180, fleet_id=tourism_van.id,
+            fleet_ids=json.dumps([tourism_van.id]),
             photos=json.dumps([
                 "https://images.unsplash.com/photo-1500534623283-312aade485b7?w=1200",
                 "https://images.unsplash.com/photo-1526772662000-3f88f10405ff?w=1200",
@@ -591,8 +633,11 @@ async def seed_homologation_valenca():
         await db.flush()
         tourism_seed_day = datetime.now(ZoneInfo("America/Bahia")).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
         db.add_all([
-            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_boat.id, departure_at=tourism_seed_day.replace(hour=8), capacity=12, notes="Lancha Brisa Azul · saída da manhã"),
-            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_boat.id, departure_at=tourism_seed_day.replace(hour=14), capacity=12, notes="Lancha Brisa Azul · saída da tarde"),
+            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_boat.id, departure_at=tourism_seed_day.replace(hour=8), capacity=12, notes="Saída da manhã"),
+            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_boat_two.id, departure_at=tourism_seed_day.replace(hour=8), capacity=14, notes="Saída da manhã"),
+            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_partner_boat_one.id, departure_at=tourism_seed_day.replace(hour=8), capacity=18, notes="Operação parceira · saída da manhã"),
+            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_partner_boat_two.id, departure_at=tourism_seed_day.replace(hour=14), capacity=10, notes="Operação parceira · saída da tarde"),
+            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_partner_boat_three.id, departure_at=tourism_seed_day.replace(hour=14), capacity=30, notes="Operação parceira · saída da tarde"),
             TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_crossing_offer.id, fleet_id=tourism_boat.id, departure_at=tourism_seed_day.replace(hour=10), capacity=12, notes="Travessia Porto Central"),
             TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_land_offer.id, fleet_id=tourism_van.id, departure_at=tourism_seed_day.replace(hour=9), capacity=15, notes="Roteiro histórico"),
         ])

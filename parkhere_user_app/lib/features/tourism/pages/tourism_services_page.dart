@@ -438,7 +438,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                           return DropdownMenuItem(
                             value: departure['id']?.toString(),
                             child: Text(
-                              '$time · ${departure['remaining'] ?? 0} vaga(s) · ${departure['notes'] ?? 'saída'}',
+                              '$time · ${departure['fleet_name'] ?? 'Transporte a definir'} · ${departure['remaining'] ?? 0} vaga(s)',
                               overflow: TextOverflow.ellipsis,
                             ),
                           );
@@ -753,7 +753,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
     final capacity = TextEditingController(text: '1');
     final fuel = TextEditingController(text: '0');
     final crew = TextEditingController(text: '1');
-    String? fleetId;
+    final fleetIds = <String>{};
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -789,22 +789,39 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                 decoration: const InputDecoration(labelText: 'Vagas por dia'),
               ),
               if (_fleet.isNotEmpty)
-                DropdownButtonFormField<String>(
-                  decoration: const InputDecoration(
-                    labelText: 'Embarcação/veículo do passeio',
-                  ),
-                  items: _fleet
-                      .map(
-                        (item) => DropdownMenuItem(
-                          value: item['id']?.toString(),
-                          child: Text(
-                            '${item['name']} · ${item['passenger_capacity']} passageiros',
-                            overflow: TextOverflow.ellipsis,
+                StatefulBuilder(
+                  builder: (context, setLocalState) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 8),
+                      const Text('Transportes autorizados para o passeio'),
+                      const Text(
+                        'Selecione os veículos próprios e/ou de parceiros que podem operar esta oferta.',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      ..._fleet.map((item) {
+                        final id = item['id']?.toString() ?? '';
+                        final origin = item['ownership_type'] == 'partner'
+                            ? 'Parceiro: ${item['partner_name'] ?? 'não informado'}'
+                            : 'Próprio';
+                        return CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          value: fleetIds.contains(id),
+                          title: Text(item['name']?.toString() ?? 'Veículo'),
+                          subtitle: Text(
+                            '$origin · ${item['passenger_capacity'] ?? 0} passageiros',
                           ),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (value) => fleetId = value,
+                          onChanged: (checked) => setLocalState(() {
+                            if (checked ?? false) {
+                              fleetIds.add(id);
+                            } else {
+                              fleetIds.remove(id);
+                            }
+                          }),
+                        );
+                      }),
+                    ],
+                  ),
                 ),
               TextField(
                 controller: fuel,
@@ -843,7 +860,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
       'description': description.text.trim(),
       'price': double.tryParse(price.text.replaceAll(',', '.')) ?? 0,
       'capacity_per_day': int.tryParse(capacity.text) ?? 1,
-      'fleet_id': fleetId,
+      'fleet_ids': fleetIds.toList(),
       'fuel_liters_per_trip':
           double.tryParse(fuel.text.replaceAll(',', '.')) ?? 0,
       'crew_capacity': int.tryParse(crew.text) ?? 1,
@@ -853,10 +870,30 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
     _load();
   }
 
+  List<Map<String, dynamic>> _fleetForOffer(Map<String, dynamic> offer) {
+    final rawIds = offer['fleet_ids'];
+    final ids = rawIds is List
+        ? rawIds.map((value) => value.toString()).toSet()
+        : <String>{};
+    final legacyId = offer['fleet_id']?.toString();
+    if (ids.isEmpty && legacyId != null && legacyId.isNotEmpty) {
+      ids.add(legacyId);
+    }
+    // Sem vínculo explícito, mantém compatibilidade com passeios a pé ou
+    // cadastros antigos que ainda não selecionaram frota.
+    if (ids.isEmpty) return List<Map<String, dynamic>>.from(_fleet);
+    return _fleet
+        .where((fleet) => ids.contains(fleet['id']?.toString()))
+        .toList();
+  }
+
   Future<void> _createDeparture() async {
     if (_token == null || _offers.isEmpty) return;
     Map<String, dynamic> selectedOffer = _selectedOffer ?? _offers.first;
-    String? fleetId = selectedOffer['fleet_id']?.toString();
+    final initialFleet = _fleetForOffer(selectedOffer);
+    String? fleetId = initialFleet.isEmpty
+        ? null
+        : initialFleet.first['id']?.toString();
     var departureDate = DateTime.now().add(const Duration(days: 1));
     var departureTime = const TimeOfDay(hour: 8, minute: 0);
     final capacity = TextEditingController(
@@ -866,115 +903,125 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
     final saved = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Nova saída do passeio'),
-          content: SizedBox(
-            width: 520,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DropdownButtonFormField<String>(
-                    initialValue: selectedOffer['id']?.toString(),
-                    decoration: const InputDecoration(labelText: 'Passeio'),
-                    items: _offers
-                        .map(
-                          (offer) => DropdownMenuItem(
-                            value: offer['id']?.toString(),
-                            child: Text(offer['name']?.toString() ?? 'Passeio'),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (id) => setDialogState(() {
-                      selectedOffer = _offers.firstWhere(
-                        (offer) => offer['id'] == id,
-                      );
-                      fleetId = selectedOffer['fleet_id']?.toString();
-                      capacity.text =
-                          '${selectedOffer['capacity_per_day'] ?? 1}';
-                    }),
-                  ),
-                  if (_fleet.isNotEmpty)
+        builder: (context, setDialogState) {
+          final selectableFleet = _fleetForOffer(selectedOffer);
+          return AlertDialog(
+            title: const Text('Nova saída do passeio'),
+            content: SizedBox(
+              width: 520,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                     DropdownButtonFormField<String>(
-                      initialValue: fleetId,
-                      decoration: const InputDecoration(
-                        labelText: 'Veículo ou embarcação',
-                      ),
-                      items: _fleet
+                      initialValue: selectedOffer['id']?.toString(),
+                      decoration: const InputDecoration(labelText: 'Passeio'),
+                      items: _offers
                           .map(
-                            (fleet) => DropdownMenuItem(
-                              value: fleet['id']?.toString(),
+                            (offer) => DropdownMenuItem(
+                              value: offer['id']?.toString(),
                               child: Text(
-                                '${fleet['name']} · ${fleet['passenger_capacity']} passageiros',
-                                overflow: TextOverflow.ellipsis,
+                                offer['name']?.toString() ?? 'Passeio',
                               ),
                             ),
                           )
                           .toList(),
-                      onChanged: (value) =>
-                          setDialogState(() => fleetId = value),
+                      onChanged: (id) => setDialogState(() {
+                        selectedOffer = _offers.firstWhere(
+                          (offer) => offer['id'] == id,
+                        );
+                        final allowedFleet = _fleetForOffer(selectedOffer);
+                        fleetId = allowedFleet.isEmpty
+                            ? null
+                            : allowedFleet.first['id']?.toString();
+                        capacity.text =
+                            '${selectedOffer['capacity_per_day'] ?? 1}';
+                      }),
                     ),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Data da saída'),
-                    subtitle: Text(
-                      '${departureDate.day.toString().padLeft(2, '0')}/${departureDate.month.toString().padLeft(2, '0')}/${departureDate.year}',
+                    if (selectableFleet.isNotEmpty)
+                      DropdownButtonFormField<String>(
+                        initialValue: fleetId,
+                        decoration: const InputDecoration(
+                          labelText: 'Veículo ou embarcação',
+                        ),
+                        items: selectableFleet
+                            .map(
+                              (fleet) => DropdownMenuItem(
+                                value: fleet['id']?.toString(),
+                                child: Text(
+                                  '${fleet['name']} · ${fleet['passenger_capacity']} passageiros',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (value) =>
+                            setDialogState(() => fleetId = value),
+                      ),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Data da saída'),
+                      subtitle: Text(
+                        '${departureDate.day.toString().padLeft(2, '0')}/${departureDate.month.toString().padLeft(2, '0')}/${departureDate.year}',
+                      ),
+                      trailing: const Icon(Icons.calendar_today_outlined),
+                      onTap: () async {
+                        final picked = await showDatePicker(
+                          context: context,
+                          firstDate: DateTime.now(),
+                          lastDate: DateTime.now().add(
+                            const Duration(days: 730),
+                          ),
+                          initialDate: departureDate,
+                        );
+                        if (picked != null)
+                          setDialogState(() => departureDate = picked);
+                      },
                     ),
-                    trailing: const Icon(Icons.calendar_today_outlined),
-                    onTap: () async {
-                      final picked = await showDatePicker(
-                        context: context,
-                        firstDate: DateTime.now(),
-                        lastDate: DateTime.now().add(const Duration(days: 730)),
-                        initialDate: departureDate,
-                      );
-                      if (picked != null)
-                        setDialogState(() => departureDate = picked);
-                    },
-                  ),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Horário da saída'),
-                    subtitle: Text(departureTime.format(context)),
-                    trailing: const Icon(Icons.schedule_outlined),
-                    onTap: () async {
-                      final picked = await showTimePicker(
-                        context: context,
-                        initialTime: departureTime,
-                      );
-                      if (picked != null)
-                        setDialogState(() => departureTime = picked);
-                    },
-                  ),
-                  TextField(
-                    controller: capacity,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Lotação desta saída',
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Horário da saída'),
+                      subtitle: Text(departureTime.format(context)),
+                      trailing: const Icon(Icons.schedule_outlined),
+                      onTap: () async {
+                        final picked = await showTimePicker(
+                          context: context,
+                          initialTime: departureTime,
+                        );
+                        if (picked != null)
+                          setDialogState(() => departureTime = picked);
+                      },
                     ),
-                  ),
-                  TextField(
-                    controller: notes,
-                    maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: 'Observações (opcional)',
+                    TextField(
+                      controller: capacity,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Lotação desta saída',
+                      ),
                     ),
-                  ),
-                ],
+                    TextField(
+                      controller: notes,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        labelText: 'Observações (opcional)',
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Criar saída'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Criar saída'),
+              ),
+            ],
+          );
+        },
       ),
     );
     if (saved != true) return;

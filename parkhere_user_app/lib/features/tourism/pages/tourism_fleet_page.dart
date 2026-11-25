@@ -12,7 +12,10 @@ class _TourismFleetPageState extends State<TourismFleetPage> {
   int step = 0;
   String transport = 'Aquático';
   String category = 'Barco';
+  String ownershipType = 'owned';
   final name = TextEditingController();
+  final partnerName = TextEditingController();
+  final partnerContact = TextEditingController();
   final serial = TextEditingController();
   final engine = TextEditingController();
   final fuel = TextEditingController();
@@ -44,6 +47,8 @@ class _TourismFleetPageState extends State<TourismFleetPage> {
   @override
   void dispose() {
     name.dispose();
+    partnerName.dispose();
+    partnerContact.dispose();
     serial.dispose();
     engine.dispose();
     fuel.dispose();
@@ -60,6 +65,15 @@ class _TourismFleetPageState extends State<TourismFleetPage> {
   }
 
   Future<void> save() async {
+    if (ownershipType == 'partner' && partnerName.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Informe o parceiro responsável pelo veículo.'),
+        ),
+      );
+      setState(() => step = 0);
+      return;
+    }
     if (_token != null && _unitId != null) {
       try {
         await _api.postAuthorized('/tourism/fleet', {
@@ -70,6 +84,11 @@ class _TourismFleetPageState extends State<TourismFleetPage> {
               ? 'aerial'
               : 'terrestrial',
           'category': category.toLowerCase(),
+          'ownership_type': ownershipType,
+          if (ownershipType == 'partner')
+            'partner_name': partnerName.text.trim(),
+          if (ownershipType == 'partner')
+            'partner_contact': partnerContact.text.trim(),
           'name': name.text.trim().isEmpty
               ? 'Veículo de turismo'
               : name.text.trim(),
@@ -252,6 +271,43 @@ class _TourismFleetPageState extends State<TourismFleetPage> {
                 )
                 .toList(),
           ),
+          const SizedBox(height: 16),
+          const Text('Origem da frota'),
+          const SizedBox(height: 8),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(
+                value: 'owned',
+                icon: Icon(Icons.business_outlined),
+                label: Text('Próprio'),
+              ),
+              ButtonSegment(
+                value: 'partner',
+                icon: Icon(Icons.handshake_outlined),
+                label: Text('Parceiro'),
+              ),
+            ],
+            selected: {ownershipType},
+            onSelectionChanged: (value) =>
+                setState(() => ownershipType = value.first),
+          ),
+          if (ownershipType == 'partner') ...[
+            const SizedBox(height: 12),
+            TextField(
+              controller: partnerName,
+              decoration: const InputDecoration(
+                labelText: 'Parceiro responsável *',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: partnerContact,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(
+                labelText: 'Contato do parceiro',
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           const Text('Categoria'),
           Wrap(
