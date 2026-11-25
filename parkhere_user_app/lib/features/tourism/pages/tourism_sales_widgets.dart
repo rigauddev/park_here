@@ -72,6 +72,11 @@ class _PassengerSaleState extends State<_PassengerSale> {
                   ('name', 'Nome completo', 195.0),
                   ('birth_date', 'Nascimento (dd/mm/aaaa)', 165.0),
                   ('cpf', 'CPF', 135.0),
+                  (
+                    'phone',
+                    index == 0 ? 'Contato do titular *' : 'Contato (opcional)',
+                    165.0,
+                  ),
                 ])
                   SizedBox(
                     width: width,
@@ -81,7 +86,11 @@ class _PassengerSaleState extends State<_PassengerSale> {
                       onSaved: (v) => p[field] = v!.trim(),
                       validator: (v) {
                         final text = v?.trim() ?? '';
-                        if (text.isEmpty) return 'Obrigatório';
+                        if (text.isEmpty && field != 'phone')
+                          return 'Obrigatório';
+                        if (field == 'phone' && index == 0 && text.isEmpty) {
+                          return 'Contato obrigatório';
+                        }
                         if (field == 'cpf' &&
                             text.replaceAll(RegExp(r'\D'), '').length != 11)
                           return 'Informe 11 dígitos';

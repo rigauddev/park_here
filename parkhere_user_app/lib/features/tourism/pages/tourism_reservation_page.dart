@@ -17,9 +17,18 @@ class TourismReservationPage extends StatefulWidget {
 
 class _TourismReservationPageState extends State<TourismReservationPage> {
   final api = ApiService();
-  final people = TextEditingController(text: '1');
-  final notes = TextEditingController();
+  final passengers = <List<TextEditingController>>[
+    [
+      TextEditingController(),
+      TextEditingController(),
+      TextEditingController(),
+      TextEditingController(),
+    ],
+  ];
   DateTime? date;
+  List<Map<String, dynamic>> departures = [];
+  String? departureId;
+  int peopleCount = 1;
   String mode = 'agent';
   bool loading = false;
   Map<String, int> availability = {};
@@ -27,8 +36,11 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
 
   @override
   void dispose() {
-    people.dispose();
-    notes.dispose();
+    for (final passenger in passengers) {
+      for (final controller in passenger) {
+        controller.dispose();
+      }
+    }
     super.dispose();
   }
 
@@ -56,6 +68,14 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
           (key, value) => MapEntry(key.toString(), (value as num).toInt()),
         ),
       );
+      final result = await api.getAuthorized(
+        '/tourism/offers/${widget.offer['id']}/departures?start=${_dateKey(picked)}&end=${_dateKey(picked)}',
+        token,
+      );
+      departures = result.cast<Map<String, dynamic>>();
+      departureId = departures.isEmpty
+          ? null
+          : departures.first['id']?.toString();
     } catch (error) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
@@ -72,13 +92,24 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
 
   String _dateKey(DateTime value) =>
       '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
-  int get remaining => date == null
-      ? -1
-      : availability[_dateKey(date!)] ??
-            ((widget.offer['capacity_per_day'] as num?)?.toInt() ?? 0);
+  int get remaining {
+    Map<String, dynamic>? departure;
+    for (final item in departures) {
+      if (item['id']?.toString() == departureId) {
+        departure = item;
+        break;
+      }
+    }
+    if (departure?['remaining'] is num)
+      return (departure!['remaining'] as num).toInt();
+    return date == null
+        ? -1
+        : availability[_dateKey(date!)] ??
+              ((widget.offer['capacity_per_day'] as num?)?.toInt() ?? 0);
+  }
+
   double get total =>
-      ((widget.offer['price'] as num?)?.toDouble() ?? 0) *
-      (int.tryParse(people.text) ?? 1);
+      ((widget.offer['price'] as num?)?.toDouble() ?? 0) * peopleCount;
 
   Future<void> submit() async {
     if (date == null || !accepted) {
@@ -97,6 +128,22 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
       );
       return;
     }
+    if (passengers.any(
+          (item) =>
+              item[0].text.trim().isEmpty ||
+              item[1].text.trim().isEmpty ||
+              item[2].text.trim().isEmpty,
+        ) ||
+        passengers.first[3].text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Preencha nome, nascimento e CPF de todos; o contato do titular é obrigatório.',
+          ),
+        ),
+      );
+      return;
+    }
     final token = (await LocalStorageService().getTokens())['access'];
     if (token == null) return;
     setState(() => loading = true);
@@ -104,20 +151,27 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
       final result = await api.postAuthorized('/tourism/reservations', {
         'offer_id': widget.offer['id'],
         'scheduled_date': date!.toIso8601String(),
-        'party_size': int.tryParse(people.text) ?? 1,
+        if (departureId != null) 'departure_id': departureId,
+        'party_size': peopleCount,
         'booking_mode': mode,
-        'answers': {'observacoes': notes.text},
+        'answers': const <String, dynamic>{},
+        'passengers': passengers
+            .map(
+              (item) => {
+                'name': item[0].text.trim(),
+                'birth_date': item[1].text.trim(),
+                'cpf': item[2].text.trim(),
+                'phone': item[3].text.trim(),
+              },
+            )
+            .toList(),
       }, token);
       final reservation = Map<String, dynamic>.from(
         result['reservation'] as Map,
       );
-      if (mode == 'pay') {
-        await api.postAuthorized(
-          '/tourism/reservations/${reservation['id']}/pay',
-          {},
-          token,
-        );
-      }
+      final paymentIntent = Map<String, dynamic>.from(
+        result['payment_intent'] as Map? ?? const {},
+      );
       if (!mounted) return;
       if (mode == 'agent' && result['whatsapp_url'] != null)
         await launchUrl(
@@ -131,11 +185,16 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
             mode == 'waitlist'
                 ? 'Lista de espera registrada'
                 : mode == 'pay'
-                ? 'Pagamento homologado'
+                ? 'Pagamento aguardando confirmação'
                 : 'Pré-reserva criada',
           ),
           content: Text(
-            'Reserva ${reservation['reservation_number'] ?? reservation['id']} registrada para ${people.text} pessoa(s).',
+            mode == 'pay'
+                ? 'Reserva ${reservation['reservation_number'] ?? reservation['id']} criada.\n\n'
+                      'PIX: ${paymentIntent['qr_code'] ?? 'será gerado pelo provedor'}\n'
+                      'Link de cartão: ${paymentIntent['checkout_url'] ?? 'será gerado pelo provedor'}\n\n'
+                      'O pagamento ficará aguardando confirmação autenticada.'
+                : 'Reserva ${reservation['reservation_number'] ?? reservation['id']} registrada para $peopleCount pessoa(s).',
           ),
           actions: [
             FilledButton(
@@ -235,22 +294,105 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
                   child: const Text('Selecionar'),
                 ),
               ),
-              TextField(
-                controller: people,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Quantidade de pessoas',
-                  prefixIcon: Icon(Icons.groups_outlined),
+              if (departures.isNotEmpty)
+                DropdownButtonFormField<String>(
+                  initialValue: departureId,
+                  decoration: const InputDecoration(
+                    labelText: 'Saída / embarcação',
+                  ),
+                  items: departures
+                      .map(
+                        (item) => DropdownMenuItem(
+                          value: item['id']?.toString(),
+                          child: Text(
+                            '${DateTime.tryParse(item['departure_at']?.toString() ?? '')?.hour.toString().padLeft(2, '0') ?? '--'}:${DateTime.tryParse(item['departure_at']?.toString() ?? '')?.minute.toString().padLeft(2, '0') ?? '--'} · ${item['remaining']} vaga(s)',
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) => setState(() {
+                    departureId = value;
+                    while (peopleCount > remaining && peopleCount > 1) {
+                      peopleCount--;
+                      passengers.removeLast();
+                    }
+                  }),
                 ),
-              ),
               const SizedBox(height: 10),
-              TextField(
-                controller: notes,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Observações para o parceiro (opcional)',
-                ),
+              Row(
+                children: [
+                  const Expanded(child: Text('Quantidade de passageiros')),
+                  IconButton(
+                    onPressed: peopleCount <= 1
+                        ? null
+                        : () => setState(() {
+                            peopleCount--;
+                            passengers.removeLast();
+                          }),
+                    icon: const Icon(Icons.remove_circle_outline),
+                  ),
+                  Text(
+                    '$peopleCount',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  IconButton(
+                    onPressed: remaining >= 0 && peopleCount >= remaining
+                        ? null
+                        : () => setState(() {
+                            peopleCount++;
+                            passengers.add([
+                              TextEditingController(),
+                              TextEditingController(),
+                              TextEditingController(),
+                              TextEditingController(),
+                            ]);
+                          }),
+                    icon: const Icon(Icons.add_circle_outline),
+                  ),
+                ],
               ),
+              ...passengers.asMap().entries.map((entry) {
+                final fields = entry.value;
+                return Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Passageiro ${entry.key + 1}',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      TextField(
+                        controller: fields[0],
+                        decoration: const InputDecoration(
+                          labelText: 'Nome completo',
+                        ),
+                      ),
+                      TextField(
+                        controller: fields[1],
+                        keyboardType: TextInputType.datetime,
+                        decoration: const InputDecoration(
+                          labelText: 'Data de nascimento',
+                        ),
+                      ),
+                      TextField(
+                        controller: fields[2],
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'CPF'),
+                      ),
+                      TextField(
+                        controller: fields[3],
+                        keyboardType: TextInputType.phone,
+                        decoration: InputDecoration(
+                          labelText: entry.key == 0
+                              ? 'Contato do titular *'
+                              : 'Contato (opcional)',
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
             ],
           ),
         ),

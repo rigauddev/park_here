@@ -579,19 +579,18 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
       if (!mounted) return;
       final url = result['whatsapp_url']?.toString();
       if (values.$2 == 'pay' && result['reservation']?['id'] != null) {
-        if (!staff) {
-          await _payReservation(result['reservation'] as Map<String, dynamic>);
-          return;
-        }
         final payment = Map<String, dynamic>.from(
-          result['payment'] as Map? ?? {},
+          result['payment_intent'] as Map? ?? {},
         );
         await showDialog(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('Pagamento da reserva'),
+            title: const Text('Pagamento aguardando confirmação'),
             content: Text(
-              'PIX: ${payment['pix_qr_code'] ?? 'indisponível'}\nLink do cartão: ${payment['payment_url'] ?? 'indisponível'}',
+              'Valor: R\$ ${((payment['amount'] as num?) ?? 0).toStringAsFixed(2)}\n'
+              'PIX: ${payment['qr_code'] ?? 'será gerado pelo provedor'}\n'
+              'Link do cartão: ${payment['checkout_url'] ?? 'será gerado pelo provedor'}\n\n'
+              'A reserva só será confirmada após a resposta autenticada do pagamento.',
             ),
             actions: [
               FilledButton(
@@ -1075,14 +1074,13 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                           'scheduled_date': _selectedDate!.toIso8601String(),
                           'party_size': passengers.length,
                           'passengers': passengers,
-                          'customer_cpf': passengers.first['cpf'],
                           if (affiliate.isNotEmpty) 'affiliate_code': affiliate,
                           'booking_mode': action == 'agent' ? 'agent' : 'pay',
                         },
                         _token!,
                       );
                       if (!mounted) return;
-                      final payment = result['payment'];
+                      final payment = result['payment_intent'];
                       final number =
                           result['reservation']['reservation_number'];
                       await showDialog<void>(
@@ -1092,7 +1090,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                           content: SelectableText(
                             payment == null
                                 ? 'Pré-reserva cadastrada.'
-                                : 'Pagamento pendente. Ambiente de simulação.\n${action == "pix" ? payment["pix_qr_code"] : payment["payment_url"]}',
+                                : 'Pagamento pendente.\n${action == "pix" ? payment["qr_code"] : payment["checkout_url"]}\nA confirmação depende do provedor.',
                           ),
                           actions: [
                             TextButton(

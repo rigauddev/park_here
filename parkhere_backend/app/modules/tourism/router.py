@@ -651,17 +651,19 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
         f"Reserva ServiceHub: {short_number}."
     )
     phone = ''.join(ch for ch in (unit.whatsapp_phone or '') if ch.isdigit())
-    payment = None
+    payment_intent = None
     if data.booking_mode == "pay":
-        payment = {
-            "status": "pending",
-            "method_options": ["pix", "credit_card"],
-            "pix_qr_code": f"SERVICEHUB-PIX-{short_number}",
-            "payment_url": f"https://pay.servicehub.test/tourism/{row.id}",
+        payment_intent = {
+            "status": "requires_payment",
+            "is_simulated": settings.PAYMENT_PROVIDER == "mock",
+            "methods": ["pix", "credit_card", "debit_card", "in_person"],
+            "qr_code": f"SERVICEHUB-PIX-{short_number}" if settings.PAYMENT_PROVIDER == "mock" else None,
+            "checkout_url": f"https://pay.servicehub.test/tourism/{row.id}" if settings.PAYMENT_PROVIDER == "mock" else None,
             "amount": agreed_amount,
-            "platform_fee_included": True,
+            "currency": "BRL",
+            "reservation_id": row.id,
         }
-    return {"reservation": _reservation_payload(row, offer, customer, participant_rows), "whatsapp_url": f"https://wa.me/{phone}?text={urllib.parse.quote(message)}" if phone else None, "message": message, "payment": payment}
+    return {"reservation": _reservation_payload(row, offer, customer, participant_rows), "whatsapp_url": f"https://wa.me/{phone}?text={urllib.parse.quote(message)}" if phone else None, "message": message, "payment_intent": payment_intent}
 
 
 @router.get("/reservations")

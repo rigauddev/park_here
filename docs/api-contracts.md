@@ -1818,6 +1818,13 @@ perder a autoria da venda nem a comissão correspondente.
   respectivo estado de pagamento e vendedor. Dados das reservas antigas em
   `answers.passengers` permanecem legíveis para compatibilidade.
 
+Ao criar uma reserva com `booking_mode: "pay"`, a resposta retorna
+`payment_intent` com `status: "requires_payment"`, `amount`, `currency`,
+`methods`, `qr_code` e `checkout_url` quando disponíveis. O app não chama um
+endpoint de confirmação diretamente. Em homologação (`PAYMENT_PROVIDER=mock`)
+os dados são claramente identificados como simulados; com Mercado Pago a
+reserva só muda para `confirmed` após a confirmação autenticada do provedor.
+
 ### Saídas e lotação por embarcação
 
 Uma oferta turística descreve o produto (por exemplo, **Volta à Ilha**). A
