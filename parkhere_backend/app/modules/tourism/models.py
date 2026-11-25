@@ -49,18 +49,34 @@ class TourismOffer(BaseModel):
     is_active = Column(Boolean, nullable=False, default=True)
 
 
+class TourismDeparture(BaseModel):
+    """A concrete departure of an offer, optionally operated by a fleet item."""
+
+    __tablename__ = "tourism_departures"
+    unit_id = Column(String(36), ForeignKey("tourism_units.id"), nullable=False, index=True)
+    offer_id = Column(String(36), ForeignKey("tourism_offers.id"), nullable=False, index=True)
+    fleet_id = Column(String(36), ForeignKey("tourism_fleet.id"), nullable=True, index=True)
+    departure_at = Column(DateTime(timezone=True), nullable=False, index=True)
+    capacity = Column(Integer, nullable=False, default=1)
+    status = Column(String(24), nullable=False, default="open")
+    notes = Column(Text, nullable=True)
+
+
 class TourismReservation(BaseModel):
     __tablename__ = "tourism_reservations"
     tenant_id = Column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
     unit_id = Column(String(36), ForeignKey("tourism_units.id"), nullable=False, index=True)
     offer_id = Column(String(36), ForeignKey("tourism_offers.id"), nullable=False, index=True)
-    customer_user_id = Column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    customer_user_id = Column(String(36), ForeignKey("users.id"), nullable=True, index=True)
     scheduled_date = Column(Date, nullable=False, index=True)
+    departure_id = Column(String(36), ForeignKey("tourism_departures.id"), nullable=True, index=True)
     party_size = Column(Integer, nullable=False, default=1)
     answers = Column(Text, nullable=True)
     agreed_amount = Column(Float, nullable=False, default=0)
     payment_mode = Column(String(24), nullable=True)
     payment_status = Column(String(24), nullable=False, default="pending")
+    amount_paid = Column(Float, nullable=False, default=0)
+    payment_proof_url = Column(String(500), nullable=True)
     status = Column(String(30), nullable=False, default="pending_whatsapp")
     whatsapp_sent_at = Column(DateTime(timezone=True), nullable=True)
     confirmed_at = Column(DateTime(timezone=True), nullable=True)
@@ -98,6 +114,7 @@ class TourismReservationParticipant(BaseModel):
     birth_date = Column(Date, nullable=True)
     cpf = Column(String(14), nullable=True, index=True)
     phone = Column(String(30), nullable=True)
+    promotion_code = Column(String(40), nullable=True, index=True)
     payment_amount = Column(Float, nullable=False, default=0)
     payment_status = Column(String(24), nullable=False, default="pending")
     seller_id = Column(String(36), ForeignKey("users.id"), nullable=True, index=True)

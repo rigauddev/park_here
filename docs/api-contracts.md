@@ -1817,3 +1817,22 @@ perder a autoria da venda nem a comissão correspondente.
 - `GET /tourism/reservations` passa a retornar a lista de passageiros com o
   respectivo estado de pagamento e vendedor. Dados das reservas antigas em
   `answers.passengers` permanecem legíveis para compatibilidade.
+
+### Saídas e lotação por embarcação
+
+Uma oferta turística descreve o produto (por exemplo, **Volta à Ilha**). A
+saída é a execução específica com data/hora, embarcação/veículo e lotação
+própria. Isso permite vender várias saídas do mesmo passeio no mesmo dia.
+
+- `POST /tourism/departures` é restrito a gestor e recebe `offer_id`,
+  `departure_at`, `fleet_id` opcional, `capacity` e `notes` opcional.
+- `GET /tourism/offers/{offer_id}/departures?start=YYYY-MM-DD&end=YYYY-MM-DD`
+  devolve as saídas abertas com `remaining` calculado pelo servidor.
+- `POST /tourism/reservations` aceita `departure_id`; quando informado, data
+  e capacidade são calculadas a partir da saída selecionada, não da capacidade
+  geral do passeio.
+
+Para atendimento sem cliente previamente cadastrado, o titular não precisa
+informar um ID interno: o primeiro passageiro precisa de contato, e a reserva
+pode ficar sem `customer_user_id` até que a pessoa crie/associe sua conta.
+`promotion_code` e `affiliate_code` são campos distintos por passageiro.

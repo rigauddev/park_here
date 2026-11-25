@@ -361,22 +361,22 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
     final remaining =
         availability['${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}'];
     final price = (offer['price'] as num?)?.toDouble() ?? 0;
-    final people = TextEditingController(text: '1');
-    final answer = TextEditingController();
-    final customerId = TextEditingController();
     final affiliateCode = TextEditingController();
+    final promotionCode = TextEditingController();
     final passengerFields = <List<TextEditingController>>[
       [
         TextEditingController(),
         TextEditingController(),
         TextEditingController(),
+        TextEditingController(),
       ],
     ];
+    var peopleCount = 1;
     String mode = 'agent';
     if (!mounted) return;
     final values =
         await showDialog<
-          (int, String, String, List<Map<String, String>>, String)
+          (int, String, List<Map<String, String>>, String, String)
         >(
           context: context,
           builder: (dialogContext) => StatefulBuilder(
@@ -398,27 +398,40 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                           color: remaining == 0 ? Colors.red : Colors.green,
                         ),
                       ),
-                    TextField(
-                      controller: people,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Quantidade de pessoas',
-                      ),
-                      onChanged: (value) {
-                        final count = (int.tryParse(value) ?? 1).clamp(1, 100);
-                        setDialogState(() {
-                          while (passengerFields.length < count) {
-                            passengerFields.add([
-                              TextEditingController(),
-                              TextEditingController(),
-                              TextEditingController(),
-                            ]);
-                          }
-                          while (passengerFields.length > count) {
-                            passengerFields.removeLast();
-                          }
-                        });
-                      },
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text('Quantidade de passageiros'),
+                        ),
+                        IconButton(
+                          onPressed: peopleCount <= 1
+                              ? null
+                              : () => setDialogState(() {
+                                  peopleCount--;
+                                  passengerFields.removeLast();
+                                }),
+                          icon: const Icon(Icons.remove_circle_outline),
+                        ),
+                        Text(
+                          '$peopleCount',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        IconButton(
+                          onPressed:
+                              remaining != null && peopleCount >= remaining
+                              ? null
+                              : () => setDialogState(() {
+                                  peopleCount++;
+                                  passengerFields.add([
+                                    TextEditingController(),
+                                    TextEditingController(),
+                                    TextEditingController(),
+                                    TextEditingController(),
+                                  ]);
+                                }),
+                          icon: const Icon(Icons.add_circle_outline),
+                        ),
+                      ],
                     ),
                     ...List.generate(passengerFields.length, (index) {
                       final fields = passengerFields[index];
@@ -453,20 +466,19 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                               ),
                               keyboardType: TextInputType.number,
                             ),
+                            TextField(
+                              controller: fields[3],
+                              keyboardType: TextInputType.phone,
+                              decoration: InputDecoration(
+                                labelText: index == 0
+                                    ? 'Contato do titular *'
+                                    : 'Contato (opcional)',
+                              ),
+                            ),
                           ],
                         ),
                       );
                     }),
-                    if (staff)
-                      TextField(
-                        controller: customerId,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'CPF do titular cadastrado',
-                          helperText:
-                              'Usado para associar a reserva ao cliente.',
-                        ),
-                      ),
                     TextField(
                       controller: affiliateCode,
                       textCapitalization: TextCapitalization.characters,
@@ -474,30 +486,36 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                         labelText: 'Código do afiliado (opcional)',
                       ),
                     ),
+                    TextField(
+                      controller: promotionCode,
+                      textCapitalization: TextCapitalization.characters,
+                      decoration: const InputDecoration(
+                        labelText: 'Código promocional (opcional)',
+                      ),
+                    ),
                     if (price > 0)
                       Padding(
                         padding: const EdgeInsets.only(top: 8),
                         child: Text(
-                          'Valor estimado: R\$ ${(price * (int.tryParse(people.text) ?? 1)).toStringAsFixed(2)}',
+                          'Valor estimado: R\$ ${(price * peopleCount).toStringAsFixed(2)}',
                         ),
                       ),
-                    TextField(
-                      controller: answer,
-                      maxLines: 2,
-                      decoration: const InputDecoration(
-                        labelText:
-                            'Passageiros (nome, nascimento e CPF) / observações',
-                      ),
-                    ),
                     const SizedBox(height: 12),
-                    RadioListTile(
-                      value: 'agent',
-                      groupValue: mode,
-                      onChanged: (v) =>
-                          setDialogState(() => mode = v.toString()),
-                      title: const Text('Falar com um agente'),
-                      subtitle: const Text('Pré-reserva pelo WhatsApp'),
-                    ),
+                    if (!staff)
+                      RadioListTile(
+                        value: 'agent',
+                        groupValue: mode,
+                        onChanged: (v) =>
+                            setDialogState(() => mode = v.toString()),
+                        title: const Text('Falar com um agente'),
+                        subtitle: const Text('Pré-reserva pelo WhatsApp'),
+                      )
+                    else
+                      const ListTile(
+                        leading: Icon(Icons.schedule_outlined),
+                        title: Text('Criar pré-reserva'),
+                        subtitle: Text('A cobrança será iniciada após salvar.'),
+                      ),
                     RadioListTile(
                       value: 'pay',
                       groupValue: mode,
@@ -525,8 +543,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                 ),
                 FilledButton(
                   onPressed: () => Navigator.pop(dialogContext, (
-                    int.tryParse(people.text) ?? 1,
-                    answer.text,
+                    peopleCount,
                     mode,
                     passengerFields
                         .map(
@@ -534,10 +551,12 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                             'name': fields[0].text.trim(),
                             'birth_date': fields[1].text.trim(),
                             'cpf': fields[2].text.trim(),
+                            'phone': fields[3].text.trim(),
                           },
                         )
                         .toList(),
                     affiliateCode.text.trim().toUpperCase(),
+                    promotionCode.text.trim().toUpperCase(),
                   )),
                   child: const Text('Continuar'),
                 ),
@@ -551,15 +570,15 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
         'offer_id': offer['id'],
         'scheduled_date': date.toIso8601String(),
         'party_size': values.$1,
-        'answers': {'observacoes': values.$2},
-        'passengers': values.$4,
-        if (values.$5.isNotEmpty) 'affiliate_code': values.$5,
-        'booking_mode': values.$3,
-        if (staff) 'customer_cpf': customerId.text.trim(),
+        'answers': const <String, dynamic>{},
+        'passengers': values.$3,
+        if (values.$4.isNotEmpty) 'affiliate_code': values.$4,
+        if (values.$5.isNotEmpty) 'promotion_code': values.$5,
+        'booking_mode': values.$2,
       }, _token!);
       if (!mounted) return;
       final url = result['whatsapp_url']?.toString();
-      if (values.$3 == 'pay' && result['reservation']?['id'] != null) {
+      if (values.$2 == 'pay' && result['reservation']?['id'] != null) {
         if (!staff) {
           await _payReservation(result['reservation'] as Map<String, dynamic>);
           return;
@@ -589,12 +608,12 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
         context: context,
         builder: (context) => AlertDialog(
           title: Text(
-            values.$3 == 'waitlist'
+            values.$2 == 'waitlist'
                 ? 'Você entrou na lista de espera'
                 : 'Pré-reserva criada',
           ),
           content: Text(
-            values.$3 == 'waitlist'
+            values.$2 == 'waitlist'
                 ? 'Avisaremos quando surgir uma vaga.'
                 : 'Envie os detalhes ao parceiro pelo WhatsApp para confirmar disponibilidade e valor.',
           ),
@@ -742,6 +761,157 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
       'questionnaire': [],
     }, _token!);
     _load();
+  }
+
+  Future<void> _createDeparture() async {
+    if (_token == null || _offers.isEmpty) return;
+    Map<String, dynamic> selectedOffer = _selectedOffer ?? _offers.first;
+    String? fleetId = selectedOffer['fleet_id']?.toString();
+    var departureDate = DateTime.now().add(const Duration(days: 1));
+    var departureTime = const TimeOfDay(hour: 8, minute: 0);
+    final capacity = TextEditingController(
+      text: '${selectedOffer['capacity_per_day'] ?? 1}',
+    );
+    final notes = TextEditingController();
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Nova saída do passeio'),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedOffer['id']?.toString(),
+                    decoration: const InputDecoration(labelText: 'Passeio'),
+                    items: _offers
+                        .map(
+                          (offer) => DropdownMenuItem(
+                            value: offer['id']?.toString(),
+                            child: Text(offer['name']?.toString() ?? 'Passeio'),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (id) => setDialogState(() {
+                      selectedOffer = _offers.firstWhere(
+                        (offer) => offer['id'] == id,
+                      );
+                      fleetId = selectedOffer['fleet_id']?.toString();
+                      capacity.text =
+                          '${selectedOffer['capacity_per_day'] ?? 1}';
+                    }),
+                  ),
+                  if (_fleet.isNotEmpty)
+                    DropdownButtonFormField<String>(
+                      initialValue: fleetId,
+                      decoration: const InputDecoration(
+                        labelText: 'Veículo ou embarcação',
+                      ),
+                      items: _fleet
+                          .map(
+                            (fleet) => DropdownMenuItem(
+                              value: fleet['id']?.toString(),
+                              child: Text(
+                                '${fleet['name']} · ${fleet['passenger_capacity']} passageiros',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) =>
+                          setDialogState(() => fleetId = value),
+                    ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Data da saída'),
+                    subtitle: Text(
+                      '${departureDate.day.toString().padLeft(2, '0')}/${departureDate.month.toString().padLeft(2, '0')}/${departureDate.year}',
+                    ),
+                    trailing: const Icon(Icons.calendar_today_outlined),
+                    onTap: () async {
+                      final picked = await showDatePicker(
+                        context: context,
+                        firstDate: DateTime.now(),
+                        lastDate: DateTime.now().add(const Duration(days: 730)),
+                        initialDate: departureDate,
+                      );
+                      if (picked != null)
+                        setDialogState(() => departureDate = picked);
+                    },
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Horário da saída'),
+                    subtitle: Text(departureTime.format(context)),
+                    trailing: const Icon(Icons.schedule_outlined),
+                    onTap: () async {
+                      final picked = await showTimePicker(
+                        context: context,
+                        initialTime: departureTime,
+                      );
+                      if (picked != null)
+                        setDialogState(() => departureTime = picked);
+                    },
+                  ),
+                  TextField(
+                    controller: capacity,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Lotação desta saída',
+                    ),
+                  ),
+                  TextField(
+                    controller: notes,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Observações (opcional)',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Criar saída'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved != true) return;
+    try {
+      final timestamp = DateTime(
+        departureDate.year,
+        departureDate.month,
+        departureDate.day,
+        departureTime.hour,
+        departureTime.minute,
+      );
+      await _api.postAuthorized('/tourism/departures', {
+        'offer_id': selectedOffer['id'],
+        'fleet_id': fleetId,
+        'departure_at': timestamp.toIso8601String(),
+        'capacity': int.tryParse(capacity.text) ?? 1,
+        'notes': notes.text.trim(),
+      }, _token!);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Saída criada com sucesso.')),
+        );
+        await _load();
+      }
+    } catch (error) {
+      if (mounted) await ApiFeedback.show(context, error.toString());
+    }
   }
 
   Future<void> _createInventoryItem() async {
@@ -1534,21 +1704,18 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                       ? 'Realize a cotação com o parceiro'
                       : 'A partir de R\$ ${price.toStringAsFixed(2)}',
                 ),
-                if (!widget.managementMode || !_isManager)
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: FilledButton.icon(
-                      onPressed: () => widget.managementMode
-                          ? _createReservation(offer, staff: true)
-                          : _openReservation(offer),
-                      icon: const Icon(Icons.calendar_month),
-                      label: Text(
-                        widget.managementMode
-                            ? 'Criar reserva'
-                            : 'Pré-reservar',
-                      ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton.icon(
+                    onPressed: () => widget.managementMode
+                        ? _createReservation(offer, staff: true)
+                        : _openReservation(offer),
+                    icon: const Icon(Icons.calendar_month),
+                    label: Text(
+                      widget.managementMode ? 'Criar reserva' : 'Pré-reservar',
                     ),
                   ),
+                ),
                 if (_canGenerateAffiliateLink)
                   Align(
                     alignment: Alignment.centerRight,
@@ -1636,6 +1803,12 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
               onPressed: _createOffer,
               icon: const Icon(Icons.add_business),
               tooltip: 'Novo passeio',
+            ),
+          if (widget.managementMode && _isManager)
+            IconButton(
+              onPressed: _createDeparture,
+              icon: const Icon(Icons.directions_boat_outlined),
+              tooltip: 'Nova saída',
             ),
           if (widget.managementMode && _isManager)
             IconButton(

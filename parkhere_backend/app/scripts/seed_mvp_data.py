@@ -33,7 +33,7 @@ from app.modules.payments.models import PartnerPaymentAccount
 from app.modules.reservations.models import Reservation
 from app.modules.rentals.models import RentalCompany, RentalVehicle, RentalPlan, RentalVehicleGroup, RentalMaintenance, RentalReservation
 from app.modules.sports_fields.models import SportsField
-from app.modules.tourism.models import TourismFleetItem, TourismInventoryItem, TourismUnit, TourismOffer
+from app.modules.tourism.models import TourismDeparture, TourismFleetItem, TourismInventoryItem, TourismUnit, TourismOffer
 from app.modules.car_wash.models import CarWashUnit, CarWashService
 from app.modules.reservations.terms_catalog import TERMS_VERSION, build_terms_snapshot
 from app.modules.tenants.models.tenant_model_plan_enum import PlanEnum
@@ -540,7 +540,7 @@ async def seed_homologation_valenca():
             name="Gasolina náutica", unit="litro", quantity=800,
             minimum_quantity=180, is_active=True,
         ))
-        db.add(TourismOffer(
+        tourism_island_offer = TourismOffer(
             unit_id=tourism_unit.id, name="Volta pela ilha", price=180,
             offer_type="passeio de barco",
             description="Passeio de um dia com roteiro e acompanhamento local.",
@@ -549,8 +549,8 @@ async def seed_homologation_valenca():
             photos=json.dumps(["https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?w=1200", "https://images.unsplash.com/photo-1507527276853-7e0ea8f6a2c1?w=1200"]), questionnaire=json.dumps([
                 {"key": "observacoes", "label": "Observações"},
             ]),
-        ))
-        db.add(TourismOffer(
+        )
+        tourism_crossing_offer = TourismOffer(
             unit_id=tourism_unit.id, name="Travessia para a ilha", price=95,
             offer_type="passagem de barco",
             description="Passagem com embarque no Porto Central e QR Code para conferência.",
@@ -559,32 +559,43 @@ async def seed_homologation_valenca():
             photos=json.dumps(["https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=1200", "https://images.unsplash.com/photo-1500534623283-312aade485b7?w=1200"]), questionnaire=json.dumps([
                 {"key": "documento", "label": "Documento do passageiro"},
             ]),
-        ))
+        )
+        tourism_land_offer = TourismOffer(
+            unit_id=tourism_unit.id, name="Rota histórica terrestre",
+            price=120, offer_type="passeio terrestre",
+            description="Caminhada guiada pelo centro histórico e pelos mirantes de Valença.",
+            capacity_per_day=20, duration_minutes=180,
+            photos=json.dumps([
+                "https://images.unsplash.com/photo-1500534623283-312aade485b7?w=1200",
+                "https://images.unsplash.com/photo-1526772662000-3f88f10405ff?w=1200",
+            ]),
+            questionnaire=json.dumps([{"key": "observacoes", "label": "Observações"}]),
+        )
+        tourism_air_offer = TourismOffer(
+            unit_id=tourism_unit.id, name="Sobrevoo panorâmico",
+            price=390, offer_type="passeio aéreo",
+            description="Experiência aérea com vista panorâmica da costa e das ilhas.",
+            capacity_per_day=3, duration_minutes=45,
+            photos=json.dumps([
+                "https://images.unsplash.com/photo-1436491865332-7a61a109cc05?w=1200",
+                "https://images.unsplash.com/photo-1474302770737-173ee21bab63?w=1200",
+            ]),
+            questionnaire=json.dumps([{"key": "peso", "label": "Peso aproximado"}]),
+        )
         db.add_all([
-            TourismOffer(
-                unit_id=tourism_unit.id, name="Rota histórica terrestre",
-                price=120, offer_type="passeio terrestre",
-                description="Caminhada guiada pelo centro histórico e pelos mirantes de Valença.",
-                capacity_per_day=20, duration_minutes=180,
-                photos=json.dumps([
-                    "https://images.unsplash.com/photo-1500534623283-312aade485b7?w=1200",
-                    "https://images.unsplash.com/photo-1526772662000-3f88f10405ff?w=1200",
-                ]),
-                questionnaire=json.dumps([{"key": "observacoes", "label": "Observações"}]),
-            ),
-            TourismOffer(
-                unit_id=tourism_unit.id, name="Sobrevoo panorâmico",
-                price=390, offer_type="passeio aéreo",
-                description="Experiência aérea com vista panorâmica da costa e das ilhas.",
-                capacity_per_day=3, duration_minutes=45,
-                photos=json.dumps([
-                    "https://images.unsplash.com/photo-1436491865332-7a61a109cc05?w=1200",
-                    "https://images.unsplash.com/photo-1474302770737-173ee21bab63?w=1200",
-                ]),
-                questionnaire=json.dumps([{"key": "peso", "label": "Peso aproximado"}]),
-            ),
+            tourism_island_offer,
+            tourism_crossing_offer,
+            tourism_land_offer,
+            tourism_air_offer,
         ])
-
+        await db.flush()
+        tourism_seed_day = datetime.now(ZoneInfo("America/Bahia")).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+        db.add_all([
+            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_boat.id, departure_at=tourism_seed_day.replace(hour=8), capacity=12, notes="Lancha Brisa Azul · saída da manhã"),
+            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_boat.id, departure_at=tourism_seed_day.replace(hour=14), capacity=12, notes="Lancha Brisa Azul · saída da tarde"),
+            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_crossing_offer.id, fleet_id=tourism_boat.id, departure_at=tourism_seed_day.replace(hour=10), capacity=12, notes="Travessia Porto Central"),
+            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_land_offer.id, fleet_id=tourism_van.id, departure_at=tourism_seed_day.replace(hour=9), capacity=15, notes="Roteiro histórico"),
+        ])
         # Conveniência/Lanchonete de homologação: catálogo, estoque e uma
         # comanda em aberto para o operador validar o PDV sem criar dados
         # manualmente antes do primeiro teste.

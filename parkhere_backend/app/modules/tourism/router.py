@@ -7,13 +7,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
 from app.modules.users.models.user_model import User
 from app.modules.users.models.user_model_role_enum import UserRoleEnum
 from app.modules.partners.models import PartnerProfile
 from app.modules.partners.operator_service_assignment_models import OperatorServiceAssignment
-from .models import TourismTripStop, TourismReservationParticipant
+from .models import TourismDeparture, TourismTripStop, TourismReservationParticipant
 from .models import (
     TourismFleetItem,
     TourismFuelLog,
@@ -66,6 +67,14 @@ class OfferCreate(BaseModel):
     crew_capacity: int | None = Field(default=None, ge=0)
 
 
+class DepartureCreate(BaseModel):
+    offer_id: str
+    departure_at: datetime
+    fleet_id: str | None = None
+    capacity: int = Field(ge=1)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
 class FleetCreate(BaseModel):
     unit_id: str
     transport_mode: str = Field(pattern=r"^(terrestrial|aquatic|aerial)$")
@@ -105,9 +114,11 @@ class ReservationCreate(BaseModel):
     answers: dict = Field(default_factory=dict)
     customer_cpf: str | None = Field(default=None, max_length=14)
     customer_user_id: str | None = None
+    departure_id: str | None = None
     booking_mode: str = Field(default="agent", pattern=r"^(agent|pay|waitlist)$")
     passengers: list[dict] = Field(default_factory=list, max_length=100)
     affiliate_code: str | None = Field(default=None, max_length=40)
+    promotion_code: str | None = Field(default=None, max_length=40)
 
 
 class ReservationConfirm(BaseModel):
@@ -117,11 +128,13 @@ class ReservationConfirm(BaseModel):
 
 class ReservationPayment(BaseModel):
     payment_mode: str = Field(default="full", pattern=r"^(full|partial)$")
+    amount: float | None = Field(default=None, gt=0)
 
 
 class ReservationParticipantsAppend(BaseModel):
     passengers: list[dict] = Field(min_length=1, max_length=100)
     affiliate_code: str | None = Field(default=None, max_length=40)
+    promotion_code: str | None = Field(default=None, max_length=40)
 
 
 class CommissionConfig(BaseModel):
@@ -164,6 +177,15 @@ def _offer_payload(row: TourismOffer) -> dict:
             "crew_capacity": row.crew_capacity}
 
 
+def _departure_payload(row: TourismDeparture, remaining: int | None = None) -> dict:
+    return {
+        "id": row.id, "unit_id": row.unit_id, "offer_id": row.offer_id,
+        "fleet_id": row.fleet_id, "departure_at": row.departure_at.isoformat(),
+        "capacity": row.capacity, "remaining": remaining,
+        "status": row.status, "notes": row.notes,
+    }
+
+
 def _fleet_payload(row: TourismFleetItem) -> dict:
     return {"id": row.id, "unit_id": row.unit_id, "transport_mode": row.transport_mode,
             "category": row.category, "name": row.name, "serial_number": row.serial_number,
@@ -185,7 +207,7 @@ def _participant_payload(row: TourismReservationParticipant) -> dict:
         "id": row.id, "name": row.name, "birth_date": row.birth_date.isoformat() if row.birth_date else None,
         "cpf": row.cpf, "phone": row.phone, "payment_amount": row.payment_amount,
         "payment_status": row.payment_status, "seller_id": row.seller_id,
-        "affiliate_code": row.affiliate_code,
+        "affiliate_code": row.affiliate_code, "promotion_code": row.promotion_code,
     }
 
 
@@ -206,9 +228,11 @@ def _reservation_payload(
     return {"id": row.id, "unit_id": row.unit_id, "offer_id": row.offer_id,
             "customer_user_id": row.customer_user_id,
             "scheduled_date": row.scheduled_date.isoformat(),
+            "departure_id": row.departure_id,
             "party_size": row.party_size, "answers": answers,
             "agreed_amount": row.agreed_amount, "payment_mode": row.payment_mode,
             "payment_status": row.payment_status, "status": row.status,
+            "amount_paid": row.amount_paid, "payment_proof_url": row.payment_proof_url,
             "reservation_number": row.reservation_number or row.id[:8].upper(),
             "fleet_id": row.fleet_id, "fuel_liters_used": row.fuel_liters_used,
             "affiliate_code": row.affiliate_code,
@@ -225,6 +249,7 @@ def _normalized_participants(
     raw_passengers: list[dict],
     party_size: int,
     customer: User | None,
+    require_primary_contact: bool = False,
 ) -> list[dict]:
     """Validate the people entered by staff without exposing an implicit JSON contract."""
     passengers = [item for item in raw_passengers if isinstance(item, dict)]
@@ -254,6 +279,8 @@ def _normalized_participants(
             "name": name, "cpf": cpf or None, "birth_date": birth_date,
             "phone": str(item.get("phone") or "").strip() or None,
         })
+    if require_primary_contact and not normalized[0]["phone"]:
+        raise HTTPException(status_code=422, detail="Informe o contato do primeiro passageiro")
     return normalized
 
 
@@ -490,6 +517,68 @@ async def create_offer(data: OfferCreate, db: AsyncSession = Depends(get_db), cu
     db.add(row); await db.commit(); await db.refresh(row); return _offer_payload(row)
 
 
+@router.get("/offers/{offer_id}/departures")
+async def list_departures(
+    offer_id: str,
+    start: date | None = None,
+    end: date | None = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    offer = await db.scalar(select(TourismOffer).where(TourismOffer.id == offer_id, TourismOffer.is_active.is_(True)))
+    if offer is None:
+        raise HTTPException(status_code=404, detail="Passeio não encontrado")
+    unit = await _unit_for_user(db, offer.unit_id, current_user)
+    stmt = select(TourismDeparture).where(
+        TourismDeparture.offer_id == offer.id,
+        TourismDeparture.unit_id == unit.id,
+        TourismDeparture.status == "open",
+        TourismDeparture.deleted_at.is_(None),
+    )
+    if start:
+        stmt = stmt.where(TourismDeparture.departure_at >= datetime.combine(start, datetime.min.time()))
+    if end:
+        stmt = stmt.where(TourismDeparture.departure_at < datetime.combine(end, datetime.max.time()))
+    rows = (await db.scalars(stmt.order_by(TourismDeparture.departure_at))).all()
+    if not rows:
+        return []
+    used_rows = await db.execute(select(
+        TourismReservation.departure_id, func.coalesce(func.sum(TourismReservation.party_size), 0),
+    ).where(
+        TourismReservation.departure_id.in_([row.id for row in rows]),
+        TourismReservation.status.in_(["pending_whatsapp", "pending_payment", "confirmed", "checked_in", "completed"]),
+    ).group_by(TourismReservation.departure_id))
+    used = {departure_id: int(count) for departure_id, count in used_rows.all()}
+    return [_departure_payload(row, max(0, row.capacity - used.get(row.id, 0))) for row in rows]
+
+
+@router.post("/departures", status_code=201)
+async def create_departure(data: DepartureCreate, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    offer = await db.scalar(select(TourismOffer).where(TourismOffer.id == data.offer_id, TourismOffer.is_active.is_(True)))
+    if offer is None:
+        raise HTTPException(status_code=404, detail="Passeio não encontrado")
+    unit = await _unit_for_user(db, offer.unit_id, current_user)
+    if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN}:
+        raise HTTPException(status_code=403, detail="Somente o gestor pode criar saídas")
+    fleet_id = data.fleet_id or offer.fleet_id
+    if fleet_id:
+        fleet = await db.scalar(select(TourismFleetItem).where(
+            TourismFleetItem.id == fleet_id,
+            TourismFleetItem.unit_id == unit.id,
+            TourismFleetItem.is_active.is_(True),
+        ))
+        if fleet is None:
+            raise HTTPException(status_code=422, detail="Veículo não pertence a esta agência")
+        if data.capacity > fleet.passenger_capacity:
+            raise HTTPException(status_code=422, detail="Capacidade superior à lotação do veículo")
+    row = TourismDeparture(
+        unit_id=unit.id, offer_id=offer.id, fleet_id=fleet_id,
+        departure_at=data.departure_at, capacity=data.capacity, notes=data.notes,
+    )
+    db.add(row); await db.commit(); await db.refresh(row)
+    return _departure_payload(row, row.capacity)
+
+
 @router.post("/reservations", status_code=201)
 async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     is_staff = current_user.role in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN}
@@ -498,23 +587,36 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
     offer = await db.scalar(select(TourismOffer).where(TourismOffer.id == data.offer_id, TourismOffer.is_active.is_(True)).with_for_update())
     if offer is None: raise HTTPException(status_code=404, detail="Passeio não encontrado")
     unit = await _unit_for_user(db, offer.unit_id, current_user)
-    customer_id = current_user.id
+    customer_id: str | None = current_user.id
     customer = current_user if current_user.role == UserRoleEnum.CUSTOMER else None
     if is_staff:
-        if not data.customer_user_id and not data.customer_cpf:
-            raise HTTPException(status_code=422, detail="Informe o cliente da reserva")
-        cpf = "".join(ch for ch in (data.customer_cpf or "") if ch.isdigit())
-        identifier = User.id == data.customer_user_id if data.customer_user_id else func.replace(func.replace(User.cpf, ".", ""), "-", "") == cpf
-        customer = await db.scalar(select(User).where(identifier, User.role == UserRoleEnum.CUSTOMER, User.is_active.is_(True)))
-        if customer is None:
-            raise HTTPException(status_code=404, detail="Cliente não encontrado. Informe o CPF cadastrado do titular no primeiro passageiro.")
-        customer_id = customer.id
-    passengers = _normalized_participants(data.passengers, data.party_size, customer)
-    scheduled_date = data.scheduled_date.date()
+        if data.customer_user_id or data.customer_cpf:
+            cpf = "".join(ch for ch in (data.customer_cpf or "") if ch.isdigit())
+            identifier = User.id == data.customer_user_id if data.customer_user_id else func.replace(func.replace(User.cpf, ".", ""), "-", "") == cpf
+            customer = await db.scalar(select(User).where(identifier, User.role == UserRoleEnum.CUSTOMER, User.is_active.is_(True)))
+            if customer is None:
+                raise HTTPException(status_code=404, detail="Cliente não encontrado para o CPF informado")
+            customer_id = customer.id
+        else:
+            customer_id = None
+    passengers = _normalized_participants(data.passengers, data.party_size, customer, require_primary_contact=is_staff and customer is None)
+    departure = None
+    if data.departure_id:
+        departure = await db.scalar(select(TourismDeparture).where(
+            TourismDeparture.id == data.departure_id,
+            TourismDeparture.offer_id == offer.id,
+            TourismDeparture.unit_id == unit.id,
+            TourismDeparture.status == "open",
+        ).with_for_update())
+        if departure is None:
+            raise HTTPException(status_code=422, detail="Saída indisponível para este passeio")
+    scheduled_date = departure.departure_at.date() if departure else data.scheduled_date.date()
+    capacity_filter = TourismReservation.departure_id == departure.id if departure else TourismReservation.offer_id == offer.id
     used = int(await db.scalar(select(func.coalesce(func.sum(TourismReservation.party_size), 0)).where(
-        TourismReservation.offer_id == offer.id, TourismReservation.scheduled_date == scheduled_date,
+        capacity_filter, TourismReservation.scheduled_date == scheduled_date,
         TourismReservation.status.in_(["pending_whatsapp", "pending_payment", "confirmed", "checked_in", "completed"]))) or 0)
-    if used + data.party_size > offer.capacity_per_day and data.booking_mode != "waitlist":
+    capacity = departure.capacity if departure else offer.capacity_per_day
+    if used + data.party_size > capacity and data.booking_mode != "waitlist":
         raise HTTPException(status_code=409, detail="Não há vagas para esta data")
     initial_status = "waitlist" if data.booking_mode == "waitlist" else ("pending_payment" if data.booking_mode == "pay" else "pending_whatsapp")
     agreed_amount = offer.price * data.party_size if data.booking_mode == "pay" else 0
@@ -526,7 +628,7 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
     affiliate_amount = affiliate_value if unit.affiliate_commission_type == "fixed" else commission_base * affiliate_value / 100
     operator_amount = operator_value if unit.operator_commission_type == "fixed" else commission_base * operator_value / 100
     row = TourismReservation(tenant_id=unit.tenant_id, unit_id=unit.id, offer_id=offer.id,
-        customer_user_id=customer_id, seller_id=current_user.id if is_staff else None, scheduled_date=scheduled_date, party_size=data.party_size,
+        customer_user_id=customer_id, seller_id=current_user.id if is_staff else None, scheduled_date=scheduled_date, departure_id=departure.id if departure else None, party_size=data.party_size,
         answers=json.dumps(answers), status=initial_status,
         agreed_amount=agreed_amount, payment_mode="full" if data.booking_mode == "pay" else None,
         reservation_number=short_number, fleet_id=offer.fleet_id,
@@ -538,7 +640,7 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
         reservation_id=row.id, name=passenger["name"], birth_date=passenger["birth_date"],
         cpf=passenger["cpf"], phone=passenger["phone"], payment_amount=offer.price,
         payment_status="pending", seller_id=current_user.id if is_staff else None,
-        affiliate_code=data.affiliate_code,
+        affiliate_code=data.affiliate_code, promotion_code=data.promotion_code,
     ) for passenger in passengers]
     db.add_all(participant_rows)
     await db.commit(); await db.refresh(row)
@@ -566,7 +668,7 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
 async def list_reservations(db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     stmt = (select(TourismReservation, TourismOffer, User)
             .join(TourismOffer, TourismOffer.id == TourismReservation.offer_id)
-            .join(User, User.id == TourismReservation.customer_user_id)
+            .outerjoin(User, User.id == TourismReservation.customer_user_id)
             .order_by(TourismReservation.created_at.desc()))
     if current_user.role == UserRoleEnum.CUSTOMER: stmt = stmt.where(TourismReservation.customer_user_id == current_user.id)
     elif current_user.role != UserRoleEnum.SUPER_ADMIN: stmt = stmt.where(TourismReservation.tenant_id == current_user.tenant_id)
@@ -600,17 +702,21 @@ async def append_reservation_participants(
         raise HTTPException(status_code=404, detail="Passeio não encontrado")
     customer = await db.get(User, reservation.customer_user_id)
     new_passengers = _normalized_participants(data.passengers, len(data.passengers), customer)
+    departure = await db.get(TourismDeparture, reservation.departure_id) if reservation.departure_id else None
+    capacity_filter = TourismReservation.departure_id == departure.id if departure else TourismReservation.offer_id == offer.id
     used = int(await db.scalar(select(func.coalesce(func.sum(TourismReservation.party_size), 0)).where(
-        TourismReservation.offer_id == offer.id,
+        capacity_filter,
         TourismReservation.scheduled_date == reservation.scheduled_date,
         TourismReservation.status.in_(["pending_whatsapp", "pending_payment", "confirmed", "checked_in", "completed"]),
     )) or 0)
-    if used + len(new_passengers) > offer.capacity_per_day:
+    capacity = departure.capacity if departure else offer.capacity_per_day
+    if used + len(new_passengers) > capacity:
         raise HTTPException(status_code=409, detail="Não há vagas suficientes para incluir os passageiros")
     rows = [TourismReservationParticipant(
         reservation_id=reservation.id, name=passenger["name"], birth_date=passenger["birth_date"],
         cpf=passenger["cpf"], phone=passenger["phone"], payment_amount=offer.price,
         payment_status="pending", seller_id=current_user.id, affiliate_code=data.affiliate_code,
+        promotion_code=data.promotion_code,
     ) for passenger in new_passengers]
     db.add_all(rows)
     reservation.party_size += len(rows)
@@ -718,10 +824,23 @@ async def confirm_reservation(reservation_id: str, data: ReservationConfirm, db:
 
 @router.post("/reservations/{reservation_id}/pay")
 async def pay_reservation(reservation_id: str, data: ReservationPayment | None = None, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    if settings.PAYMENT_PROVIDER != "mock":
+        raise HTTPException(
+            status_code=409,
+            detail="O pagamento deve ser confirmado pelo provedor. Aguarde a confirmação do PIX ou cartão.",
+        )
     row = await db.scalar(select(TourismReservation).where(TourismReservation.id == reservation_id, TourismReservation.customer_user_id == current_user.id))
     if row is None or row.status != "pending_payment": raise HTTPException(status_code=409, detail="Reserva não está aguardando pagamento")
     row.payment_mode = data.payment_mode if data else (row.payment_mode or "full")
-    row.payment_status = "paid" if row.payment_mode == "full" else "partial"
+    if row.payment_mode == "full":
+        row.amount_paid = row.agreed_amount
+        row.payment_status = "paid"
+    else:
+        amount = data.amount if data else None
+        if amount is None or amount >= row.agreed_amount:
+            raise HTTPException(status_code=422, detail="Informe uma entrada menor que o valor total")
+        row.amount_paid = min(row.agreed_amount, (row.amount_paid or 0) + amount)
+        row.payment_status = "partial"
     answers = json.loads(row.answers or "{}")
     for passenger in answers.get("passengers", []):
         if isinstance(passenger, dict):
@@ -734,8 +853,9 @@ async def pay_reservation(reservation_id: str, data: ReservationPayment | None =
     now = datetime.now(timezone.utc)
     for participant in participant_rows:
         participant.payment_status = row.payment_status
-        participant.paid_at = now
-    row.status = "confirmed"; await db.commit(); await db.refresh(row)
+        participant.paid_at = now if row.payment_status == "paid" else None
+    row.status = "confirmed" if row.payment_status == "paid" else "pending_payment"
+    await db.commit(); await db.refresh(row)
     return _reservation_payload(row, participants=participant_rows)
 
 
