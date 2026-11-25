@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, Float, ForeignKey, String
+from sqlalchemy import Boolean, Column, Float, ForeignKey, String, Text
 from sqlalchemy.orm import relationship
 from app.db.base import BaseModel
 
@@ -14,11 +14,16 @@ class RentalCompany(BaseModel):
     service_type = Column(String(40), nullable=False, default="vehicle_rental")
     unit_kind = Column(String(20), nullable=False, default="branch")
     name = Column(String(120), nullable=False)
+    responsible_name = Column(String(160), nullable=True)
+    document_type = Column(String(10), nullable=True)
+    document_number = Column(String(20), nullable=True)
     address = Column(String(200), nullable=True)
     city = Column(String(120), nullable=True, index=True)
     latitude = Column(Float, nullable=True)
     longitude = Column(Float, nullable=True)
     cnpj = Column(String(20), nullable=True)
     logo_file_url = Column(String(500), nullable=True)
+    # JSON object keyed by weekday; shared operating-hours contract for all modules.
+    operating_hours = Column(Text, nullable=True)
     is_active = Column(Boolean, default=True, nullable=False)
     vehicles = relationship("RentalVehicle", back_populates="company")

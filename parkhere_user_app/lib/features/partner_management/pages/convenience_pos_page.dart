@@ -4,15 +4,18 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
 import 'barcode_scanner_page.dart';
+import '../services/convenience_offline_queue.dart';
 
 class ConveniencePosPage extends StatefulWidget {
   final String parkingId;
   final String parkingName;
+  final String serviceType;
 
   const ConveniencePosPage({
     super.key,
     required this.parkingId,
     required this.parkingName,
+    this.serviceType = 'parking',
   });
 
   @override
@@ -22,6 +25,7 @@ class ConveniencePosPage extends StatefulWidget {
 class _ConveniencePosPageState extends State<ConveniencePosPage>
     with SingleTickerProviderStateMixin {
   final _api = ApiService();
+  final _offlineQueue = ConvenienceOfflineQueue();
   final _search = TextEditingController();
   final _received = TextEditingController();
   final _cpfController = TextEditingController();
@@ -36,12 +40,18 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
 
   List<Map<String, dynamic>> _salesHistory = [];
   List<Map<String, dynamic>> _orders = [];
+  Map<String, dynamic> _settings = const {};
   bool _loadingSales = false;
   bool _loadingOrders = false;
 
   String _paymentMethod = 'cash';
   bool _loading = true;
   bool _saving = false;
+  int _offlinePending = 0;
+
+  String get _basePath => widget.serviceType == 'parking'
+      ? '/partners/parking-management/${widget.parkingId}'
+      : '/partners/service-convenience/${widget.serviceType}/${widget.parkingId}';
 
   @override
   void initState() {
@@ -78,14 +88,20 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
   Future<void> _loadProducts() async {
     try {
       final result = await _api.getAuthorized(
-        '/partners/parking-management/${widget.parkingId}/conveniences',
+        '$_basePath/conveniences',
+        await _token(),
+      );
+      final settings = await _api.getAuthorizedMap(
+        '$_basePath/convenience-menu/settings',
         await _token(),
       );
       if (!mounted) return;
       setState(() {
         _products = result.whereType<Map<String, dynamic>>().toList();
+        _settings = settings;
         _loading = false;
       });
+      await _syncOfflineQueue();
     } catch (error) {
       if (mounted) setState(() => _loading = false);
       if (mounted) {
@@ -96,11 +112,30 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
     }
   }
 
+  Future<void> _syncOfflineQueue() async {
+    final queue = await _offlineQueue.read();
+    if (queue.isEmpty) return;
+    final pending = <Map<String, dynamic>>[];
+    for (final payload in queue) {
+      try {
+        await _api.postAuthorized(
+          '$_basePath/convenience-orders',
+          payload,
+          await _token(),
+        );
+      } catch (_) {
+        pending.add(payload);
+      }
+    }
+    await _offlineQueue.replace(pending);
+    if (mounted) setState(() => _offlinePending = pending.length);
+  }
+
   Future<void> _loadSalesHistory() async {
     setState(() => _loadingSales = true);
     try {
       final result = await _api.getAuthorized(
-        '/partners/parking-management/${widget.parkingId}/convenience-sales?limit=50',
+        '$_basePath/convenience-sales?limit=50',
         await _token(),
       );
       if (!mounted) return;
@@ -122,7 +157,7 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
     setState(() => _loadingOrders = true);
     try {
       final result = await _api.getAuthorized(
-        '/partners/parking-management/${widget.parkingId}/convenience-orders',
+        '$_basePath/convenience-orders',
         await _token(),
       );
       if (!mounted) return;
@@ -139,23 +174,17 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
     if (_cart.isEmpty) return;
     setState(() => _saving = true);
     try {
-      await _api.postAuthorized(
-        '/partners/parking-management/${widget.parkingId}/convenience-orders',
-        {
-          'items': _cart.entries
-              .map(
-                (entry) => {'product_id': entry.key, 'quantity': entry.value},
-              )
-              .toList(),
-          if (_customerName.text.trim().isNotEmpty)
-            'customer_name': _customerName.text.trim(),
-          if (_customerPhone.text.trim().isNotEmpty)
-            'customer_phone': _customerPhone.text.trim(),
-          if (_cpfController.text.trim().isNotEmpty)
-            'customer_cpf': _cpfController.text.trim(),
-        },
-        await _token(),
-      );
+      await _api.postAuthorized('$_basePath/convenience-orders', {
+        'items': _cart.entries
+            .map((entry) => {'product_id': entry.key, 'quantity': entry.value})
+            .toList(),
+        if (_customerName.text.trim().isNotEmpty)
+          'customer_name': _customerName.text.trim(),
+        if (_customerPhone.text.trim().isNotEmpty)
+          'customer_phone': _customerPhone.text.trim(),
+        if (_cpfController.text.trim().isNotEmpty)
+          'customer_cpf': _cpfController.text.trim(),
+      }, await _token());
       if (!mounted) return;
       setState(() {
         _cart.clear();
@@ -169,6 +198,39 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
       );
       _loadOrders();
     } catch (error) {
+      // A temporary network failure should not discard the customer's order.
+      // It is queued locally and synchronized on the next successful load.
+      if (error.toString().contains('SocketException') ||
+          error.toString().contains('Failed host lookup') ||
+          error.toString().contains('Network')) {
+        await _offlineQueue.enqueue({
+          'items': _cart.entries
+              .map(
+                (entry) => {'product_id': entry.key, 'quantity': entry.value},
+              )
+              .toList(),
+          if (_customerName.text.trim().isNotEmpty)
+            'customer_name': _customerName.text.trim(),
+          if (_customerPhone.text.trim().isNotEmpty)
+            'customer_phone': _customerPhone.text.trim(),
+          if (_cpfController.text.trim().isNotEmpty)
+            'customer_cpf': _cpfController.text.trim(),
+        });
+        if (mounted) {
+          setState(() {
+            _offlinePending += 1;
+            _cart.clear();
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Sem conexão. Comanda salva na fila e será enviada quando a rede voltar.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
       if (mounted)
         ScaffoldMessenger.of(
           context,
@@ -282,24 +344,20 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
     setState(() => _saving = true);
     try {
       final cpf = _cpfController.text.trim();
-      final result = await _api.postAuthorized(
-        '/partners/parking-management/${widget.parkingId}/convenience-sales',
-        {
-          'items': _cart.entries
-              .map(
-                (entry) => {
-                  'product_id': entry.key,
-                  'quantity': entry.value,
-                  'discount_percent': _discounts[entry.key] ?? 0.0,
-                },
-              )
-              .toList(),
-          'payment_method': _paymentMethod,
-          if (received != null) 'cash_received': received,
-          if (cpf.isNotEmpty) 'customer_cpf': cpf,
-        },
-        await _token(),
-      );
+      final result = await _api.postAuthorized('$_basePath/convenience-sales', {
+        'items': _cart.entries
+            .map(
+              (entry) => {
+                'product_id': entry.key,
+                'quantity': entry.value,
+                'discount_percent': _discounts[entry.key] ?? 0.0,
+              },
+            )
+            .toList(),
+        'payment_method': _paymentMethod,
+        if (received != null) 'cash_received': received,
+        if (cpf.isNotEmpty) 'customer_cpf': cpf,
+      }, await _token());
       if (!mounted) return;
       setState(() {
         _cart.clear();
@@ -471,7 +529,7 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
       };
 
       await _api.postAuthorized(
-        '/partners/parking-management/${widget.parkingId}/convenience-sales/$saleId/cancel',
+        '$_basePath/convenience-sales/$saleId/cancel',
         body,
         token,
       );
@@ -497,7 +555,10 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('Caixa · ${widget.parkingName}'),
+        title: Text(
+          'Caixa · ${widget.parkingName}'
+          '${_offlinePending > 0 ? ' · $_offlinePending pendente(s)' : ''}',
+        ),
         bottom: TabBar(
           controller: _tabController,
           tabs: const [
@@ -738,15 +799,57 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
               title: Text(
                 name?.isNotEmpty == true ? name! : 'Comanda sem cliente',
               ),
-              subtitle: Text(
-                '${status == 'paid' ? 'Paga' : 'Aberta'} · R\$ ${total.toStringAsFixed(2)}',
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${status == 'paid'
+                        ? 'Paga'
+                        : status == 'closed'
+                        ? 'Fechada — aguardando pagamento'
+                        : 'Aberta'} · R\$ ${total.toStringAsFixed(2)}',
+                  ),
+                  if (status == 'open' &&
+                      _settings['cover_charge_enabled'] == true)
+                    const Text(
+                      'Couvert disponível no fechamento',
+                      style: TextStyle(fontSize: 11),
+                    ),
+                  if (status == 'open' &&
+                      _settings['waiter_service_enabled'] == true)
+                    Text(
+                      'Taxa de serviço disponível (${(_settings['waiter_service_percent'] as num? ?? 10).toStringAsFixed(0)}%)',
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                ],
               ),
-              trailing: status == 'open'
-                  ? TextButton(
+              trailing: Wrap(
+                spacing: 4,
+                children: [
+                  if (status == 'open')
+                    TextButton(
+                      onPressed: () => _closeOrder(order),
+                      child: const Text('Fechar comanda'),
+                    ),
+                  if (status == 'closed')
+                    TextButton(
                       onPressed: () => _payOrder(order),
                       child: const Text('Pagar'),
-                    )
-                  : null,
+                    ),
+                  if (status == 'open' &&
+                      (order['customer_phone'] as String?)?.isNotEmpty == true)
+                    IconButton(
+                      tooltip: 'Enviar comanda via WhatsApp',
+                      onPressed: () => _sendOrderWhatsapp(order),
+                      icon: const Icon(Icons.share_outlined),
+                    ),
+                  IconButton(
+                    tooltip: 'Ver detalhes',
+                    onPressed: () => _showOrderDetails(order),
+                    icon: const Icon(Icons.visibility_outlined),
+                  ),
+                ],
+              ),
             ),
           );
         },
@@ -754,9 +857,121 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
     );
   }
 
+  Future<void> _closeOrder(Map<String, dynamic> order) async {
+    try {
+      await _api.postAuthorized(
+        '$_basePath/convenience-orders/${order['id']}/close',
+        const {},
+        await _token(),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Comanda fechada. Não é possível adicionar novos itens.',
+          ),
+        ),
+      );
+      _loadOrders();
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$error')));
+    }
+  }
+
+  Future<void> _sendOrderWhatsapp(Map<String, dynamic> order) async {
+    try {
+      final result = await _api.postAuthorized(
+        '$_basePath/convenience-orders/${order['id']}/whatsapp-link',
+        const {},
+        await _token(),
+      );
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: const Text('Comanda enviada'),
+          content: SelectableText(
+            result['message'] as String? ?? 'Link gerado para o cliente.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$error')));
+    }
+  }
+
+  Future<void> _showOrderDetails(Map<String, dynamic> order) async {
+    final items = (order['items'] as List<dynamic>? ?? const []);
+    await showDialog<void>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text(order['customer_name'] as String? ?? 'Comanda sem cliente'),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final item in items)
+                Text(
+                  '${item['quantity']}x ${item['product_name'] ?? 'Produto'} — R\$ ${(item['total_price'] as num? ?? 0).toStringAsFixed(2)}',
+                ),
+              const Divider(),
+              Text(
+                'Subtotal: R\$ ${(order['subtotal'] as num? ?? 0).toStringAsFixed(2)}',
+              ),
+              if ((order['cover_amount'] as num? ?? 0) > 0)
+                Text(
+                  'Couvert: R\$ ${(order['cover_amount'] as num).toStringAsFixed(2)}',
+                ),
+              if ((order['waiter_service_amount'] as num? ?? 0) > 0)
+                Text(
+                  'Taxa de serviço: R\$ ${(order['waiter_service_amount'] as num).toStringAsFixed(2)}',
+                ),
+              if ((order['tip_amount'] as num? ?? 0) > 0)
+                Text(
+                  'Gorjeta: R\$ ${(order['tip_amount'] as num).toStringAsFixed(2)}',
+                ),
+              const SizedBox(height: 8),
+              Text(
+                'Total: R\$ ${(order['total_amount'] as num? ?? 0).toStringAsFixed(2)}',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Fechar'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _payOrder(Map<String, dynamic> order) async {
     final received = TextEditingController();
     var method = 'cash';
+    var includeCover = _settings['cover_charge_required'] == true;
+    var includeWaiter = _settings['waiter_service_required'] == true;
+    var tipAmount = 0.0;
+    var includeTip = false;
+    var foodRating = 0;
+    var serviceRating = 0;
+    var spaceRating = 0;
+    final waiterPercent = (_settings['waiter_service_percent'] as num? ?? 10)
+        .toDouble();
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
@@ -791,6 +1006,69 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
                     labelText: 'Valor recebido',
                   ),
                 ),
+              if (_settings['cover_charge_enabled'] == true)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    'Couvert R\$ ${(_settings['cover_charge'] as num? ?? 0).toStringAsFixed(2)}',
+                  ),
+                  value: includeCover,
+                  onChanged: _settings['cover_charge_required'] == true
+                      ? null
+                      : (value) => setState(() => includeCover = value),
+                ),
+              if (_settings['waiter_service_enabled'] == true)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    'Taxa de serviço (${waiterPercent.toStringAsFixed(0)}%)',
+                  ),
+                  value: includeWaiter,
+                  onChanged: _settings['waiter_service_required'] == true
+                      ? null
+                      : (value) => setState(() => includeWaiter = value),
+                ),
+              if (_settings['tips_enabled'] == true) ...[
+                const Divider(),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Adicionar gorjeta'),
+                  subtitle: const Text(
+                    'Escolha o valor e avalie a experiência.',
+                  ),
+                  value: includeTip,
+                  onChanged: (value) => setState(() => includeTip = value),
+                ),
+                if (includeTip)
+                  TextField(
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Valor da gorjeta',
+                    ),
+                    onChanged: (value) => tipAmount =
+                        double.tryParse(value.replaceAll(',', '.')) ?? 0,
+                  ),
+                if (includeTip)
+                  _ratingRow(
+                    'Comida',
+                    (value) => setState(() => foodRating = value),
+                    foodRating,
+                  ),
+                if (includeTip)
+                  _ratingRow(
+                    'Atendimento',
+                    (value) => setState(() => serviceRating = value),
+                    serviceRating,
+                  ),
+                if (includeTip)
+                  _ratingRow(
+                    'Espaço',
+                    (value) => setState(() => spaceRating = value),
+                    spaceRating,
+                  ),
+              ],
             ],
           ),
           actions: [
@@ -799,10 +1077,21 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
               child: const Text('Cancelar'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, {
-                'method': method,
-                'received': received.text,
-              }),
+              onPressed: () {
+                tipAmount = includeTip ? tipAmount : 0;
+                Navigator.pop(dialogContext, {
+                  'method': method,
+                  'received': received.text,
+                  'include_cover': includeCover,
+                  'include_waiter': includeWaiter,
+                  'tip_amount': tipAmount,
+                  'tip_food': 0,
+                  'tip_service': includeTip ? tipAmount : 0,
+                  'tip_food_rating': foodRating,
+                  'tip_service_rating': serviceRating,
+                  'tip_space_rating': spaceRating,
+                });
+              },
               child: const Text('Confirmar'),
             ),
           ],
@@ -813,13 +1102,27 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
     if (result == null || !mounted) return;
     try {
       final body = <String, dynamic>{'payment_method': result['method']};
+      body['include_cover'] = result['include_cover'] == true;
+      body['include_waiter_service'] = result['include_waiter'] == true;
+      body['tip_amount'] = result['tip_amount'] ?? 0;
+      body['tip_food_amount'] = result['tip_food'] ?? 0;
+      body['tip_service_amount'] = result['tip_service'] ?? 0;
+      if ((result['tip_food_rating'] as int? ?? 0) > 0) {
+        body['tip_food_rating'] = result['tip_food_rating'];
+      }
+      if ((result['tip_service_rating'] as int? ?? 0) > 0) {
+        body['tip_service_rating'] = result['tip_service_rating'];
+      }
+      if ((result['tip_space_rating'] as int? ?? 0) > 0) {
+        body['tip_space_rating'] = result['tip_space_rating'];
+      }
       if (result['method'] == 'cash') {
         body['cash_received'] = double.tryParse(
           (result['received'] as String).replaceAll(',', '.'),
         );
       }
       final paid = await _api.postAuthorized(
-        '/partners/parking-management/${widget.parkingId}/convenience-orders/${order['id']}/pay',
+        '$_basePath/convenience-orders/${order['id']}/pay',
         body,
         await _token(),
       );
@@ -848,6 +1151,23 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
         ).showSnackBar(SnackBar(content: Text('$error')));
     }
   }
+
+  Widget _ratingRow(String label, ValueChanged<int> onChanged, int value) =>
+      Row(
+        children: [
+          SizedBox(width: 90, child: Text(label)),
+          for (var i = 1; i <= 5; i++)
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              tooltip: 'Gorjeta: avalie $label com $i estrelas',
+              icon: Icon(
+                i <= value ? Icons.star : Icons.star_border,
+                color: Colors.amber,
+              ),
+              onPressed: () => onChanged(i),
+            ),
+        ],
+      );
 
   Widget _catalog(List<Map<String, dynamic>> products) => Column(
     children: [

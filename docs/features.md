@@ -67,6 +67,26 @@
 
 ## Servicos Adicionais
 
+## Serviços turísticos
+
+Serviços turísticos são um módulo próprio de parceiro (não devem ser
+confundidos com o perfil de guia/afiliado). O parceiro publica passeios com
+fotos, descrição, capacidade diária, preço opcional e questionário. O cliente
+seleciona a data e quantidade de pessoas; o sistema verifica a capacidade,
+cria uma pré-reserva e oferece o contato do parceiro via WhatsApp. O operador
+confirma o valor (total ou parcial), e somente então o cliente paga pela área
+de reservas. As taxas de reserva da plataforma seguem a mesma configuração
+global/individual dos demais serviços.
+
+Na conta do parceiro, o primeiro serviço cadastrado é a matriz e os seguintes
+são filiais, mesmo quando utilizam módulos diferentes. O botão “Adicionar
+serviço” sempre solicita o módulo antes de abrir o formulário específico.
+
+O cadastro de uma nova unidade usa o mesmo assistente para todos os módulos:
+dados comuns do parceiro, endereço, horário de funcionamento e, em seguida,
+configurações específicas (frota, campos, passeios ou vagas). Assim, “Novo
+serviço” nunca cria automaticamente outra locadora ou outro estacionamento.
+
 ## Locação de veículos (módulo ServiceHub)
 
 O módulo de locação é uma categoria de parceiro independente da operação de
@@ -82,7 +102,9 @@ acrescida ao total pago pelo cliente, e `vehicle_rental_partner`, descontada do
 repasse ao parceiro. As duas são configuráveis globalmente e podem receber
 override por parceiro, com snapshot persistido na reserva.
 
-Status iniciais: `pending`, `checked_in`, `completed`. Veículos passam por
+Status do MVP: `pending` (reserva criada aguardando pagamento/validação),
+`confirmed` (pagamento integral ou taxa aprovada e agendamento confirmado),
+`checked_in`, `completed` e `cancelled`. Veículos passam por
 `available` → `reserved` → `available`. A integração Mercado Pago permanece
 pausada neste bloco; a reserva deve ser ligada ao fluxo de pagamento existente
 quando o Checkout Transparente for retomado.
@@ -124,6 +146,16 @@ Regras:
 - Servico adicional deve pertencer a um estacionamento.
 - Lava-jato parceiro pode se cadastrar na plataforma, mas a lavagem contratada pelo app deve ser executada no local do estacionamento.
 - Hoteis, restaurantes e turismo entram como divulgacao/ofertas locais, nao bloqueiam vaga.
+
+## Catálogo de homologação ServiceHub
+
+O seed atual mantém um parceiro público por módulo para testes manuais: um
+estacionamento, uma locadora de veículos, um complexo de campos/quadras, uma
+agência de turismo e um guia turístico/afiliado. Não são criadas reservas pelo
+seed. A agência publica ofertas náuticas, terrestres, aéreas e de passagem;
+ofertas sem capacidade ficam fechadas e podem receber pré-reserva em lista de
+espera. Fixtures legadas de multi-serviço/Cotia permanecem suspensas e fora do
+catálogo público para não poluir a busca.
 - Reserva confirmada e paga exibe a ação de rota até o local. O módulo de hotéis
   deve reutilizar a mesma ação para reservas de hospedagem, com destino,
   horário de chegada e confirmação dentro do fluxo de serviços.
@@ -182,8 +214,10 @@ existente; cada unidade adiciona dois operadores conforme a regra atual.
 
 ### Conveniência: estoque e operação
 
-O módulo de conveniência é um add-on pago e separado dos serviços extras da
-reserva. O gestor cadastra categorias, produtos, preço e, opcionalmente,
+O módulo de conveniência é um add-on pago por unidade de serviço e separado dos
+serviços extras da reserva. Ele pode ser habilitado para estacionamento,
+locadora de veículos e campos/quadras; o módulo de afiliados/guia não possui
+PDV. O gestor cadastra categorias, produtos, preço e, opcionalmente,
 `stock_quantity`; estoque nulo mantém o produto sem controle de quantidade.
 Operadores com turno ativo acessam somente o Ponto de venda, pesquisam por nome
 ou código de barras e registram vendas; não editam nem removem produtos. Cada
@@ -208,3 +242,50 @@ Filiais/unidades adicionais usam o mesmo fluxo e destacam gestão centralizada,
 separação operacional e relatórios consolidados ou por unidade. Conveniência é
 um módulo pago com produtos, categorias, estoque, PDV, troco, fechamento de
 caixa e comprovante operacional não fiscal.
+
+## Aluguel de espaços esportivos
+
+Campos e quadras são um serviço próprio do ServiceHub, com disponibilidade por
+horário e reserva por unidade. O catálogo inicial suporta society, futebol,
+futsal, basquete, vôlei, futevôlei, beach tennis e tênis. Cada espaço possui
+capacidade, descrição, preço por hora e bloqueio operacional independente.
+O cliente escolhe o horário, paga (simulação no MVP), confirma a chegada e a
+saída; após o checkout pode avaliar separadamente atendimento e espaço. Gestor
+e operador trabalham no calendário da unidade, respeitando o escopo e as
+permissões do parceiro. A operação usa uma visão responsiva de calendário mensal
+e timeline diária: cada dia sinaliza reservas confirmadas, pendentes e horários
+livres; ao tocar em um horário livre o operador informa campo, início e término
+e o total é calculado pela tarifa por hora. A área de reservas ativas lista todos
+os campos simultaneamente em uso, cada um com encerramento, tempo restante e
+detalhes individuais. Reservas recorrentes ficam pendentes para aprovação do
+gestor.
+
+Reservas recorrentes podem repetir semanalmente (por exemplo, todos os sábados)
+até uma data limite. Cada ocorrência é validada individualmente; conflitos
+impedem a criação. O grupo fica pendente para aprovação do gestor e a rotina de
+confirmação 24 horas antes evita cobrança por desistência sem antecedência.
+
+## Modelo comum de serviços
+
+### Departamento pessoal
+
+O drawer do parceiro agrupa Escalas, Planos de férias e Visualização de ponto
+em Departamento pessoal. A escala continua sendo a fonte de verdade dos
+turnos; o ponto registra a chegada/saída do operador com a geolocalização do
+serviço quando ela estiver habilitada. Férias possuem período e validação de
+conflitos e ficam isoladas por tenant.
+
+Estacionamento, locação de veículos e locação de campos/quadras são tipos de
+serviço equivalentes dentro da conta do parceiro. A tela **Minha empresa** usa
+os mesmos cards de gestão para todos: dashboard, gestão de usuários, caixa,
+conta de repasse, afiliações, financeiro e gestão do serviço. O card de gestão
+do serviço abre a operação específica do tipo selecionado (vagas, frota ou
+campos), sem duplicar uma empresa ou criar um menu paralelo.
+
+As taxas de reserva da plataforma seguem o mesmo contrato para todos os tipos
+de serviço: taxa do cliente e taxa do parceiro, configuráveis globalmente e
+com override por parceiro. A afiliação de guias também é transversal: cada
+serviço pode aceitar afiliados e definir a comissão percentual ou fixa por
+reserva concluída. Conveniência é um módulo opcional pago por unidade; seu catálogo pode
+ser simples ou funcionar como lanchonete/cardápio online quando o serviço
+possuir essa operação.

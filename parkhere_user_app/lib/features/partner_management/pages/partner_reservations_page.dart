@@ -21,6 +21,8 @@ class PartnerReservationsPage extends ConsumerStatefulWidget {
 class _PartnerReservationsPageState
     extends ConsumerState<PartnerReservationsPage> {
   String parkingFilter = 'Todos';
+  String serviceFilter = 'Todos';
+  DateTimeRange? dateFilter;
 
   @override
   Widget build(BuildContext context) {
@@ -49,11 +51,37 @@ class _PartnerReservationsPageState
             'Todos',
             ...{for (final item in items) item.parkingName},
           ];
-          final filtered = parkingFilter == 'Todos'
-              ? items
-              : items
-                    .where((item) => item.parkingName == parkingFilter)
-                    .toList();
+          final services = [
+            'Todos',
+            ...{for (final item in items) item.serviceType},
+          ];
+          final filtered = items.where((item) {
+            final matchesParking =
+                parkingFilter == 'Todos' || item.parkingName == parkingFilter;
+            final matchesService =
+                serviceFilter == 'Todos' || item.serviceType == serviceFilter;
+            final date = dateFilter;
+            final matchesDate =
+                date == null ||
+                (!item.createdAt.isBefore(
+                      DateTime(
+                        date.start.year,
+                        date.start.month,
+                        date.start.day,
+                      ),
+                    ) &&
+                    !item.createdAt.isAfter(
+                      DateTime(
+                        date.end.year,
+                        date.end.month,
+                        date.end.day,
+                        23,
+                        59,
+                        59,
+                      ),
+                    ));
+            return matchesParking && matchesService && matchesDate;
+          }).toList();
           final pendingOutsideHours = filtered
               .where((item) => item.status == 'pending_operator_approval')
               .length;
@@ -77,6 +105,48 @@ class _PartnerReservationsPageState
                 onChanged: (value) =>
                     setState(() => parkingFilter = value ?? 'Todos'),
               ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: services.contains(serviceFilter)
+                    ? serviceFilter
+                    : 'Todos',
+                decoration: const InputDecoration(
+                  labelText: 'Filtrar por serviço',
+                ),
+                items: [
+                  for (final service in services)
+                    DropdownMenuItem(
+                      value: service,
+                      child: Text(_serviceLabel(service)),
+                    ),
+                ],
+                onChanged: (value) =>
+                    setState(() => serviceFilter = value ?? 'Todos'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.date_range),
+                label: Text(
+                  dateFilter == null
+                      ? 'Filtrar por data'
+                      : '${_dateLabel(dateFilter!.start)} – ${_dateLabel(dateFilter!.end)}',
+                ),
+                onPressed: () async {
+                  final selected = await showDateRangePicker(
+                    context: context,
+                    firstDate: DateTime(2020),
+                    lastDate: DateTime.now().add(const Duration(days: 730)),
+                    initialDateRange: dateFilter,
+                  );
+                  if (selected != null && mounted)
+                    setState(() => dateFilter = selected);
+                },
+              ),
+              if (dateFilter != null)
+                TextButton(
+                  onPressed: () => setState(() => dateFilter = null),
+                  child: const Text('Limpar data'),
+                ),
               const SizedBox(height: 12),
               if (pendingOutsideHours > 0)
                 Card(
@@ -173,7 +243,23 @@ class _PartnerReservationCard extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 12),
-            _Line('Estacionamento', reservation.parkingName),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                Chip(
+                  avatar: const Icon(
+                    Icons.miscellaneous_services_outlined,
+                    size: 16,
+                  ),
+                  label: Text(_serviceLabel(reservation.serviceType)),
+                ),
+                Chip(
+                  avatar: const Icon(Icons.store_outlined, size: 16),
+                  label: Text(reservation.parkingName),
+                ),
+              ],
+            ),
             _Line('Reserva', _displayReservationNumber(reservation.id)),
             if (reservation.createdByName != null)
               _Line('Criada por', reservation.createdByName!),
@@ -358,6 +444,18 @@ class _PartnerReservationCard extends ConsumerWidget {
     };
   }
 }
+
+String _serviceLabel(String value) => switch (value) {
+  'parking' => 'Estacionamento',
+  'vehicle_rental' => 'Locação de veículos',
+  'sports_field' => 'Campos e quadras',
+  'tourism_company' => 'Serviços turísticos',
+  'tour_guide' => 'Guia turístico',
+  _ => value,
+};
+
+String _dateLabel(DateTime value) =>
+    '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')}/${value.year}';
 
 String _displayReservationNumber(String id) {
   final compact = id.replaceAll('-', '').toUpperCase();

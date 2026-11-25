@@ -66,9 +66,23 @@ class ApiService {
       // `_JsonMap is not a subtype of List` exception when an endpoint returns
       // a structured API error with HTTP 2xx by mistake.
       if (decoded is Map<String, dynamic>) {
-        throw Exception(decoded['detail']?.toString() ?? 'Resposta inválida da API.');
+        for (final key in const ['items', 'data', 'results']) {
+          final value = decoded[key];
+          if (value is List<dynamic>) return value;
+          if (value is Map<String, dynamic>) {
+            for (final nestedKey in const ['items', 'results']) {
+              final nested = value[nestedKey];
+              if (nested is List<dynamic>) return nested;
+            }
+          }
+        }
+        final detail = decoded['detail'];
+        throw Exception(
+          detail?.toString() ??
+              'Resposta inválida da API (objeto recebido onde era esperada uma lista).',
+        );
       }
-      throw Exception('Resposta inválida da API.');
+      throw Exception('Resposta inválida da API (formato inesperado).');
     }
 
     await _handleUnauthorized(response);

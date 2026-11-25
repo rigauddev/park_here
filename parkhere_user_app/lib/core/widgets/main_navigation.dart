@@ -28,11 +28,16 @@ import '../../features/partner_management/pages/guide_dashboard_page.dart';
 import '../../features/partner_management/pages/guide_services_page.dart';
 import '../../features/partner_management/pages/admin_management_page.dart';
 import '../../features/partner_management/pages/partner_shifts_page.dart';
+import '../../features/partner_management/pages/partner_hr_page.dart';
 import '../../features/partner_management/providers/partner_operators_provider.dart';
 import '../../features/partner_management/pages/convenience_pos_page.dart';
 import '../../features/partner_management/pages/parking_convenience_page.dart';
+import '../../features/convenience/pages/customer_orders_page.dart';
 import '../../features/partner_management/providers/partner_parking_provider.dart';
 import '../../features/partner_management/providers/partner_profile_provider.dart';
+import '../../features/sports/pages/sports_field_operations_page.dart';
+import '../../features/tourism/pages/tourism_services_page.dart';
+import '../../features/tourism/pages/tourism_operations_page.dart';
 import '../../features/partner_management/models/partner_profile_model.dart';
 import '../../features/partner_management/pages/partner_feature_access_page.dart';
 import '../../features/partner_management/widgets/cash_session_dialog.dart';
@@ -48,6 +53,7 @@ enum _MainArea {
   management,
   users,
   shifts,
+  hr,
   financial,
   dashboard,
   profile,
@@ -56,6 +62,10 @@ enum _MainArea {
   convenienceProducts,
   rentalManagement,
   rentalReservations,
+  customerOrders,
+  sportsOperations,
+  tourismManagement,
+  tourismReservations,
 }
 
 class MainNavigation extends ConsumerStatefulWidget {
@@ -238,6 +248,7 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
 
   bool _isOperatorAllowedArea(_MainArea area) =>
       area == _MainArea.shifts ||
+      area == _MainArea.hr ||
       area == _MainArea.profile ||
       area == _MainArea.wallet ||
       area == _MainArea.help;
@@ -362,6 +373,8 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
           isOperator: isOperator,
           operatorHasShiftToday: _operatorHasShiftToday,
           serviceUnits: serviceUnits,
+          convenienceEnabled:
+              partnerProfile?.hasFeature('convenience_management') ?? false,
           onSelected: (area, [serviceTabIndex]) {
             Navigator.pop(context);
             _selectArea(area, serviceTabIndex);
@@ -545,7 +558,23 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
         return const _MenuHubPage();
       case _MainArea.map:
         if (isGuide) return const GuideAffiliationsPage();
-        if (isPartner) return const PartnerParkingMapPage();
+        if (isPartner) {
+          final units =
+              ref.read(partnerProfileProvider).asData?.value.serviceUnits ??
+              const <PartnerServiceUnit>[];
+          if (units.isEmpty && isPartnerOwner) {
+            return const PartnerManagementHomePage();
+          }
+          if (!units.any((unit) => unit.serviceType == 'parking') &&
+              units.any(
+                (unit) =>
+                    unit.serviceType == 'tourism_company' ||
+                    unit.serviceType == 'tourism',
+              )) {
+            return const TourismServicesPage(managementMode: true);
+          }
+          return const PartnerParkingMapPage();
+        }
         return const HomeMapPage();
       case _MainArea.services:
         if (isGuide) return const GuideServicesPage();
@@ -556,7 +585,23 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
         );
       case _MainArea.reservations:
         if (isGuide) return const GuideDashboardPage();
-        if (isPartner) return const PartnerReservationsPage();
+        if (isPartner) {
+          final units =
+              ref.read(partnerProfileProvider).asData?.value.serviceUnits ??
+              const <PartnerServiceUnit>[];
+          if (units.isEmpty && isPartnerOwner) {
+            return const PartnerManagementHomePage();
+          }
+          if (!units.any((unit) => unit.serviceType == 'parking') &&
+              units.any(
+                (unit) =>
+                    unit.serviceType == 'tourism_company' ||
+                    unit.serviceType == 'tourism',
+              )) {
+            return const TourismOperationsPage();
+          }
+          return const PartnerReservationsPage();
+        }
         return const ReservationPage();
       case _MainArea.vehicles:
         if (isPartner) return const ProfilePage();
@@ -572,6 +617,8 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
         return isPartnerOwner ? const PartnerUsersPage() : const ProfilePage();
       case _MainArea.shifts:
         return isPartner ? const PartnerShiftsPage() : const ProfilePage();
+      case _MainArea.hr:
+        return isPartner ? const PartnerHrPage() : const ProfilePage();
       case _MainArea.dashboard:
         if (isGuide) return const GuideDashboardPage();
         return isPartnerOwner
@@ -593,6 +640,31 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
         return RentalManagementPage(operatorMode: isOperator);
       case _MainArea.rentalReservations:
         return const RentalReservationsPage();
+      case _MainArea.customerOrders:
+        return const CustomerOrdersPage();
+      case _MainArea.sportsOperations:
+        final profile = ref
+            .read(partnerProfileProvider)
+            .maybeWhen(data: (value) => value, orElse: () => null);
+        final unit = profile?.serviceUnits.firstWhere(
+          (item) => item.serviceType == 'sports_field',
+          orElse: () => const PartnerServiceUnit(
+            id: '',
+            serviceType: 'sports_field',
+            name: 'Campos',
+            unitKind: 'branch',
+            parentUnitId: null,
+            isActive: true,
+          ),
+        );
+        return SportsFieldOperationsPage(
+          unitId: unit?.id ?? '',
+          unitName: unit?.name ?? 'Campos',
+        );
+      case _MainArea.tourismManagement:
+        return const TourismServicesPage(managementMode: true);
+      case _MainArea.tourismReservations:
+        return const TourismOperationsPage();
     }
   }
 
@@ -652,6 +724,7 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
         return isPartner ? 0 : 3;
       case _MainArea.users:
       case _MainArea.shifts:
+      case _MainArea.hr:
         return isPartner ? 0 : 3;
       case _MainArea.financial:
         return isPartner ? 3 : 3;
@@ -669,6 +742,14 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       case _MainArea.rentalManagement:
         return 0;
       case _MainArea.rentalReservations:
+        return 0;
+      case _MainArea.customerOrders:
+        return 3;
+      case _MainArea.sportsOperations:
+        return 0;
+      case _MainArea.tourismManagement:
+        return 0;
+      case _MainArea.tourismReservations:
         return 0;
     }
   }
@@ -717,9 +798,22 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       case 0:
         return isPartner ? _MainArea.management : _MainArea.services;
       case 1:
-        return isPartner ? _MainArea.map : _MainArea.map;
+        return isPartner ? _MainArea.services : _MainArea.map;
       case 2:
-        return isPartner ? _MainArea.reservations : _MainArea.reservations;
+        if (isPartner) {
+          final units =
+              ref.read(partnerProfileProvider).asData?.value.serviceUnits ??
+              const <PartnerServiceUnit>[];
+          if (!units.any((unit) => unit.serviceType == 'parking') &&
+              units.any(
+                (unit) =>
+                    unit.serviceType == 'tourism_company' ||
+                    unit.serviceType == 'tourism',
+              )) {
+            return _MainArea.tourismReservations;
+          }
+        }
+        return _MainArea.reservations;
       case 3:
         return isPartner ? _MainArea.financial : _MainArea.profile;
       case 4:
@@ -853,12 +947,6 @@ class _WebMenu extends ConsumerWidget {
                       'Minha empresa',
                       _MainArea.management,
                     ),
-                  if (isPartner && !isGuide)
-                    _MenuItem(
-                      Icons.schedule_outlined,
-                      'Escalas',
-                      _MainArea.shifts,
-                    ),
                   if (isPartner && isPartnerOwner && !isGuide)
                     _MenuItem(
                       Icons.group_outlined,
@@ -885,9 +973,9 @@ class _WebMenu extends ConsumerWidget {
                     _MainArea.financial,
                   ),
                   _MenuItem(
-                    Icons.schedule_outlined,
-                    'Escalas',
-                    _MainArea.shifts,
+                    Icons.people_alt_outlined,
+                    'Departamento pessoal',
+                    _MainArea.hr,
                   ),
                 ],
                 selectedArea: selectedArea,
@@ -1010,6 +1098,18 @@ class _WebMenu extends ConsumerWidget {
                     isPartner ? 'Conta de repasse' : 'Minha carteira',
                     _MainArea.wallet,
                   ),
+                  if (isPartner)
+                    _MenuItem(
+                      Icons.access_time_outlined,
+                      'Meu ponto',
+                      _MainArea.hr,
+                    ),
+                  if (isPartner)
+                    _MenuItem(
+                      Icons.calendar_month_outlined,
+                      'Minha escala',
+                      _MainArea.shifts,
+                    ),
                   if (!isPartner)
                     _MenuItem(
                       Icons.confirmation_number_outlined,
@@ -1070,7 +1170,7 @@ class _WebMenu extends ConsumerWidget {
         items.add(
           _MenuItem(
             Icons.local_parking_outlined,
-            '$label / Mapa de vagas',
+            '$label / Mapa de serviços',
             _MainArea.map,
           ),
         );
@@ -1096,6 +1196,37 @@ class _WebMenu extends ConsumerWidget {
             _MainArea.rentalReservations,
           ),
         );
+      } else if (entry.key == 'sports_field') {
+        items.add(
+          _MenuItem(
+            Icons.sports_soccer_outlined,
+            '$label / Operação dos campos',
+            _MainArea.sportsOperations,
+          ),
+        );
+      } else if (entry.key == 'tourism_company' || entry.key == 'tourism') {
+        items.add(
+          _MenuItem(
+            Icons.tour_outlined,
+            '$label / Operação do passeio',
+            _MainArea.tourismManagement,
+          ),
+        );
+        items.add(
+          _MenuItem(
+            Icons.assignment_outlined,
+            '$label / Reservas',
+            _MainArea.tourismReservations,
+          ),
+        );
+      } else if (entry.key == 'tour_guide') {
+        items.add(
+          _MenuItem(
+            Icons.handshake_outlined,
+            '$label / Afiliações',
+            _MainArea.map,
+          ),
+        );
       }
     }
     if (items.isEmpty) {
@@ -1114,6 +1245,8 @@ class _WebMenu extends ConsumerWidget {
     'parking' => 'Estacionamentos',
     'vehicle_rental' => 'Locadoras',
     'tour_guide' => 'Guias turísticos',
+    'tourism' => 'Agência de turismo',
+    'sports_field' => 'Campos esportivos',
     _ => 'Serviços',
   };
 
@@ -1135,6 +1268,7 @@ class _MobileDrawer extends StatelessWidget {
   final bool isOperator;
   final bool operatorHasShiftToday;
   final List<PartnerServiceUnit> serviceUnits;
+  final bool convenienceEnabled;
   final void Function(_MainArea area, [int? serviceTabIndex]) onSelected;
 
   const _MobileDrawer({
@@ -1145,6 +1279,7 @@ class _MobileDrawer extends StatelessWidget {
     required this.isOperator,
     required this.operatorHasShiftToday,
     required this.serviceUnits,
+    required this.convenienceEnabled,
     required this.onSelected,
   });
 
@@ -1207,11 +1342,6 @@ class _MobileDrawer extends StatelessWidget {
                         title: 'Usuários',
                         onTap: () => onSelected(_MainArea.users),
                       ),
-                    _MobileMenuItem(
-                      icon: Icons.calendar_month_outlined,
-                      title: 'Escala',
-                      onTap: () => onSelected(_MainArea.shifts),
-                    ),
                   ],
                 ),
                 if (isPartnerOwner)
@@ -1230,9 +1360,9 @@ class _MobileDrawer extends StatelessWidget {
                         onTap: () => onSelected(_MainArea.financial),
                       ),
                       _MobileMenuItem(
-                        icon: Icons.schedule_outlined,
-                        title: 'Escalas',
-                        onTap: () => onSelected(_MainArea.shifts),
+                        icon: Icons.people_alt_outlined,
+                        title: 'Departamento pessoal',
+                        onTap: () => onSelected(_MainArea.hr),
                       ),
                     ],
                   ),
@@ -1244,7 +1374,8 @@ class _MobileDrawer extends StatelessWidget {
                       ..._mobileOperationalItems(serviceUnits, onSelected),
                   ],
                 ),
-                if (serviceUnits.any(
+                if (convenienceEnabled &&
+                    serviceUnits.any(
                       (unit) =>
                           unit.serviceType == 'parking' ||
                           unit.serviceType == 'vehicle_rental',
@@ -1322,6 +1453,11 @@ class _MobileDrawer extends StatelessWidget {
                       title: const Text('Reservas'),
                       onTap: () => onSelected(_MainArea.reservations),
                     ),
+                    ListTile(
+                      leading: const Icon(Icons.receipt_long_outlined),
+                      title: const Text('Minhas comandas'),
+                      onTap: () => onSelected(_MainArea.customerOrders),
+                    ),
                   ],
                   if (isPartner)
                     ListTile(
@@ -1331,6 +1467,18 @@ class _MobileDrawer extends StatelessWidget {
                       title: const Text('Conta de repasse'),
                       onTap: () => onSelected(_MainArea.wallet),
                     ),
+                  if (isPartner) ...[
+                    ListTile(
+                      leading: const Icon(Icons.access_time_outlined),
+                      title: const Text('Meu ponto'),
+                      onTap: () => onSelected(_MainArea.hr),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.calendar_month_outlined),
+                      title: const Text('Minha escala'),
+                      onTap: () => onSelected(_MainArea.shifts),
+                    ),
+                  ],
                 ],
               ),
             ],
@@ -1364,7 +1512,7 @@ class _MobileDrawer extends StatelessWidget {
         items.add(
           _MobileMenuItem(
             icon: Icons.local_parking_outlined,
-            title: '$label / Mapa de vagas',
+            title: '$label / Mapa de serviços',
             onTap: () => onSelected(_MainArea.map),
           ),
         );
@@ -1390,6 +1538,37 @@ class _MobileDrawer extends StatelessWidget {
             onTap: () => onSelected(_MainArea.rentalReservations),
           ),
         );
+      } else if (entry.key == 'sports_field') {
+        items.add(
+          _MobileMenuItem(
+            icon: Icons.sports_soccer_outlined,
+            title: '$label / Operação dos campos',
+            onTap: () => onSelected(_MainArea.sportsOperations),
+          ),
+        );
+      } else if (entry.key == 'tourism_company' || entry.key == 'tourism') {
+        items.add(
+          _MobileMenuItem(
+            icon: Icons.tour_outlined,
+            title: '$label / Operação do passeio',
+            onTap: () => onSelected(_MainArea.tourismManagement),
+          ),
+        );
+        items.add(
+          _MobileMenuItem(
+            icon: Icons.assignment_outlined,
+            title: '$label / Reservas',
+            onTap: () => onSelected(_MainArea.tourismReservations),
+          ),
+        );
+      } else if (entry.key == 'tour_guide') {
+        items.add(
+          _MobileMenuItem(
+            icon: Icons.handshake_outlined,
+            title: '$label / Afiliações',
+            onTap: () => onSelected(_MainArea.map),
+          ),
+        );
       }
     }
     if (items.isEmpty) {
@@ -1408,6 +1587,8 @@ class _MobileDrawer extends StatelessWidget {
     'parking' => 'Estacionamentos',
     'vehicle_rental' => 'Locadoras',
     'tour_guide' => 'Guias turísticos',
+    'tourism_company' => 'Agência de turismo',
+    'tourism' => 'Agência de turismo',
     _ => 'Serviços',
   };
 }
@@ -1575,8 +1756,28 @@ class _ConvenienceEntryPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final parkings = ref.watch(partnerParkingProvider);
     final partner = ref.watch(partnerProfileProvider).asData?.value;
+    // Rental/sports/tourism units do not belong to the legacy parking table.
+    // Do not call /partners/parking-management for those partners: route the
+    // convenience screen through its generic service-unit endpoint instead.
+    final nonParkingUnit = partner?.serviceUnits
+        .where((unit) => unit.serviceType != 'parking')
+        .firstOrNull;
+    if (partner != null && nonParkingUnit != null) {
+      if (pos) {
+        return ConveniencePosPage(
+          parkingId: nonParkingUnit.id,
+          parkingName: nonParkingUnit.name,
+          serviceType: nonParkingUnit.serviceType,
+        );
+      }
+      return ParkingConveniencePage(
+        parkingId: nonParkingUnit.id,
+        parkingName: nonParkingUnit.name,
+        serviceType: nonParkingUnit.serviceType,
+      );
+    }
+    final parkings = ref.watch(partnerParkingProvider);
     return Scaffold(
       appBar: AppBar(title: Text(pos ? 'Ponto de venda' : 'Produtos')),
       body: parkings.when(

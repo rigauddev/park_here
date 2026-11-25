@@ -18,8 +18,13 @@ import 'guide_services_page.dart';
 import 'partner_cash_report_page.dart';
 import 'guide_offer_settings_page.dart';
 import 'partner_feature_access_page.dart';
+import 'parking_convenience_page.dart';
+import 'convenience_pos_page.dart';
 import '../../rental/pages/rental_management_page.dart';
 import '../../rental/pages/rental_reservations_page.dart';
+import '../../sports/pages/sports_field_operations_page.dart';
+import '../../tourism/pages/tourism_services_page.dart';
+import '../../car_wash/car_wash_services_page.dart';
 
 class PartnerManagementHomePage extends ConsumerWidget {
   const PartnerManagementHomePage({super.key});
@@ -74,13 +79,34 @@ class _PartnerManagementBody extends StatelessWidget {
                 leading: Icon(
                   unit.serviceType == 'vehicle_rental'
                       ? Icons.directions_car_filled_outlined
+                      : unit.serviceType == 'sports_field'
+                      ? Icons.sports_soccer_outlined
                       : Icons.local_parking_outlined,
                 ),
                 title: Text(unit.name),
                 subtitle: Text(
                   '${unit.serviceLabel} · ${unit.unitKind == 'matrix' ? 'Matriz' : 'Filial'}',
                 ),
-                trailing: const Icon(Icons.chevron_right),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (unit.serviceType == 'vehicle_rental' ||
+                        unit.serviceType == 'sports_field')
+                      IconButton(
+                        tooltip: 'Conveniência',
+                        icon: const Icon(Icons.shopping_bag_outlined),
+                        onPressed: () => _open(
+                          context,
+                          ParkingConveniencePage(
+                            parkingId: unit.id,
+                            parkingName: unit.name,
+                            serviceType: unit.serviceType,
+                          ),
+                        ),
+                      ),
+                    const Icon(Icons.chevron_right),
+                  ],
+                ),
                 onTap: unit.serviceType == 'vehicle_rental'
                     ? () => _open(
                         context,
@@ -219,7 +245,8 @@ class _PartnerManagementBody extends StatelessWidget {
             description: context.strings.isEnglish
                 ? 'Choose whether each location accepts affiliates and set plan offers.'
                 : 'Escolha se cada unidade aceita afiliados e configure a oferta por modalidade.',
-            onTap: () => _open(context, const GuideOfferSettingsPage()),
+            onTap: () =>
+                _open(context, const TourismServicesPage(managementMode: true)),
             featureKey: 'guide_affiliations',
           ),
           _ManagementAction(
@@ -236,7 +263,8 @@ class _PartnerManagementBody extends StatelessWidget {
             icon: Icons.local_car_wash,
             title: 'Servicos de lavagem',
             description: 'Tipos de lavagem, precos e tempo de execucao.',
-            onTap: () => _showPending(context),
+            onTap: () =>
+                _open(context, const CarWashServicesPage(managementMode: true)),
           ),
           _ManagementAction(
             icon: Icons.event_available_outlined,
@@ -297,8 +325,201 @@ class _PartnerManagementBody extends StatelessWidget {
             featureKey: 'services_management',
           ),
         ];
+      case 'tourism_company':
+        return [
+          _ManagementAction(
+            icon: Icons.tour_outlined,
+            title: 'Gestão do serviço',
+            description: 'Passeios, calendário, capacidade e valores.',
+            onTap: () =>
+                _open(context, const TourismServicesPage(managementMode: true)),
+            featureKey: 'services_management',
+          ),
+          _ManagementAction(
+            icon: Icons.assignment_outlined,
+            title: 'Reservas de passeios',
+            description: 'Solicitações recebidas e confirmações pelo WhatsApp.',
+            onTap: () =>
+                _open(context, const TourismServicesPage(managementMode: true)),
+            featureKey: 'parking_operations',
+          ),
+          _ManagementAction(
+            icon: Icons.dashboard_outlined,
+            title: 'Dashboard',
+            description: 'Reservas, receita e desempenho dos passeios.',
+            onTap: () => _open(context, const ParkingDashboardPage()),
+            featureKey: 'dashboard',
+          ),
+          _ManagementAction(
+            icon: Icons.group_outlined,
+            title: 'Usuários',
+            description: 'Operadores autorizados para o serviço.',
+            onTap: () => _open(context, const PartnerUsersPage()),
+            featureKey: 'team_management',
+          ),
+          _ManagementAction(
+            icon: Icons.handshake_outlined,
+            title: 'Afiliados',
+            description: 'Configure indicações e comissões dos passeios.',
+            onTap: () =>
+                _open(context, const TourismServicesPage(managementMode: true)),
+            featureKey: 'guide_affiliations',
+          ),
+        ];
+      case 'sports_field':
+        final sportsUnit = partner.serviceUnits
+            .where((unit) => unit.serviceType == 'sports_field')
+            .firstOrNull;
+        if (sportsUnit == null) {
+          return [
+            _ManagementAction(
+              icon: Icons.sports_soccer_outlined,
+              title: 'Gestão do serviço',
+              description: 'Cadastre a unidade esportiva para começar.',
+              onTap: () => _showPending(context),
+              featureKey: 'parking_management',
+            ),
+          ];
+        }
+        if (partner.role == 'operator') {
+          return [
+            _ManagementAction(
+              icon: Icons.sports_soccer_outlined,
+              title: 'Operação do serviço',
+              description: 'Agenda, reservas e confirmação de chegada.',
+              onTap: () => _open(
+                context,
+                SportsFieldOperationsPage(
+                  unitId: sportsUnit.id,
+                  unitName: sportsUnit.name,
+                ),
+              ),
+              featureKey: 'parking_operations',
+            ),
+            _ManagementAction(
+              icon: Icons.shopping_bag_outlined,
+              title: 'Conveniência',
+              description: 'Ponto de venda e comandas da unidade.',
+              onTap: () => _open(
+                context,
+                ConveniencePosPage(
+                  parkingId: sportsUnit.id,
+                  parkingName: sportsUnit.name,
+                  serviceType: 'sports_field',
+                ),
+              ),
+              featureKey: 'convenience_management',
+            ),
+            _ManagementAction(
+              icon: Icons.point_of_sale_outlined,
+              title: 'Caixa e movimentações',
+              description: 'Abrir e fechar o caixa do turno.',
+              onTap: () => _open(context, const PartnerCashReportPage()),
+              featureKey: 'cash_management_basic',
+            ),
+          ];
+        }
+        return [
+          _ManagementAction(
+            icon: Icons.dashboard_outlined,
+            title: 'Dashboard',
+            description: 'Reservas, ocupação, receita e desempenho.',
+            onTap: () => _open(context, const ParkingDashboardPage()),
+            featureKey: 'dashboard',
+          ),
+          _ManagementAction(
+            icon: Icons.sports_soccer_outlined,
+            title: 'Gestão do serviço',
+            description: 'Campos, quadras, preços e disponibilidade.',
+            onTap: () => _open(
+              context,
+              SportsFieldOperationsPage(
+                unitId: sportsUnit.id,
+                unitName: sportsUnit.name,
+              ),
+            ),
+            featureKey: 'parking_management',
+          ),
+          _ManagementAction(
+            icon: Icons.calendar_month_outlined,
+            title: 'Reservas',
+            description: 'Calendário, reservas e confirmações de chegada.',
+            onTap: () => _open(
+              context,
+              SportsFieldOperationsPage(
+                unitId: sportsUnit.id,
+                unitName: sportsUnit.name,
+              ),
+            ),
+            featureKey: 'parking_operations',
+          ),
+          _ManagementAction(
+            icon: Icons.local_offer_outlined,
+            title: 'Serviços oferecidos',
+            description: 'Modalidades, preços e ofertas do complexo.',
+            onTap: () => _open(
+              context,
+              SportsFieldOperationsPage(
+                unitId: sportsUnit.id,
+                unitName: sportsUnit.name,
+              ),
+            ),
+            featureKey: 'services_management',
+          ),
+          _ManagementAction(
+            icon: Icons.shopping_bag_outlined,
+            title: 'Conveniência',
+            description: 'Catálogo, menu online e ponto de venda da unidade.',
+            onTap: () => _open(
+              context,
+              ParkingConveniencePage(
+                parkingId: sportsUnit.id,
+                parkingName: sportsUnit.name,
+                serviceType: 'sports_field',
+              ),
+            ),
+            featureKey: 'convenience_management',
+          ),
+          _ManagementAction(
+            icon: Icons.point_of_sale_outlined,
+            title: 'Caixa e movimentações',
+            description: 'Entradas, saídas e fechamento operacional.',
+            onTap: () => _open(context, const PartnerCashReportPage()),
+            featureKey: 'cash_management_basic',
+          ),
+          _ManagementAction(
+            icon: Icons.group_outlined,
+            title: 'Usuários',
+            description: 'Operadores autorizados para o complexo esportivo.',
+            onTap: () => _open(context, const PartnerUsersPage()),
+            featureKey: 'team_management',
+          ),
+          _ManagementAction(
+            icon: Icons.account_balance_wallet_outlined,
+            title: 'Conta de repasse',
+            description: _paymentDescription(partner),
+            onTap: () => _showPending(context),
+          ),
+          _ManagementAction(
+            icon: Icons.handshake_outlined,
+            title: 'Afiliações e indicações',
+            description: 'Aceite guias e defina a taxa por reserva indicada.',
+            onTap: () => _open(context, const GuideRequestsPage()),
+            featureKey: 'guide_affiliations',
+          ),
+          _ManagementAction(
+            icon: Icons.account_balance_outlined,
+            title: 'Financeiro Pro',
+            description: _financialDescription(context, partner),
+            onTap: () => _open(context, const PartnerFinancialPage()),
+            featureKey: 'financial_management',
+          ),
+        ];
       case 'vehicle_rental':
         if (partner.role == 'operator') {
+          final rentalUnit = partner.serviceUnits
+              .where((unit) => unit.serviceType == 'vehicle_rental')
+              .firstOrNull;
           return [
             _ManagementAction(
               icon: Icons.directions_car_filled_outlined,
@@ -317,6 +538,21 @@ class _PartnerManagementBody extends StatelessWidget {
               onTap: () => _open(context, const RentalReservationsPage()),
               featureKey: 'rental_management',
             ),
+            if (rentalUnit != null)
+              _ManagementAction(
+                icon: Icons.shopping_bag_outlined,
+                title: 'Conveniência',
+                description: 'Ponto de venda e comandas da locadora.',
+                onTap: () => _open(
+                  context,
+                  ConveniencePosPage(
+                    parkingId: rentalUnit.id,
+                    parkingName: rentalUnit.name,
+                    serviceType: 'vehicle_rental',
+                  ),
+                ),
+                featureKey: 'convenience_management',
+              ),
             _ManagementAction(
               icon: Icons.point_of_sale_outlined,
               title: 'Caixa e movimentações',
@@ -336,14 +572,45 @@ class _PartnerManagementBody extends StatelessWidget {
           ),
           _ManagementAction(
             icon: Icons.directions_car_filled,
-            title: 'Gestão da frota',
-            description: 'Unidades, frota, grupos, planos e disponibilidade.',
+            title: 'Gestão do serviço',
+            description: 'Frota, grupos, planos e disponibilidade da locadora.',
             onTap: () => _open(
               context,
               const RentalManagementPage(managementMode: true),
             ),
             featureKey: 'rental_management',
           ),
+          _ManagementAction(
+            icon: Icons.assignment_outlined,
+            title: 'Reservas e operação',
+            description:
+                'Liberar veículos, confirmar, cancelar e acompanhar reservas.',
+            onTap: () => _open(context, const RentalReservationsPage()),
+            featureKey: 'rental_management',
+          ),
+          if (partner.serviceUnits
+              .where((unit) => unit.serviceType == 'vehicle_rental')
+              .isNotEmpty)
+            _ManagementAction(
+              icon: Icons.shopping_bag_outlined,
+              title: 'Conveniência',
+              description:
+                  'Catálogo, menu online e ponto de venda da locadora.',
+              onTap: () {
+                final unit = partner.serviceUnits.firstWhere(
+                  (item) => item.serviceType == 'vehicle_rental',
+                );
+                _open(
+                  context,
+                  ParkingConveniencePage(
+                    parkingId: unit.id,
+                    parkingName: unit.name,
+                    serviceType: 'vehicle_rental',
+                  ),
+                );
+              },
+              featureKey: 'convenience_management',
+            ),
           _ManagementAction(
             icon: Icons.point_of_sale_outlined,
             title: 'Caixa e movimentações',
@@ -359,6 +626,12 @@ class _PartnerManagementBody extends StatelessWidget {
             featureKey: 'team_management',
           ),
           _ManagementAction(
+            icon: Icons.account_balance_wallet_outlined,
+            title: 'Conta de repasse',
+            description: _paymentDescription(partner),
+            onTap: () => _showPending(context),
+          ),
+          _ManagementAction(
             icon: Icons.handshake_outlined,
             title: 'Afiliações',
             description: 'Guias e indicações vinculadas aos serviços.',
@@ -371,15 +644,6 @@ class _PartnerManagementBody extends StatelessWidget {
             description: _financialDescription(context, partner),
             onTap: () => _open(context, const PartnerFinancialPage()),
             featureKey: 'financial_management',
-          ),
-        ];
-      case 'tourism_company':
-        return [
-          _ManagementAction(
-            icon: Icons.tour_outlined,
-            title: 'Serviços turísticos',
-            description: 'Pacotes, agenda e valores.',
-            onTap: () => _showPending(context),
           ),
         ];
       default:

@@ -23,11 +23,30 @@ class RentalReservation(BaseModel):
     platform_fee_snapshot = Column(Text, nullable=True)
     status = Column(String(24), nullable=False, default="pending")
     payment_status = Column(String(32), nullable=False, default="pending")
+    payment_method = Column(String(30), nullable=True)
     extras = Column(Text, nullable=True)
     km_start = Column(Integer, nullable=True)
     km_end = Column(Integer, nullable=True)
+    protection_code = Column(String(30), nullable=False, default="basic")
+    protection_price_per_day = Column(Float, nullable=False, default=0)
+    payment_mode = Column(String(24), nullable=False, default="full")
+    reservation_fee_amount = Column(Float, nullable=False, default=0)
+    balance_due_amount = Column(Float, nullable=False, default=0)
+    payment_hold_status = Column(String(24), nullable=False, default="pending")
+    reservation_fee_status = Column(String(24), nullable=False, default="pending")
+    cancelled_fee_amount = Column(Float, nullable=False, default=0)
     company = relationship("RentalCompany")
     vehicle = relationship("RentalVehicle")
     plan = relationship("RentalPlan")
     checkin = relationship("RentalCheckin", back_populates="reservation", uselist=False)
     checkout = relationship("RentalCheckout", back_populates="reservation", uselist=False)
+
+    @property
+    def vehicle_name(self):
+        if self.vehicle is None:
+            return None
+        return " ".join(part for part in (self.vehicle.brand, self.vehicle.model) if part)
+
+    @property
+    def company_name(self):
+        return self.company.name if self.company is not None else None

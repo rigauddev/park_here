@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:image_picker/image_picker.dart';
 
 import '../../../core/services/local_storage_service.dart';
 import '../services/rental_service.dart';
@@ -14,6 +17,7 @@ class RentalReservationsPage extends StatefulWidget {
 
 class _RentalReservationsPageState extends State<RentalReservationsPage> {
   final _service = RentalService();
+  final Map<String, Uint8List> _previewBytes = {};
   late Future<List<Map<String, dynamic>>> _future;
 
   @override
@@ -30,6 +34,273 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
 
   String _text(Object? value) =>
       value?.toString().trim().isNotEmpty == true ? value.toString() : '—';
+
+  String _statusLabel(String status) => switch (status) {
+    'pending' => 'Pendente',
+    'pending_payment' => 'Aguardando pagamento',
+    'reservation_fee_paid' => 'Taxa paga',
+    'confirmed' => 'Confirmada',
+    'checked_in' => 'Em locação',
+    'checked_out' => 'Finalizada',
+    'cancelled' => 'Cancelada',
+    _ => status,
+  };
+
+  String _reservationNumber(Map<String, dynamic> reservation) {
+    final number = reservation['reservation_number']?.toString();
+    if (number != null && number.trim().isNotEmpty) return number;
+    final id = reservation['id']?.toString() ?? '';
+    return id.length > 8 ? 'SH-${id.substring(0, 8).toUpperCase()}' : id;
+  }
+
+  Future<void> _action(String id, String action) async {
+    final token = (await LocalStorageService().getTokens())['access'];
+    if (token == null) return;
+    try {
+      if (action == 'pay') {
+        await _service.payReservation(reservationId: id, token: token);
+      } else if (action == 'confirm') {
+        await _service.confirmReservation(reservationId: id, token: token);
+      } else if (action == 'checkin') {
+        await _showOperationDialog(id, token, checkout: false);
+        return;
+      } else if (action == 'checkout') {
+        await _showOperationDialog(id, token, checkout: true);
+        return;
+      } else {
+        await _service.cancelReservation(reservationId: id, token: token);
+      }
+      if (mounted) setState(() => _future = _load());
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$error')));
+      }
+    }
+  }
+
+  Future<void> _showOperationDialog(
+    String id,
+    String token, {
+    required bool checkout,
+  }) async {
+    final km = TextEditingController();
+    final notes = TextEditingController();
+    final photos = List<XFile?>.filled(5, null);
+    const photoLabels = [
+      'Lateral esquerda',
+      'Lateral direita',
+      'Frente',
+      'Fundo',
+      'Painel interno',
+    ];
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(
+            checkout ? 'Registrar checkout' : 'Liberar veículo · check-in',
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  checkout
+                      ? 'Confira o veículo, informe a quilometragem final e registre ocorrências antes de devolvê-lo à frota.'
+                      : 'Faça a vistoria de retirada e informe a quilometragem inicial para liberar o veículo.',
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: km,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Quilometragem'),
+                ),
+                if (!checkout) ...[
+                  const SizedBox(height: 14),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Vistoria fotográfica (5 fotos obrigatórias)',
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  for (var index = 0; index < photoLabels.length; index++)
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: photos[index] != null
+                          ? ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: Image.memory(
+                                _previewBytes[photos[index]!.path] ??
+                                    Uint8List(0),
+                                width: 48,
+                                height: 38,
+                                fit: BoxFit.cover,
+                              ),
+                            )
+                          : CircleAvatar(
+                              radius: 18,
+                              child: Text('${index + 1}'),
+                            ),
+                      title: Text(photoLabels[index]),
+                      trailing: IconButton(
+                        icon: Icon(
+                          photos[index] != null
+                              ? Icons.check_circle
+                              : Icons.camera_alt_outlined,
+                        ),
+                        onPressed: () async {
+                          final file = await ImagePicker().pickImage(
+                            source: ImageSource.camera,
+                            imageQuality: 70,
+                            maxWidth: 1280,
+                          );
+                          if (file == null) return;
+                          photos[index] = file;
+                          _previewBytes[file.path] = await file.readAsBytes();
+                          setDialogState(() {});
+                        },
+                      ),
+                    ),
+                ],
+                TextField(
+                  controller: notes,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Observações da vistoria',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: !checkout && photos.whereType<XFile>().length != 5
+                  ? null
+                  : () => Navigator.pop(dialogContext, true),
+              child: Text(
+                checkout ? 'Finalizar checkout' : 'Confirmar check-in',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      if (checkout) {
+        await _service.checkout(
+          reservationId: id,
+          token: token,
+          km: int.tryParse(km.text),
+          notes: notes.text.trim(),
+        );
+      } else {
+        final encoded = <String>[];
+        for (final photo in photos.whereType<XFile>()) {
+          encoded.add(
+            'data:image/jpeg;base64,${base64Encode(await photo.readAsBytes())}',
+          );
+        }
+        await _service.checkin(
+          reservationId: id,
+          token: token,
+          km: int.tryParse(km.text),
+          photos: encoded,
+          notes: notes.text.trim(),
+        );
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              checkout
+                  ? 'Checkout registrado e veículo liberado.'
+                  : 'Check-in registrado. Veículo liberado para o cliente.',
+            ),
+          ),
+        );
+        setState(() => _future = _load());
+      }
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$error')));
+    }
+  }
+
+  Future<void> _showContract(String reservationId) async {
+    final token = (await LocalStorageService().getTokens())['access'];
+    if (token == null || !mounted) return;
+    try {
+      final contract = await _service.contract(reservationId, token);
+      if (!mounted) return;
+      final accepted = contract['customer_accepted_at'] != null;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Contrato de locação'),
+          content: SingleChildScrollView(
+            child: Text(
+              contract['terms_text']?.toString() ??
+                  'Termos da locação não informados.',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Fechar'),
+            ),
+            if (!accepted)
+              FilledButton(
+                onPressed: () async {
+                  try {
+                    await _service.acceptContract(
+                      reservationId: reservationId,
+                      role: 'customer',
+                      token: token,
+                    );
+                    if (dialogContext.mounted) Navigator.pop(dialogContext);
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Contrato aceito com sucesso.'),
+                        ),
+                      );
+                      setState(() => _future = _load());
+                    }
+                  } catch (error) {
+                    if (dialogContext.mounted) {
+                      ScaffoldMessenger.of(
+                        dialogContext,
+                      ).showSnackBar(SnackBar(content: Text('$error')));
+                    }
+                  }
+                },
+                child: const Text('Aceitar contrato'),
+              ),
+          ],
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Não foi possível carregar o contrato: $error'),
+          ),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -76,23 +347,112 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                 final reservation = reservations[index];
                 final status = _text(reservation['status']);
                 final vehicle = reservation['vehicle'] as Map<String, dynamic>?;
-                final vehicleName = vehicle == null
+                final vehicleName = _text(reservation['vehicle_name']) != '—'
+                    ? _text(reservation['vehicle_name'])
+                    : vehicle == null
                     ? _text(reservation['vehicle_id'])
                     : '${_text(vehicle['brand'])} ${_text(vehicle['model'])}'
                           .trim();
+                final id = _text(reservation['id']);
+                final canPay =
+                    status == 'pending' &&
+                    reservation['payment_status'] != 'paid';
+                final canCancel = status == 'pending' || status == 'confirmed';
+                final canConfirm =
+                    status == 'pending' &&
+                    reservation['payment_status']?.toString() ==
+                        'reservation_fee_paid';
+                final operation = status == 'confirmed'
+                    ? 'checkin'
+                    : status == 'checked_in'
+                    ? 'checkout'
+                    : null;
                 return Card(
-                  child: ListTile(
-                    leading: const CircleAvatar(
-                      child: Icon(Icons.directions_car_outlined),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const CircleAvatar(
+                            child: Icon(Icons.directions_car_outlined),
+                          ),
+                          title: Text(
+                            'Reserva ${_reservationNumber(reservation)}',
+                          ),
+                          subtitle: Text(
+                            'Veículo: $vehicleName\n'
+                            'Locadora: ${_text(reservation['company_name'])}\n'
+                            'Período: ${_text(reservation['start_date'])} → ${_text(reservation['end_date'])}\n'
+                            'Total: R\$ ${_text(reservation['final_total'] ?? reservation['total_price'])}\n'
+                            'Pagamento: ${_statusLabel(_text(reservation['payment_status']))}',
+                          ),
+                          isThreeLine: true,
+                          trailing: Chip(label: Text(_statusLabel(status))),
+                        ),
+                        if (canPay ||
+                            canCancel ||
+                            operation != null ||
+                            canConfirm)
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              if (canPay)
+                                OutlinedButton.icon(
+                                  onPressed: () => _action(id, 'pay'),
+                                  icon: const Icon(Icons.payments_outlined),
+                                  label: const Text('Pagar (simulação)'),
+                                ),
+                              if (canCancel)
+                                TextButton.icon(
+                                  onPressed: () => _action(id, 'cancel'),
+                                  icon: const Icon(Icons.cancel_outlined),
+                                  label: const Text('Cancelar'),
+                                ),
+                              if (operation != null)
+                                FilledButton.icon(
+                                  onPressed: () => _action(id, operation),
+                                  icon: Icon(
+                                    operation == 'checkin'
+                                        ? Icons.login
+                                        : Icons.logout,
+                                  ),
+                                  label: Text(
+                                    operation == 'checkin'
+                                        ? 'Check-in'
+                                        : 'Checkout',
+                                  ),
+                                ),
+                              if (canConfirm)
+                                FilledButton.icon(
+                                  onPressed: () => _action(id, 'confirm'),
+                                  icon: const Icon(Icons.verified_outlined),
+                                  label: const Text('Confirmar reserva'),
+                                ),
+                            ],
+                          ),
+                        if (reservation['payment_status'] ==
+                            'reservation_fee_paid')
+                          const Padding(
+                            padding: EdgeInsets.only(top: 6),
+                            child: Text(
+                              'Taxa de reserva paga. Confirme para liberar o agendamento.',
+                              style: TextStyle(
+                                color: Colors.orange,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: () => _showContract(id),
+                          icon: const Icon(Icons.description_outlined),
+                          label: const Text('Ver contrato e aceite'),
+                        ),
+                      ],
                     ),
-                    title: Text('Reserva ${_text(reservation['id'])}'),
-                    subtitle: Text(
-                      'Veículo: $vehicleName\n'
-                      'Período: ${_text(reservation['start_at'])} → ${_text(reservation['end_at'])}\n'
-                      'Total: R\$ ${_text(reservation['final_total'] ?? reservation['total_amount'])}',
-                    ),
-                    isThreeLine: true,
-                    trailing: Chip(label: Text(status)),
                   ),
                 );
               },

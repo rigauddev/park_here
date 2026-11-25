@@ -3,6 +3,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -17,12 +18,76 @@ from app.modules.reservations.service import ReservationService, _get_reservatio
 from app.modules.reservations.models import Reservation
 from app.modules.parkings.models import Parking
 from app.modules.users.models.user_model import User
+from app.modules.rentals.models.rental_reservation import RentalReservation
+from app.modules.rentals.models.vehicle import RentalVehicle
+from app.modules.rentals.models.rental_company import RentalCompany
+from app.modules.sports_fields.models import SportsFieldReservation, SportsField
+from app.modules.tourism.models import TourismReservation, TourismOffer, TourismUnit
 
 router = APIRouter(prefix="/reservations", tags=["Reservations"])
 PHOTO_ROOT = Path('/app/storage/inspection')
 
 
 _PRIVATE_GUIDE_FIELDS = {"guide_user_id", "guide_commission_amount", "guide_platform_fee_amount", "guide_payout_amount"}
+
+
+@router.get("/central")
+async def central_reservations(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=15, ge=5, le=30),
+    service_type: str | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Unified customer reservation feed, newest first, with bounded pages."""
+    if current_user.role.value != "customer":
+        raise HTTPException(status_code=403, detail="A central de reservas é exclusiva do cliente")
+    rows: list[dict] = []
+    if service_type in (None, "parking"):
+        result = await db.execute(
+            select(Reservation, Parking.name).join(Parking, Parking.id == Reservation.parking_id)
+            .where(Reservation.user_id == current_user.id)
+        )
+        rows.extend({"id": r.id, "service_type": "parking", "partner_name": name,
+                     "status": r.status, "payment_status": r.payment_status,
+                     "starts_at": r.created_at.isoformat(), "amount": float(r.final_total or r.estimated_total or 0)}
+                    for r, name in result.all())
+    if service_type in (None, "vehicle_rental"):
+        result = await db.execute(
+            select(RentalReservation, RentalVehicle, RentalCompany)
+            .join(RentalVehicle, RentalVehicle.id == RentalReservation.vehicle_id)
+            .join(RentalCompany, RentalCompany.id == RentalReservation.company_id)
+            .where(RentalReservation.user_id == current_user.id)
+        )
+        rows.extend({"id": r.id, "service_type": "vehicle_rental", "partner_name": c.name,
+                     "service_name": f"{v.brand} {v.model}", "status": r.status,
+                     "payment_status": r.payment_status, "starts_at": r.start_date.isoformat(),
+                     "ends_at": r.end_date.isoformat(), "amount": float(r.final_total or r.total_price or 0)}
+                    for r, v, c in result.all())
+    if service_type in (None, "sports_field"):
+        result = await db.execute(
+            select(SportsFieldReservation, SportsField.name).join(SportsField, SportsField.id == SportsFieldReservation.field_id)
+            .where(SportsFieldReservation.customer_user_id == current_user.id)
+        )
+        rows.extend({"id": r.id, "service_type": "sports_field", "partner_name": "Serviço esportivo",
+                     "service_name": name, "status": r.status, "payment_status": r.payment_status,
+                     "starts_at": r.starts_at.isoformat(), "ends_at": r.ends_at.isoformat(),
+                     "amount": float(r.total_amount or 0)} for r, name in result.all())
+    if service_type in (None, "tourism"):
+        result = await db.execute(
+            select(TourismReservation, TourismOffer, TourismUnit)
+            .join(TourismOffer, TourismOffer.id == TourismReservation.offer_id)
+            .join(TourismUnit, TourismUnit.id == TourismReservation.unit_id)
+            .where(TourismReservation.customer_user_id == current_user.id)
+        )
+        rows.extend({"id": r.id, "reservation_number": r.reservation_number,
+                     "service_type": "tourism", "partner_name": u.name, "service_name": o.name,
+                     "status": r.status, "payment_status": r.payment_status,
+                     "starts_at": r.scheduled_date.isoformat(), "amount": float(r.agreed_amount or o.price or 0),
+                     "party_size": r.party_size} for r, o, u in result.all())
+    rows.sort(key=lambda item: item.get("starts_at") or "", reverse=True)
+    start = (page - 1) * page_size
+    return {"items": rows[start:start + page_size], "page": page, "page_size": page_size, "total": len(rows)}
 
 
 @router.get("", response_model=list[ReservationResponse], response_model_exclude=_PRIVATE_GUIDE_FIELDS)

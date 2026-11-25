@@ -2,6 +2,7 @@ import 'parking_pricing.dart';
 
 class ParkingModel {
   final String id;
+  final String? tenantId;
   final String name;
   final String city;
   final double lat;
@@ -27,6 +28,7 @@ class ParkingModel {
   final bool hasCoveredArea;
   final bool hasVipSpots;
   final bool isOpen;
+  final bool checkinGeolocationRequired;
   final Map<String, dynamic> operatingHours;
 
   final double carWashPrice;
@@ -35,6 +37,7 @@ class ParkingModel {
 
   ParkingModel({
     required this.id,
+    this.tenantId,
     required this.name,
     required this.city,
     required this.lat,
@@ -59,12 +62,14 @@ class ParkingModel {
     required this.hasCoveredArea,
     required this.hasVipSpots,
     this.isOpen = true,
+    this.checkinGeolocationRequired = true,
     this.operatingHours = const {},
   });
 
   factory ParkingModel.fromJson(Map<String, dynamic> json) {
     return ParkingModel(
       id: json["id"],
+      tenantId: json["tenant_id"]?.toString(),
       name: json["name"],
       city: json["city"] as String? ?? "Valenca",
       lat: (json["lat"] as num).toDouble(),
@@ -81,7 +86,10 @@ class ParkingModel {
       hasCoveredArea: json["hasCoveredArea"],
       hasVipSpots: json["hasVipSpots"],
       isOpen: json["isOpen"] as bool? ?? true,
-      operatingHours: json["operating_hours"] as Map<String, dynamic>? ?? const {},
+      checkinGeolocationRequired:
+          json["checkinGeolocationRequired"] as bool? ?? true,
+      operatingHours:
+          json["operating_hours"] as Map<String, dynamic>? ?? const {},
       hasCarWash: json["hasCarWash"],
       hasTourGuide: json["hasTourGuide"],
       hasTransportService: json["hasTransportService"],

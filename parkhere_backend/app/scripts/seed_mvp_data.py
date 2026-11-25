@@ -14,9 +14,17 @@ from app.modules.customer_assets.models import (
     WalletPaymentMethod,
 )
 from app.modules.parkings.models import Parking, ParkingService
+from app.modules.parkings.convenience_models import (
+    ParkingConvenienceCategory,
+    ParkingConvenienceOrder,
+    ParkingConvenienceOrderItem,
+    ParkingConvenienceProduct,
+    ParkingConvenienceSettings,
+)
 from app.modules.platform_fees.models import PlatformFee, PartnerPlatformFee
 from app.modules.partners.models import PartnerProfile
 from app.modules.partners.operator_assignment_models import OperatorParkingAssignment, OperatorWorkShift
+from app.modules.partners.operator_service_assignment_models import OperatorServiceAssignment
 from app.modules.partners.work_schedule_models import OperatorWorkProfile
 from app.modules.partners.guide_models import GuideParkingLink
 from app.modules.partners.guide_service_models import GuideService
@@ -24,6 +32,9 @@ from app.modules.partners.permission_profile_models import PartnerPermissionProf
 from app.modules.payments.models import PartnerPaymentAccount
 from app.modules.reservations.models import Reservation
 from app.modules.rentals.models import RentalCompany, RentalVehicle, RentalPlan, RentalVehicleGroup, RentalMaintenance, RentalReservation
+from app.modules.sports_fields.models import SportsField
+from app.modules.tourism.models import TourismFleetItem, TourismInventoryItem, TourismUnit, TourismOffer
+from app.modules.car_wash.models import CarWashUnit, CarWashService
 from app.modules.reservations.terms_catalog import TERMS_VERSION, build_terms_snapshot
 from app.modules.tenants.models.tenant_model_plan_enum import PlanEnum
 from app.modules.tenants.models.tenant_model_status_enum import TenantStatusEnum
@@ -55,7 +66,14 @@ async def seed():
 
 
 async def seed_homologation_valenca():
-    """Reset and create the single-park homologation scenario used by QA."""
+    """Reset and create the multi-service homologation scenario used by QA.
+
+    The visible homologation catalogue contains one partner for each module:
+    parking, vehicle rental, sports fields, tourism agency and tour guide.
+    Legacy multi-service/Cotia fixtures are kept only as inactive records so
+    old foreign-key references remain safe while the public catalogue stays
+    deterministic.
+    """
     from app.modules.platform_fees.models import PartnerFeatureEntitlement
 
     async with engine.begin() as conn:
@@ -93,7 +111,7 @@ async def seed_homologation_valenca():
             cnpj="55666777000188",
             email="gestor.mobilidade@servicehub.test",
             plan=PlanEnum.PRO,
-            status=TenantStatusEnum.ACTIVE,
+            status=TenantStatusEnum.SUSPENDED,
         )
         db.add(hybrid_tenant)
         await db.flush()
@@ -108,9 +126,29 @@ async def seed_homologation_valenca():
             cnpj="66777888000199",
             email="gestor.cotia@servicehub.test",
             plan=PlanEnum.PRO,
-            status=TenantStatusEnum.ACTIVE,
+            status=TenantStatusEnum.SUSPENDED,
         )
         db.add(cotia_tenant)
+        await db.flush()
+
+        sports_tenant = Tenant(
+            name="ServiceHub Complexo Esportivo Valença",
+            cnpj="77888999000100",
+            email="gestor.esportes@servicehub.test",
+            plan=PlanEnum.PRO,
+            status=TenantStatusEnum.ACTIVE,
+        )
+        db.add(sports_tenant)
+        await db.flush()
+
+        tourism_tenant = Tenant(
+            name="ServiceHub Passeios Valença",
+            cnpj="88999000000111",
+            email="gestor.turismo@servicehub.test",
+            plan=PlanEnum.PRO,
+            status=TenantStatusEnum.ACTIVE,
+        )
+        db.add(tourism_tenant)
         await db.flush()
 
         admin = User(
@@ -140,18 +178,40 @@ async def seed_homologation_valenca():
             phone="75988887777", phone_verified=True, email_verified=True,
             role=UserRoleEnum.CUSTOMER,
         )
+        customers = [
+            User(name="Cliente Dois", firt_name="Cliente", email="cliente2@servicehub.test",
+                 password_hash=hash_password("123456"), phone="75988887778", cpf="11111111112",
+                 phone_verified=True, email_verified=True, role=UserRoleEnum.CUSTOMER),
+            User(name="Cliente Três", firt_name="Cliente", email="cliente3@servicehub.test",
+                 password_hash=hash_password("123456"), phone="75988887779", cpf="11111111113",
+                 phone_verified=True, email_verified=True, role=UserRoleEnum.CUSTOMER),
+        ]
         rental_manager = User(
             tenant_id=rental_tenant.id, name="Gestor ServiceHub Locadora", firt_name="Gestor",
             email="gestor.locadora@servicehub.test", password_hash=hash_password("123456"),
             phone="75999990100", phone_verified=True, email_verified=True,
             role=UserRoleEnum.PARTNER_MANAGER,
         )
+        rental_operators = [
+            User(tenant_id=rental_tenant.id, name=f"Operador Locadora {i}", firt_name="Operador",
+                 email=f"operador{i}.locadora@servicehub.test", password_hash=hash_password("123456"),
+                 phone=f"75999991{i:03d}", phone_verified=True, email_verified=True,
+                 role=UserRoleEnum.OPERATOR, permissions=json.dumps(DEFAULT_OPERATOR_PERMISSIONS))
+            for i in range(1, 3)
+        ]
         hybrid_manager = User(
             tenant_id=hybrid_tenant.id, name="Gestor ServiceHub Mobilidade", firt_name="Gestor",
             email="gestor.mobilidade@servicehub.test", password_hash=hash_password("123456"),
             phone="75999990101", phone_verified=True, email_verified=True,
             role=UserRoleEnum.PARTNER_MANAGER,
         )
+        hybrid_operators = [
+            User(tenant_id=hybrid_tenant.id, name=f"Operador Mobilidade {i}", firt_name="Operador",
+                 email=f"operador{i}.mobilidade@servicehub.test", password_hash=hash_password("123456"),
+                 phone=f"75999992{i:03d}", phone_verified=True, email_verified=True,
+                 role=UserRoleEnum.OPERATOR, permissions=json.dumps(DEFAULT_OPERATOR_PERMISSIONS))
+            for i in range(1, 3)
+        ]
         cotia_manager = User(
             tenant_id=cotia_tenant.id, name="Gestor ServiceHub Cotia", firt_name="Gestor",
             email="gestor.cotia@servicehub.test", password_hash=hash_password("123456"),
@@ -164,7 +224,46 @@ async def seed_homologation_valenca():
             phone="11999990201", phone_verified=True, email_verified=True,
             role=UserRoleEnum.OPERATOR, permissions=json.dumps(DEFAULT_OPERATOR_PERMISSIONS),
         )
-        db.add_all([admin, manager, *operators, customer, rental_manager, hybrid_manager, cotia_manager, cotia_operator])
+        cotia_operator_2 = User(
+            tenant_id=cotia_tenant.id, name="Operador ServiceHub Cotia 2", firt_name="Operador",
+            email="operador2.cotia@servicehub.test", password_hash=hash_password("123456"),
+            phone="11999990202", phone_verified=True, email_verified=True,
+            role=UserRoleEnum.OPERATOR, permissions=json.dumps(DEFAULT_OPERATOR_PERMISSIONS),
+        )
+        sports_manager = User(
+            tenant_id=sports_tenant.id, name="Gestor Complexo Esportivo Cotia", firt_name="Gestor",
+            email="gestor.esportes@servicehub.test", password_hash=hash_password("123456"),
+            phone="11999990300", phone_verified=True, email_verified=True,
+            role=UserRoleEnum.PARTNER_MANAGER,
+        )
+        sports_operator = User(
+            tenant_id=sports_tenant.id, name="Operador Complexo Esportivo Cotia", firt_name="Operador",
+            email="operador.esportes@servicehub.test", password_hash=hash_password("123456"),
+            phone="11999990301", phone_verified=True, email_verified=True,
+            role=UserRoleEnum.OPERATOR, permissions=json.dumps(DEFAULT_OPERATOR_PERMISSIONS),
+        )
+        sports_operator_2 = User(
+            tenant_id=sports_tenant.id, name="Operador Complexo Esportivo 2", firt_name="Operador",
+            email="operador2.esportes@servicehub.test", password_hash=hash_password("123456"),
+            phone="11999990302", phone_verified=True, email_verified=True,
+            role=UserRoleEnum.OPERATOR, permissions=json.dumps(DEFAULT_OPERATOR_PERMISSIONS),
+        )
+        tourism_manager = User(
+            tenant_id=tourism_tenant.id, name="Gestor ServiceHub Passeios", firt_name="Gestor",
+            email="gestor.turismo@servicehub.test", password_hash=hash_password("123456"),
+            phone="75999990400", phone_verified=True, email_verified=True,
+            role=UserRoleEnum.PARTNER_MANAGER,
+        )
+        tourism_operator = User(
+            tenant_id=tourism_tenant.id, name="Operador ServiceHub Passeios", firt_name="Operador",
+            email="operador.turismo@servicehub.test", password_hash=hash_password("123456"),
+            phone="75999990401", phone_verified=True, email_verified=True,
+            role=UserRoleEnum.OPERATOR, permissions=json.dumps(DEFAULT_OPERATOR_PERMISSIONS),
+        )
+        db.add_all([admin, manager, *operators, customer, rental_manager, *rental_operators,
+                    hybrid_manager, *hybrid_operators, cotia_manager, cotia_operator, cotia_operator_2,
+                    sports_manager, sports_operator, sports_operator_2, tourism_manager,
+                    tourism_operator, *customers])
         await db.flush()
 
         parking = Parking(
@@ -172,7 +271,7 @@ async def seed_homologation_valenca():
             address="Rua Desembargador Amâncio de Souza, 709, Valença - BA",
             street="Rua Desembargador Amâncio de Souza", number="709",
             neighborhood="Centro", postal_code="45400-000", city="Valença",
-            lat=-13.3703, lng=-39.0731, rating=5.0,
+            lat=-13.359665, lng=-39.066831, rating=5.0,
             total_spots=50, available_spots=50, covered_spots=20,
             uncovered_spots=30, vip_spots=0, large_spots=0, bus_spots=0,
             pickup_spots=0, moto_home_spots=0, has_covered_area=True,
@@ -199,16 +298,44 @@ async def seed_homologation_valenca():
             parking_id=parking.id, code="car_wash", name="Lava-jato",
             description="Lavagem externa opcional", price=30, is_active=True,
         ))
+        # Lava-jato is a first-class service unit.  Keep the legacy parking
+        # extra above for backward compatibility, but expose the new module
+        # through its own tables and vehicle-size prices.
+        car_wash = CarWashUnit(
+            tenant_id=tenant.id, parent_unit_id=parking.id,
+            name="Lava-jato ServiceHub Valença",
+            address=parking.address, city=parking.city,
+            latitude=parking.lat, longitude=parking.lng,
+            operating_hours=parking.operating_hours, is_active=True,
+        )
+        db.add(car_wash)
+        await db.flush()
+        db.add_all([
+            CarWashService(
+                unit_id=car_wash.id, name="Lavagem completa",
+                description="Lavagem externa, interna e secagem.",
+                small_vehicle_price=35, medium_vehicle_price=45,
+                large_vehicle_price=60, truck_vehicle_price=95,
+                duration_minutes=60,
+            ),
+            CarWashService(
+                unit_id=car_wash.id, name="Lavagem express",
+                description="Limpeza externa rápida.",
+                small_vehicle_price=20, medium_vehicle_price=25,
+                large_vehicle_price=35, truck_vehicle_price=55,
+                duration_minutes=30,
+            ),
+        ])
 
         hybrid_parking = Parking(
             tenant_id=hybrid_tenant.id, name="ServiceHub Mobilidade Estacionamento",
-            address="Rua das Palmeiras, 120, Valença - BA",
-            street="Rua das Palmeiras", number="120", neighborhood="Centro",
-            postal_code="45400-000", city="Valença", lat=-13.3712, lng=-39.0719,
+            address="R. Des. Amâncio de Souza, 709 - Valença - BA, 45400-000",
+            street="R. Des. Amâncio de Souza", number="709", neighborhood="Centro",
+            postal_code="45400-000", city="Valença", lat=-13.359665, lng=-39.066831,
             rating=4.8, total_spots=24, available_spots=24, covered_spots=10,
             uncovered_spots=14, vip_spots=0, large_spots=0, bus_spots=0,
             pickup_spots=0, moto_home_spots=0, has_covered_area=True,
-            has_24h_gate=True, has_security_system=True, is_active=True,
+            has_24h_gate=True, has_security_system=True, is_active=False,
             accepts_guide_affiliates=True, work_regime="three_shifts",
             operating_hours=json.dumps({day: {"open": "00:00", "close": "23:59"}
                                         for day in ("mon", "tue", "wed", "thu", "fri", "sat", "sun")}),
@@ -244,7 +371,7 @@ async def seed_homologation_valenca():
             total_spots=36, available_spots=36, covered_spots=16, uncovered_spots=20,
             vip_spots=0, large_spots=0, bus_spots=0, pickup_spots=0, moto_home_spots=0,
             has_covered_area=True, has_24h_gate=True, has_security_system=True,
-            is_active=True, accepts_guide_affiliates=True, work_regime="commercial",
+            is_active=False, accepts_guide_affiliates=True, work_regime="commercial",
             operating_hours=json.dumps({
                 "mon": {"open": "06:00", "close": "22:00"},
                 "tue": {"open": "06:00", "close": "22:00"},
@@ -272,6 +399,62 @@ async def seed_homologation_valenca():
             description="Lavagem externa sob demanda.", price=35, is_active=True,
         ))
 
+        sports_parking = Parking(
+            tenant_id=sports_tenant.id,
+            name="Complexo Esportivo ServiceHub Valença",
+            address="R. Des. Amâncio de Souza, 709 - Valença - BA, 45400-000",
+            street="R. Des. Amâncio de Souza", number="709",
+            neighborhood="Centro", postal_code="45400-000", city="Valença",
+            lat=-13.359665, lng=-39.066831, rating=4.9,
+            total_spots=0, available_spots=0, covered_spots=0, uncovered_spots=0,
+            vip_spots=0, large_spots=0, bus_spots=0, pickup_spots=0, moto_home_spots=0,
+            has_24h_gate=True, has_security_system=True, is_active=True,
+            work_regime="commercial",
+            operating_hours=json.dumps({
+                "mon": {"open": "07:00", "close": "23:00"},
+                "tue": {"open": "07:00", "close": "23:00"},
+                "wed": {"open": "07:00", "close": "23:00"},
+                "thu": {"open": "07:00", "close": "23:00"},
+                "fri": {"open": "07:00", "close": "23:00"},
+                "sat": {"open": "07:00", "close": "23:00"},
+                "sun": {"open": "08:00", "close": "20:00"},
+            }),
+        )
+        db.add(sports_parking)
+        await db.flush()
+        sports_fields = [
+            ("Quadra Society", "society", "Campo society com gramado sintético e iluminação.", 14, 180),
+            ("Campo de Futebol", "football", "Campo oficial para partidas e treinos.", 22, 260),
+            ("Quadra de Futsal", "futsal", "Quadra coberta com marcação oficial.", 14, 140),
+            ("Quadra de Basquete", "basketball", "Quadra para jogos de basquete 3x3 ou 5x5.", 12, 120),
+            ("Quadra de Vôlei", "volleyball", "Quadra para vôlei de quadra.", 14, 120),
+            ("Quadra de Futevôlei", "footvolley", "Quadra de areia para futevôlei.", 8, 110),
+            ("Quadra de Beach Tennis", "beach_tennis", "Quadra de areia para beach tennis.", 6, 95),
+            ("Quadra de Tênis", "tennis", "Quadra de tênis com iluminação noturna.", 4, 100),
+        ]
+        db.add_all([
+            SportsField(
+                tenant_id=sports_tenant.id, parking_id=sports_parking.id,
+                name=name, field_type=field_type, description=description,
+                capacity=capacity, price_per_hour=price,
+            )
+            for name, field_type, description, capacity, price in sports_fields
+        ])
+        db.add(OperatorParkingAssignment(operator_id=sports_operator.id, parking_id=sports_parking.id))
+        db.add(OperatorWorkProfile(operator_id=sports_operator.id, parking_id=sports_parking.id,
+                                   daily_hours=8, lunch_minutes=60, work_modality="commercial",
+                                   days_off="[]", bank_hours=0))
+        sports_day = datetime.now(ZoneInfo("America/Sao_Paulo")).replace(hour=14, minute=0, second=0, microsecond=0, tzinfo=None)
+        db.add(OperatorWorkShift(operator_id=sports_operator.id, parking_id=sports_parking.id,
+                                 starts_at=sports_day, ends_at=sports_day + timedelta(hours=8)))
+        db.add(OperatorParkingAssignment(operator_id=sports_operator_2.id, parking_id=sports_parking.id))
+        db.add(OperatorWorkProfile(operator_id=sports_operator_2.id, parking_id=sports_parking.id,
+                                   daily_hours=8, lunch_minutes=60, work_modality="commercial",
+                                   days_off="[]", bank_hours=0))
+        db.add(OperatorWorkShift(operator_id=sports_operator_2.id, parking_id=sports_parking.id,
+                                 starts_at=sports_day + timedelta(hours=8),
+                                 ends_at=sports_day + timedelta(hours=16)))
+
         db.add(PartnerProfile(
             tenant_id=tenant.id, service_type="parking", company_name="ParkHere Valença",
             cnpj=tenant.cnpj, document_type="cnpj", document_number=tenant.cnpj,
@@ -290,7 +473,7 @@ async def seed_homologation_valenca():
             company_name="ServiceHub Mobilidade Valença", cnpj=hybrid_tenant.cnpj,
             document_type="cnpj", document_number=hybrid_tenant.cnpj,
             registration_status="active", responsible_name=hybrid_manager.name,
-            approval_status="approved",
+            approval_status="suspended",
         ))
         db.add(PartnerProfile(
             tenant_id=cotia_tenant.id, service_type="parking",
@@ -298,7 +481,181 @@ async def seed_homologation_valenca():
             document_type="cnpj", document_number=cotia_tenant.cnpj,
             registration_status="active", responsible_name=cotia_manager.name,
             city="Cotia", latitude=-23.628874, longitude=-46.909681,
+            approval_status="suspended",
+        ))
+        db.add(PartnerProfile(
+            tenant_id=sports_tenant.id, service_type="sports_field",
+            company_name="Complexo Esportivo ServiceHub Valença", cnpj=sports_tenant.cnpj,
+            document_type="cnpj", document_number=sports_tenant.cnpj,
+            registration_status="active", responsible_name=sports_manager.name,
+            city="Valença", latitude=-13.359665, longitude=-39.066831,
             approval_status="approved",
+        ))
+        db.add(PartnerProfile(
+            tenant_id=tourism_tenant.id, service_type="tourism_company",
+            company_name="ServiceHub Passeios Valença", cnpj=tourism_tenant.cnpj,
+            document_type="cnpj", document_number=tourism_tenant.cnpj,
+            registration_status="active", responsible_name=tourism_manager.name,
+            city="Valença", latitude=-13.359665, longitude=-39.066831,
+            approval_status="approved",
+        ))
+        tourism_unit = TourismUnit(
+            tenant_id=tourism_tenant.id, name="ServiceHub Passeios Valença",
+            unit_kind="matrix",
+            responsible_name=tourism_manager.name, document_type="cnpj",
+            document_number=tourism_tenant.cnpj,
+            address="R. Des. Amâncio de Souza, 709 - Valença - BA, 45400-000",
+            street="R. Des. Amâncio de Souza", number="709", neighborhood="Centro",
+            postal_code="45400-000", city="Valença", latitude=-13.359665,
+            longitude=-39.066831, description="Passeios e experiências turísticas.",
+            whatsapp_phone="557599990400", accepts_affiliates=True,
+            affiliate_commission_type="percentage", affiliate_commission_value=10,
+            operator_commission_type="percentage", operator_commission_value=5,
+        )
+        db.add(tourism_unit)
+        await db.flush()
+        db.add(OperatorServiceAssignment(
+            operator_id=tourism_operator.id,
+            service_type="tourism_company",
+            service_unit_id=tourism_unit.id,
+        ))
+        tourism_boat = TourismFleetItem(
+            tenant_id=tourism_tenant.id, unit_id=tourism_unit.id,
+            transport_mode="aquatic", category="lancha", name="Lancha Brisa Azul",
+            serial_number="BA-7845", registration_number="BR-VAL-001",
+            passenger_capacity=12, crew_capacity=2, fuel_capacity_liters=220,
+            engine_brand="Yamaha", engine_model="F200", is_active=True,
+        )
+        tourism_van = TourismFleetItem(
+            tenant_id=tourism_tenant.id, unit_id=tourism_unit.id,
+            transport_mode="terrestrial", category="van", name="Van ServiceHub",
+            serial_number="VAN-2026-01", passenger_capacity=15, crew_capacity=1,
+            fuel_capacity_liters=70, engine_brand="Mercedes-Benz", engine_model="Sprinter",
+            is_active=True,
+        )
+        db.add_all([tourism_boat, tourism_van])
+        await db.flush()
+        db.add(TourismInventoryItem(
+            tenant_id=tourism_tenant.id, unit_id=tourism_unit.id,
+            name="Gasolina náutica", unit="litro", quantity=800,
+            minimum_quantity=180, is_active=True,
+        ))
+        db.add(TourismOffer(
+            unit_id=tourism_unit.id, name="Volta pela ilha", price=180,
+            offer_type="passeio de barco",
+            description="Passeio de um dia com roteiro e acompanhamento local.",
+            capacity_per_day=12, duration_minutes=480, fleet_id=tourism_boat.id,
+            fuel_liters_per_trip=85, crew_capacity=2,
+            photos=json.dumps(["https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?w=1200", "https://images.unsplash.com/photo-1507527276853-7e0ea8f6a2c1?w=1200"]), questionnaire=json.dumps([
+                {"key": "observacoes", "label": "Observações"},
+            ]),
+        ))
+        db.add(TourismOffer(
+            unit_id=tourism_unit.id, name="Travessia para a ilha", price=95,
+            offer_type="passagem de barco",
+            description="Passagem com embarque no Porto Central e QR Code para conferência.",
+            capacity_per_day=40, duration_minutes=90, fleet_id=tourism_boat.id,
+            fuel_liters_per_trip=20, crew_capacity=2,
+            photos=json.dumps(["https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=1200", "https://images.unsplash.com/photo-1500534623283-312aade485b7?w=1200"]), questionnaire=json.dumps([
+                {"key": "documento", "label": "Documento do passageiro"},
+            ]),
+        ))
+        db.add_all([
+            TourismOffer(
+                unit_id=tourism_unit.id, name="Rota histórica terrestre",
+                price=120, offer_type="passeio terrestre",
+                description="Caminhada guiada pelo centro histórico e pelos mirantes de Valença.",
+                capacity_per_day=20, duration_minutes=180,
+                photos=json.dumps([
+                    "https://images.unsplash.com/photo-1500534623283-312aade485b7?w=1200",
+                    "https://images.unsplash.com/photo-1526772662000-3f88f10405ff?w=1200",
+                ]),
+                questionnaire=json.dumps([{"key": "observacoes", "label": "Observações"}]),
+            ),
+            TourismOffer(
+                unit_id=tourism_unit.id, name="Sobrevoo panorâmico",
+                price=390, offer_type="passeio aéreo",
+                description="Experiência aérea com vista panorâmica da costa e das ilhas.",
+                capacity_per_day=3, duration_minutes=45,
+                photos=json.dumps([
+                    "https://images.unsplash.com/photo-1436491865332-7a61a109cc05?w=1200",
+                    "https://images.unsplash.com/photo-1474302770737-173ee21bab63?w=1200",
+                ]),
+                questionnaire=json.dumps([{"key": "peso", "label": "Peso aproximado"}]),
+            ),
+        ])
+
+        # Conveniência/Lanchonete de homologação: catálogo, estoque e uma
+        # comanda em aberto para o operador validar o PDV sem criar dados
+        # manualmente antes do primeiro teste.
+        convenience_settings = ParkingConvenienceSettings(
+            parking_id=cotia_parking.id, menu_enabled=True,
+            cover_charge_enabled=True, cover_charge_required=False,
+            cover_charge=8.0, waiter_service_enabled=True,
+            waiter_service_required=False, waiter_service_percent=10.0,
+            tips_enabled=True, tip_food_enabled=True, tip_service_enabled=True,
+        )
+        db.add(convenience_settings)
+        snack_category = ParkingConvenienceCategory(
+            tenant_id=cotia_tenant.id, name="Lanchonete", subcategory="Lanches"
+        )
+        drink_category = ParkingConvenienceCategory(
+            tenant_id=cotia_tenant.id, name="Lanchonete", subcategory="Bebidas"
+        )
+        db.add_all([snack_category, drink_category])
+        await db.flush()
+        snack_products = [
+            ParkingConvenienceProduct(
+                parking_id=cotia_parking.id,
+                category_id=snack_category.id, category="Lanchonete", subcategory="Lanches",
+                name="X-burger", description="Pão, hambúrguer, queijo e salada.",
+                price=24.90, barcode="7890000000010", stock_quantity=50,
+            ),
+            ParkingConvenienceProduct(
+                parking_id=cotia_parking.id,
+                category_id=drink_category.id, category="Lanchonete", subcategory="Bebidas",
+                name="Água mineral 500ml", description="Água sem gás.",
+                price=5.00, barcode="7890000000027", stock_quantity=100,
+            ),
+            ParkingConvenienceProduct(
+                parking_id=cotia_parking.id,
+                category_id=drink_category.id, category="Lanchonete", subcategory="Bebidas",
+                name="Refrigerante lata", description="Lata 350ml.",
+                price=7.50, barcode="7890000000034", stock_quantity=80,
+            ),
+        ]
+        db.add_all(snack_products)
+        await db.flush()
+        convenience_order = ParkingConvenienceOrder(
+            tenant_id=cotia_tenant.id, parking_id=cotia_parking.id,
+            operator_id=cotia_operator.id, customer_user_id=customer.id,
+            customer_name=customer.name, customer_cpf=customer.cpf,
+            customer_phone=customer.phone, status="open",
+            subtotal=round(24.90 + 5.00, 2), total_amount=round(24.90 + 5.00, 2),
+        )
+        db.add(convenience_order)
+        await db.flush()
+        db.add_all([
+            ParkingConvenienceOrderItem(order_id=convenience_order.id,
+                                        product_id=snack_products[0].id, quantity=1,
+                                        unit_price=24.90, total_price=24.90),
+            ParkingConvenienceOrderItem(order_id=convenience_order.id,
+                                        product_id=snack_products[1].id, quantity=1,
+                                        unit_price=5.00, total_price=5.00),
+        ])
+        paid_order = ParkingConvenienceOrder(
+            tenant_id=cotia_tenant.id, parking_id=cotia_parking.id,
+            operator_id=cotia_operator.id, customer_user_id=customer.id,
+            customer_name=customer.name, customer_cpf=customer.cpf,
+            customer_phone=customer.phone, status="paid", payment_method="pix",
+            subtotal=7.50, total_amount=7.50,
+            paid_at=datetime.now(ZoneInfo("America/Sao_Paulo")),
+        )
+        db.add(paid_order)
+        await db.flush()
+        db.add(ParkingConvenienceOrderItem(
+            order_id=paid_order.id, product_id=snack_products[2].id,
+            quantity=1, unit_price=7.50, total_price=7.50,
         ))
 
         # A locadora is a separate partner account. Its fleet remains isolated
@@ -307,7 +664,7 @@ async def seed_homologation_valenca():
             tenant_id=rental_tenant.id,
             name="ServiceHub Locadora Valença",
             service_type="vehicle_rental",
-            unit_kind="branch",
+            unit_kind="matrix",
             address="Rua Desembargador Amâncio de Souza, 709, Valença - BA",
             city="Valença",
             latitude=-13.3703,
@@ -344,8 +701,8 @@ async def seed_homologation_valenca():
             status="completed",
         ))
         db.add_all([
-            RentalPlan(company_id=rental_company.id, group_id=rental_groups[0].id, name="Diária econômica", description="Plano diário com quilometragem controlada.", vehicle_type="car", price_per_day=159, price_per_week=990, price_per_month=3200, deposit_amount=500, mileage_limit_per_day=200, included_items=["Proteção básica"]),
-            RentalPlan(company_id=rental_company.id, group_id=rental_groups[1].id, name="SUV conforto", description="SUV para viagens e deslocamentos longos.", vehicle_type="suv", price_per_day=249, price_per_week=1540, price_per_month=4990, deposit_amount=800, mileage_limit_per_day=250, included_items=["Proteção básica", "Assistência 24h"]),
+            RentalPlan(company_id=rental_company.id, group_id=rental_groups[0].id, name="Diária econômica", description="Plano diário com quilometragem controlada.", vehicle_type="car", price_per_day=159, price_per_week=990, price_per_month=3200, deposit_amount=500, mileage_limit_per_day=200, included_items=["Proteção básica"], reservation_fee_percent=20, protection_options=[{"code":"basic","name":"Proteção básica","description":"Cobertura obrigatória","price_per_day":0,"mandatory":True},{"code":"intermediate","name":"Proteção intermediária","description":"Reduz franquia e inclui assistência","price_per_day":25},{"code":"premium","name":"Proteção premium","description":"Cobertura ampliada e assistência completa","price_per_day":45}]),
+            RentalPlan(company_id=rental_company.id, group_id=rental_groups[1].id, name="SUV conforto", description="SUV para viagens e deslocamentos longos.", vehicle_type="suv", price_per_day=249, price_per_week=1540, price_per_month=4990, deposit_amount=800, mileage_limit_per_day=250, included_items=["Proteção básica", "Assistência 24h"], reservation_fee_percent=20, protection_options=[{"code":"basic","name":"Proteção básica","description":"Cobertura obrigatória","price_per_day":0,"mandatory":True},{"code":"intermediate","name":"Proteção intermediária","description":"Reduz franquia e inclui assistência","price_per_day":35},{"code":"premium","name":"Proteção premium","description":"Cobertura ampliada e assistência completa","price_per_day":60}]),
         ])
 
         # A mesma conta também possui um serviço de locação, demonstrando a
@@ -358,12 +715,12 @@ async def seed_homologation_valenca():
             name="ServiceHub Mobilidade Locadora",
             service_type="vehicle_rental",
             unit_kind="branch",
-            address="Rua das Palmeiras, 120, Valença - BA",
+            address="R. Des. Amâncio de Souza, 709 - Valença - BA, 45400-000",
             city="Valença",
-            latitude=-13.3712,
-            longitude=-39.0719,
+            latitude=-13.359665,
+            longitude=-39.066831,
             cnpj=hybrid_tenant.cnpj,
-            is_active=True,
+            is_active=False,
         )
         db.add(hybrid_rental)
         await db.flush()
@@ -382,68 +739,8 @@ async def seed_homologation_valenca():
             RentalPlan(company_id=hybrid_rental.id, group_id=hybrid_groups[1].id, name="Diária motocicleta", description="Plano diário para motocicleta.", vehicle_type="motorcycle", price_per_day=79, price_per_week=490, price_per_month=1600, deposit_amount=250, mileage_limit_per_day=180, included_items=["Capacete"]),
         ])
 
-        cotia_rental = RentalCompany(
-            tenant_id=cotia_tenant.id,
-            name="ServiceHub Locadora Cotia",
-            service_type="vehicle_rental", unit_kind="branch",
-            address="Avenida Doutor Odair Pacheco Pedroso, 1393, Cotia - SP",
-            city="Cotia", latitude=-23.6284, longitude=-46.9089,
-            cnpj=cotia_tenant.cnpj, is_active=True,
-        )
-        db.add(cotia_rental)
-        await db.flush()
-        cotia_groups = [
-            RentalVehicleGroup(company_id=cotia_rental.id, name="Econômico com ar", code="ECON", vehicle_type="car", description="Compactos econômicos para uso urbano, com ar-condicionado.", suggested_price_per_day=169, is_default=True),
-            RentalVehicleGroup(company_id=cotia_rental.id, name="Motocicleta urbana", code="MOTO", vehicle_type="motorcycle", description="Motocicletas práticas para deslocamentos na região.", suggested_price_per_day=95, is_default=True),
-        ]
-        db.add_all(cotia_groups)
-        await db.flush()
-        cotia_vehicles = [
-            RentalVehicle(company_id=cotia_rental.id, group_id=cotia_groups[0].id, vehicle_type="car", brand="Fiat", model="Mobi", year=2025, plate="COT1A25", price_per_day=169, status="available", photo_urls=[], specifications={"air_conditioning": True, "seats": 5}),
-            RentalVehicle(company_id=cotia_rental.id, group_id=cotia_groups[1].id, vehicle_type="motorcycle", brand="Honda", model="CG 160", year=2024, plate="COT2B24", price_per_day=95, status="available", photo_urls=[], specifications={"engine_cc": 160}),
-        ]
-        db.add_all(cotia_vehicles)
-        db.add_all([
-            RentalPlan(company_id=cotia_rental.id, group_id=cotia_groups[0].id, name="Diária econômico Cotia", description="Carro compacto com ar-condicionado e assistência básica.", vehicle_type="car", price_per_day=169, price_per_week=1050, price_per_month=3400, deposit_amount=500, mileage_limit_per_day=200, included_items=["Proteção básica"]),
-            RentalPlan(company_id=cotia_rental.id, group_id=cotia_groups[1].id, name="Diária motocicleta Cotia", description="Motocicleta urbana com capacete incluso.", vehicle_type="motorcycle", price_per_day=95, price_per_week=590, price_per_month=1900, deposit_amount=250, mileage_limit_per_day=180, included_items=["Capacete"]),
-        ])
-        await db.flush()
-        # Reservas de locação cobrem os estados principais para a homologação
-        # sem misturar o inventário da unidade de estacionamento.
-        reservation_now = datetime.now(ZoneInfo("America/Sao_Paulo")).replace(second=0, microsecond=0)
-        db.add_all([
-            RentalReservation(
-                tenant_id=cotia_tenant.id, user_id=customer.id,
-                company_id=cotia_rental.id, vehicle_id=cotia_vehicles[0].id,
-                start_date=reservation_now + timedelta(days=1), end_date=reservation_now + timedelta(days=3),
-                total_price=338, base_amount=338, final_total=365.04,
-                customer_fee_amount=27.04, platform_fee_amount=27.04,
-                establishment_fee_amount=16.90, payment_status="pending", status="pending",
-                km_start=9200,
-            ),
-            RentalReservation(
-                tenant_id=cotia_tenant.id, user_id=customer.id,
-                company_id=cotia_rental.id, vehicle_id=cotia_vehicles[1].id,
-                start_date=reservation_now - timedelta(hours=2), end_date=reservation_now + timedelta(days=1),
-                total_price=95, base_amount=95, final_total=102.60,
-                customer_fee_amount=7.60, platform_fee_amount=7.60,
-                establishment_fee_amount=4.75, payment_status="paid", status="checked_in",
-                km_start=1200,
-            ),
-            RentalReservation(
-                tenant_id=cotia_tenant.id, user_id=customer.id,
-                company_id=cotia_rental.id, vehicle_id=cotia_vehicles[0].id,
-                start_date=reservation_now - timedelta(days=5), end_date=reservation_now - timedelta(days=3),
-                total_price=338, base_amount=338, final_total=365.04,
-                customer_fee_amount=27.04, platform_fee_amount=27.04,
-                establishment_fee_amount=16.90, payment_status="paid", status="completed",
-                km_start=7000, km_end=7240,
-            ),
-        ])
-
         guide_tenants = [
-            Tenant(name="Guia Valença Histórico", cnpj="33333444000155", email="guia1@servicehub.test", plan=PlanEnum.FREE, status=TenantStatusEnum.ACTIVE),
-            Tenant(name="Guia Valença Natureza", cnpj="44444555000166", email="guia2@servicehub.test", plan=PlanEnum.FREE, status=TenantStatusEnum.ACTIVE),
+            Tenant(name="Guia Valença Histórico", cnpj="33333444000155", email="guia@servicehub.test", plan=PlanEnum.FREE, status=TenantStatusEnum.ACTIVE),
         ]
         db.add_all(guide_tenants)
         await db.flush()
@@ -467,9 +764,9 @@ async def seed_homologation_valenca():
                 tenant_id=guide_tenant.id,
                 name=f"Guia Turístico {index}",
                 firt_name="Guia",
-                email=f"guia{index}@servicehub.test",
+                email="guia@servicehub.test",
                 password_hash=hash_password("123456"),
-                phone=f"7597777000{index}",
+                phone="75977770001",
                 cpf=f"9000000000{index:02d}",
                 phone_verified=True,
                 email_verified=True,
@@ -521,6 +818,35 @@ async def seed_homologation_valenca():
                 db.add(OperatorWorkShift(operator_id=operator.id, parking_id=parking.id,
                                          starts_at=start, ends_at=end))
 
+        # Cada parceiro de serviço começa com dois operadores. A conta
+        # híbrida possui os mesmos operadores autorizados na matriz de
+        # estacionamento e na filial de locação.
+        for operator in rental_operators:
+            for offset in range(7):
+                day = now + timedelta(days=offset)
+                db.add(OperatorWorkShift(
+                    operator_id=operator.id, rental_company_id=rental_company.id,
+                    service_type="vehicle_rental",
+                    starts_at=day + timedelta(hours=7),
+                    ends_at=day + timedelta(hours=15),
+                ))
+        for operator in hybrid_operators:
+            db.add(OperatorParkingAssignment(operator_id=operator.id, parking_id=hybrid_parking.id))
+            db.add(OperatorWorkProfile(operator_id=operator.id, parking_id=hybrid_parking.id,
+                                       daily_hours=8, lunch_minutes=60,
+                                       work_modality="commercial", days_off="[]", bank_hours=0))
+            for offset in range(7):
+                day = now + timedelta(days=offset)
+                db.add(OperatorWorkShift(
+                    operator_id=operator.id, parking_id=hybrid_parking.id,
+                    starts_at=day + timedelta(hours=7), ends_at=day + timedelta(hours=15),
+                ))
+                db.add(OperatorWorkShift(
+                    operator_id=operator.id, rental_company_id=hybrid_rental.id,
+                    service_type="vehicle_rental",
+                    starts_at=day + timedelta(hours=15), ends_at=day + timedelta(hours=23),
+                ))
+
         # Turno mínimo da unidade de Cotia para validar escopo de operador.
         db.add(OperatorParkingAssignment(operator_id=cotia_operator.id, parking_id=cotia_parking.id))
         db.add(OperatorWorkProfile(operator_id=cotia_operator.id, parking_id=cotia_parking.id,
@@ -530,6 +856,13 @@ async def seed_homologation_valenca():
         db.add(OperatorWorkShift(operator_id=cotia_operator.id, parking_id=cotia_parking.id,
                                  starts_at=cotia_day + timedelta(hours=6),
                                  ends_at=cotia_day + timedelta(hours=14)))
+        db.add(OperatorParkingAssignment(operator_id=cotia_operator_2.id, parking_id=cotia_parking.id))
+        db.add(OperatorWorkProfile(operator_id=cotia_operator_2.id, parking_id=cotia_parking.id,
+                                   daily_hours=8, lunch_minutes=60, work_modality="commercial",
+                                   days_off="[]", bank_hours=0))
+        db.add(OperatorWorkShift(operator_id=cotia_operator_2.id, parking_id=cotia_parking.id,
+                                 starts_at=cotia_day + timedelta(hours=14),
+                                 ends_at=cotia_day + timedelta(hours=22)))
 
         db.add(Vehicle(id=SEED_VEHICLE_ID, user_id=customer.id, nickname="Meu carro",
                        plate="PKH1A23", brand="Toyota", model="Corolla", color="Prata",
@@ -539,6 +872,57 @@ async def seed_homologation_valenca():
                                   label="Cartão de teste", last_four="4242",
                                   card_brand="Visa", cardholder_name="Cliente de Homologação",
                                   expiration_month=12, expiration_year=2030, is_active=True))
+        customer_assets = [
+            (customers[0], "Cliente Dois", "QWE2A26", "Honda", "CG 160", "Preta", "1111"),
+            (customers[1], "Cliente Três", "RTY3B26", "Toyota", "Yaris", "Branco", "2222"),
+        ]
+        for user, holder, plate, brand, model, color, last_four in customer_assets:
+            db.add(Vehicle(user_id=user.id, nickname="Veículo de teste", plate=plate,
+                           brand=brand, model=model, color=color,
+                           vehicle_document=f"CRLV-{plate}", ownership_type="owner",
+                           is_active=True, vehicle_type="motorcycle" if brand == "Honda" else "car"))
+            db.add(WalletPaymentMethod(user_id=user.id, method_type="card",
+                                      label=f"Cartão {holder}", last_four=last_four,
+                                      card_brand="Mastercard", cardholder_name=holder,
+                                      expiration_month=10, expiration_year=2031, is_active=True))
+
+        # Conveniência genérica para os serviços que podem vender produtos:
+        # locadora e complexo esportivo também têm catálogo próprio, sem
+        # reutilizar o estacionamento nem misturar estoque entre tenants.
+        rental_category = ParkingConvenienceCategory(
+            tenant_id=rental_tenant.id, name="Lanchonete", subcategory="Bebidas"
+        )
+        sports_category = ParkingConvenienceCategory(
+            tenant_id=sports_tenant.id, name="Lanchonete", subcategory="Bebidas"
+        )
+        db.add_all([rental_category, sports_category])
+        await db.flush()
+        db.add_all([
+            ParkingConvenienceSettings(
+                service_type="vehicle_rental", service_unit_id=rental_company.id,
+                menu_enabled=True, cover_charge_enabled=False,
+                waiter_service_enabled=False, tips_enabled=False,
+            ),
+            ParkingConvenienceSettings(
+                service_type="sports_field", service_unit_id=sports_parking.id,
+                menu_enabled=True, cover_charge_enabled=False,
+                waiter_service_enabled=False, tips_enabled=False,
+            ),
+            ParkingConvenienceProduct(
+                service_type="vehicle_rental", service_unit_id=rental_company.id,
+                category_id=rental_category.id, category="Lanchonete",
+                subcategory="Bebidas", name="Água da locadora",
+                description="Água mineral para retirada do veículo.",
+                price=5.0, barcode="7890000000102", stock_quantity=40,
+            ),
+            ParkingConvenienceProduct(
+                service_type="sports_field", service_unit_id=sports_parking.id,
+                category_id=sports_category.id, category="Lanchonete",
+                subcategory="Bebidas", name="Isotônico",
+                description="Bebida para atletas.", price=9.0,
+                barcode="7890000000119", stock_quantity=40,
+            ),
+        ])
         db.add(PartnerPaymentAccount(
             tenant_id=tenant.id, provider="mercado_pago",
             provider_account_id="mp_test_seller_valenca", account_label="Conta de teste",
@@ -554,6 +938,8 @@ async def seed_homologation_valenca():
             # parceiro é retida do repasse, ambas congeladas na reserva.
             ("vehicle_rental_customer", "percentage", 0, 8),
             ("vehicle_rental_partner", "percentage", 0, 5),
+            ("tourism_customer", "percentage", 0, 8),
+            ("tourism_partner", "percentage", 0, 5),
             ("cancellation", "fixed", 5, 0),
             ("module", "percentage", 0, 3),
         ]:
@@ -565,8 +951,10 @@ async def seed_homologation_valenca():
             PartnerPlatformFee(tenant_id=rental_tenant.id, service_type="vehicle_rental_partner", fee_mode="percentage", percentage=5, fixed_amount=0, min_fee=0, is_active=True),
             PartnerPlatformFee(tenant_id=hybrid_tenant.id, service_type="vehicle_rental_customer", fee_mode="percentage", percentage=7, fixed_amount=0, min_fee=0, is_active=True),
             PartnerPlatformFee(tenant_id=hybrid_tenant.id, service_type="vehicle_rental_partner", fee_mode="percentage", percentage=4, fixed_amount=0, min_fee=0, is_active=True),
+            PartnerPlatformFee(tenant_id=tourism_tenant.id, service_type="tourism_customer", fee_mode="percentage", percentage=8, fixed_amount=0, min_fee=0, is_active=True),
+            PartnerPlatformFee(tenant_id=tourism_tenant.id, service_type="tourism_partner", fee_mode="percentage", percentage=5, fixed_amount=0, min_fee=0, is_active=True),
         ])
-        for feature in ("financial_management", "dashboard", "convenience"):
+        for feature in ("financial_management", "dashboard", "convenience_management"):
             db.add(PartnerFeatureEntitlement(tenant_id=tenant.id, feature_key=feature,
                                               is_enabled=(feature == "financial_management"),
                                               is_paid=(feature != "financial_management"),
@@ -596,7 +984,7 @@ async def seed_homologation_valenca():
             ("dashboard", 39.90, True),
             ("rental_management", 49.90, True),
             ("rental_operations", 69.90, True),
-            ("convenience", 29.90, False),
+            ("convenience_management", 29.90, False),
         ):
             db.add(PartnerFeatureEntitlement(
                 tenant_id=cotia_tenant.id, feature_key=feature,
@@ -609,16 +997,24 @@ async def seed_homologation_valenca():
         # módulos pagos liberados, para que o QA consiga percorrer o fluxo
         # inteiro sem depender de aprovação manual de entitlement.
         homologation_tenants = [
-            tenant.id, rental_tenant.id, hybrid_tenant.id, cotia_tenant.id,
+            tenant.id, rental_tenant.id, hybrid_tenant.id, cotia_tenant.id, sports_tenant.id, tourism_tenant.id,
             *(guide_tenant.id for guide_tenant in guide_tenants),
         ]
         for tenant_id in homologation_tenants:
             for feature_key, price in (
                 ("financial_management", 49.90),
                 ("dashboard", 39.90),
-                ("convenience", 29.90),
+                ("convenience_management", 29.90),
                 ("rental_management", 49.90),
                 ("rental_operations", 69.90),
+                ("parking_management", 0),
+                ("parking_operations", 0),
+                ("services_management", 0),
+                ("team_management", 0),
+                ("guide_affiliations", 0),
+                ("additional_units", 25),
+                ("additional_services", 15),
+                ("cash_management_basic", 0),
             ):
                 entitlement = await db.scalar(select(PartnerFeatureEntitlement).where(
                     PartnerFeatureEntitlement.tenant_id == tenant_id,
@@ -634,14 +1030,49 @@ async def seed_homologation_valenca():
                     db.add(entitlement)
                 entitlement.is_enabled = True
                 entitlement.is_paid = True
-        await ensure_seed_reservations(db, commit=False)
+            # Perfis padrão por parceiro: toda funcionalidade nova deve nascer
+            # com regras explícitas, sem depender de permissões implícitas.
+            default_profiles = {
+                "Gestor": ["*"],
+                "Operador": DEFAULT_OPERATOR_PERMISSIONS,
+            }
+            for profile_name, permissions in default_profiles.items():
+                profile = await db.scalar(select(PartnerPermissionProfile).where(
+                    PartnerPermissionProfile.tenant_id == tenant_id,
+                    PartnerPermissionProfile.name == profile_name,
+                ))
+                if profile is None:
+                    db.add(PartnerPermissionProfile(
+                        tenant_id=tenant_id,
+                        scope="partner",
+                        name=profile_name,
+                        permissions=json.dumps(permissions),
+                        is_active=True,
+                    ))
+        for profile_name, permissions in {
+            "Administração": ["*"],
+            "Gestão do sistema": ["partners.view", "partners.edit", "features.manage", "fees.manage", "audit.view"],
+            "Suporte": ["partners.view", "users.view", "audit.view"],
+        }.items():
+            profile = await db.scalar(select(PartnerPermissionProfile).where(
+                PartnerPermissionProfile.tenant_id.is_(None),
+                PartnerPermissionProfile.scope == "system",
+                PartnerPermissionProfile.name == profile_name,
+            ))
+            if profile is None:
+                db.add(PartnerPermissionProfile(
+                    tenant_id=None, scope="system", name=profile_name,
+                    permissions=json.dumps(permissions), is_active=True,
+                ))
+        # Reservas não são criadas pelo seed. Cada cenário deve ser criado
+        # manualmente para validar os fluxos de cada módulo.
         await db.commit()
-        print("Seed de homologação criado: estacionamento, locadora, dois guias, empresa híbrida e cenários de reservas.")
-        print("admin@parkhere.test / gestor@parkhere.test / operador1..3@parkhere.test / cliente@parkhere.test - senha 123456")
+        print("Seed de homologação criado: um parceiro por módulo (estacionamento, locadora, quadras, agência de turismo e guia/afiliados), sem reservas.")
+        print("admin@parkhere.test / gestor@parkhere.test / operador1..3@parkhere.test / cliente@parkhere.test / cliente2@servicehub.test / cliente3@servicehub.test - senha 123456")
         print("Locadora: gestor.locadora@servicehub.test / senha 123456")
-        print("Empresa híbrida: gestor.mobilidade@servicehub.test / senha 123456")
-        print("Cotia: gestor.cotia@servicehub.test / operador.cotia@servicehub.test - senha 123456")
-        print("Guias: guia1@servicehub.test e guia2@servicehub.test - senha 123456")
+        print("Complexo esportivo: gestor.esportes@servicehub.test / operador.esportes@servicehub.test - senha 123456")
+        print("Guia/afiliados: guia@servicehub.test / senha 123456")
+        print("Turismo: gestor.turismo@servicehub.test / operador.turismo@servicehub.test - senha 123456")
         return
 
     async with AsyncSessionLocal() as db:
@@ -2373,6 +2804,20 @@ async def ensure_platform_fees(db, commit=True):
             "max_fee": None,
         },
         "vehicle_rental_partner": {
+            "fee_mode": "percentage",
+            "fixed_amount": 0,
+            "percentage": 5,
+            "min_fee": 0,
+            "max_fee": None,
+        },
+        "tourism_customer": {
+            "fee_mode": "percentage",
+            "fixed_amount": 0,
+            "percentage": 8,
+            "min_fee": 0,
+            "max_fee": None,
+        },
+        "tourism_partner": {
             "fee_mode": "percentage",
             "fixed_amount": 0,
             "percentage": 5,

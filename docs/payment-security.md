@@ -6,6 +6,8 @@
 - A carteira exibe somente bandeira, nome, validade e últimos quatro dígitos. O PAN completo não deve ser salvo pela ParkHere.
 - O CVV pode ser solicitado no momento da autorização, mas é dado transitório: deve ser apagado imediatamente após a tentativa e nunca pode ser comparado ou recuperado depois.
 - O backend cria o pedido com `X-Idempotency-Key`, grava apenas o identificador do pedido e reconcilia o resultado pelo webhook.
+- O webhook valida `x-signature` + `x-request-id` com HMAC-SHA256 e rejeita
+  assinaturas ausentes, inválidas ou com mais de cinco minutos de idade.
 - A confirmação de pagamento não é confiada ao app: status aprovado deve vir do Mercado Pago.
 - Access token e segredo do webhook ficam somente no ambiente do backend. Não aparecem em logs, respostas ou armazenamento local.
 - Toda transação mantém `external_reference`, finalidade e snapshot das taxas para auditoria.

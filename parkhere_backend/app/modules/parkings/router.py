@@ -16,6 +16,9 @@ from app.modules.parkings.schemas import ParkingPricingResponse, ParkingResponse
 from app.modules.partners.guide_models import GuideParkingLink
 from app.modules.partners.models import PartnerProfile
 from app.modules.rentals.models import RentalCompany, RentalVehicle
+from app.modules.sports_fields.models import SportsField
+from app.modules.tourism.models import TourismUnit
+from app.modules.car_wash.models import CarWashUnit
 from app.modules.users.models.user_model import User
 
 router = APIRouter(prefix="/parkings", tags=["Parkings"])
@@ -138,19 +141,33 @@ async def list_map_services(
     can filter and route to their own module pages.
     """
     normalized_city = _normalize_city(city) if city else ''
-    allowed = {'parking', 'vehicle_rental', 'tour_guide'}
+    allowed = {'parking', 'vehicle_rental', 'tour_guide', 'sports_field', 'tourism_company', 'tourism', 'car_wash'}
     requested = service_type if service_type in allowed else None
     items = []
 
     if requested in (None, 'parking'):
+        sports_only_tenants = set((await db.scalars(select(PartnerProfile.tenant_id).where(
+            PartnerProfile.service_type == 'sports_field',
+        ))).all())
+        parking_tenants = set((await db.scalars(select(PartnerProfile.tenant_id).where(
+            PartnerProfile.service_type == 'parking',
+        ))).all())
         parkings = (await db.scalars(select(Parking).where(Parking.is_active.is_(True)))).all()
         for parking in parkings:
+            # Sports units reuse the legacy Parking aggregate for geolocation,
+            # but must appear only as sports services unless the same tenant
+            # also explicitly offers a parking service.
+            if parking.tenant_id in sports_only_tenants and parking.tenant_id not in parking_tenants:
+                continue
             if normalized_city and normalized_city not in _normalize_city(parking.city):
                 continue
             items.append({
-                'id': parking.id, 'name': parking.name, 'city': _canonical_city(parking.city),
+                'id': parking.id, 'partner_id': parking.tenant_id, 'name': parking.name, 'city': _canonical_city(parking.city),
                 'lat': parking.lat, 'lng': parking.lng, 'service_type': 'parking',
                 'available_count': parking.available_spots, 'is_open': _is_open_now(parking),
+                'rating': parking.rating or 0,
+                'established_year': parking.created_at.year if parking.created_at else None,
+                'operating_hours': parking.operating_hours, 'description': parking.address,
             })
 
     if requested in (None, 'vehicle_rental'):
@@ -167,13 +184,15 @@ async def list_map_services(
                 )
             )
             items.append({
-                'id': company.id, 'name': company.name, 'city': company_city,
+                'id': company.id, 'partner_id': company.tenant_id, 'name': company.name, 'city': company_city,
                 'lat': company.latitude, 'lng': company.longitude,
                 'service_type': 'vehicle_rental', 'available_count': int(available or 0),
-                'is_open': True,
+                'is_open': True, 'rating': 5.0,
+                'established_year': company.created_at.year if company.created_at else None,
+                'operating_hours': None, 'description': company.address,
             })
 
-    if requested in (None, 'tour_guide'):
+    if requested in (None, 'tour_guide', 'tourism'):
         profiles = (await db.scalars(select(PartnerProfile).where(
             PartnerProfile.service_type == 'tour_guide',
             PartnerProfile.approval_status == 'approved',
@@ -185,10 +204,77 @@ async def list_map_services(
             if profile.latitude is None or profile.longitude is None:
                 continue
             items.append({
-                'id': profile.tenant_id, 'name': profile.company_name,
+                'id': profile.tenant_id, 'partner_id': profile.tenant_id, 'name': profile.company_name,
                 'city': _canonical_city(profile_city), 'lat': profile.latitude,
                 'lng': profile.longitude, 'service_type': 'tour_guide',
-                'available_count': 1, 'is_open': True,
+                'available_count': 1, 'is_open': True, 'rating': 5.0,
+                'established_year': profile.created_at.year if profile.created_at else None,
+                'operating_hours': None, 'description': profile.website,
+            })
+
+    if requested in (None, 'sports_field'):
+        profiles = (await db.scalars(select(PartnerProfile).where(
+            PartnerProfile.service_type == 'sports_field',
+            PartnerProfile.approval_status == 'approved',
+        ))).all()
+        for profile in profiles:
+            profile_city = profile.city or ''
+            if normalized_city and normalized_city not in _normalize_city(profile_city):
+                continue
+            if profile.latitude is None or profile.longitude is None:
+                continue
+            unit = await db.scalar(select(Parking).where(
+                Parking.tenant_id == profile.tenant_id,
+                Parking.is_active.is_(True),
+            ).order_by(Parking.created_at.asc()))
+            if unit is None:
+                continue
+            sports_count = await db.scalar(select(func.count(SportsField.id)).where(
+                SportsField.parking_id == unit.id,
+                SportsField.is_active.is_(True),
+                SportsField.is_blocked.is_(False),
+            ))
+            items.append({
+                'id': unit.id, 'partner_id': profile.tenant_id,
+                'name': profile.company_name,
+                'city': _canonical_city(profile_city),
+                'lat': profile.latitude,
+                'lng': profile.longitude,
+                'service_type': 'sports_field',
+                'available_count': int(sports_count or 0),
+                'is_open': True, 'rating': 5.0,
+                'established_year': profile.created_at.year if profile.created_at else None,
+                'operating_hours': unit.operating_hours, 'description': unit.address,
+            })
+
+    if requested in (None, 'tourism_company', 'tourism'):
+        units = (await db.scalars(select(TourismUnit).where(TourismUnit.is_active.is_(True)))).all()
+        for unit in units:
+            unit_city = unit.city or ''
+            if normalized_city and normalized_city not in _normalize_city(unit_city):
+                continue
+            items.append({
+                'id': unit.id, 'partner_id': unit.tenant_id, 'name': unit.name,
+                'city': _canonical_city(unit_city), 'lat': unit.latitude, 'lng': unit.longitude,
+                'service_type': 'tourism_company', 'available_count': 1,
+                'is_open': True, 'rating': 5.0,
+                'established_year': unit.created_at.year if unit.created_at else None,
+                'operating_hours': None, 'description': unit.description,
+            })
+
+    if requested in (None, 'car_wash'):
+        units = (await db.scalars(select(CarWashUnit).where(CarWashUnit.is_active.is_(True)))).all()
+        for unit in units:
+            unit_city = unit.city or ''
+            if normalized_city and normalized_city not in _normalize_city(unit_city):
+                continue
+            items.append({
+                'id': unit.id, 'partner_id': unit.tenant_id, 'name': unit.name,
+                'city': _canonical_city(unit_city), 'lat': unit.latitude, 'lng': unit.longitude,
+                'service_type': 'car_wash', 'available_count': 1,
+                'is_open': True, 'rating': 5.0,
+                'established_year': unit.created_at.year if unit.created_at else None,
+                'operating_hours': unit.operating_hours, 'description': unit.address,
             })
 
     if city is None and latitude is not None and longitude is not None:
@@ -269,6 +355,7 @@ def _to_response(parking: Parking) -> ParkingResponse:
 
     return ParkingResponse(
         id=parking.id,
+        tenant_id=parking.tenant_id,
         name=parking.name,
         city=_canonical_city(parking.city),
         lat=parking.lat,
@@ -309,6 +396,7 @@ def _to_response(parking: Parking) -> ParkingResponse:
         tourGuidePrice=services.get("tour_guide").price if "tour_guide" in services else 0,
         transportPrice=services.get("transport").price if "transport" in services else 0,
         isOpen=_is_open_now(parking),
+        checkinGeolocationRequired=getattr(parking, 'checkin_geolocation_required', True),
         operating_hours=json.loads(parking.operating_hours or '{}'),
     )
 

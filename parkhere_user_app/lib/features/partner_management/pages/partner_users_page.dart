@@ -7,9 +7,8 @@ import '../../../core/widgets/api_feedback.dart';
 import '../../../core/services/api_service.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../models/partner_operator_model.dart';
-import '../models/managed_parking_model.dart';
 import '../providers/partner_operators_provider.dart';
-import '../providers/partner_parking_provider.dart';
+import '../providers/partner_profile_provider.dart';
 
 const _operatorPermissionLabels = {
   'cash.view': 'Visualizar caixa e movimentações',
@@ -59,17 +58,33 @@ const _permissionModules = [
     items: [
       _PermissionItem('reservations.view', 'Ver reservas recebidas', 'Ver'),
       _PermissionItem('reservations.create', 'Criar reserva manual', 'Criar'),
-      _PermissionItem('reservations.edit', 'Editar dados de reservas', 'Editar'),
-      _PermissionItem('reservations.delete', 'Excluir / cancelar reservas', 'Excluir'),
+      _PermissionItem(
+        'reservations.edit',
+        'Editar dados de reservas',
+        'Editar',
+      ),
+      _PermissionItem(
+        'reservations.delete',
+        'Excluir / cancelar reservas',
+        'Excluir',
+      ),
       _PermissionItem('checkin.own', 'Realizar check-in de veículos', 'Operar'),
-      _PermissionItem('checkout.own', 'Realizar checkout de veículos', 'Operar'),
+      _PermissionItem(
+        'checkout.own',
+        'Realizar checkout de veículos',
+        'Operar',
+      ),
     ],
   ),
   _PermissionModule(
     name: 'Pátio de Vagas (Mapa)',
     icon: Icons.local_parking_outlined,
     items: [
-      _PermissionItem('parking_map.view', 'Ver mapa e ocupação de vagas', 'Ver'),
+      _PermissionItem(
+        'parking_map.view',
+        'Ver mapa e ocupação de vagas',
+        'Ver',
+      ),
       _PermissionItem('parking_map.edit', 'Bloquear e liberar vagas', 'Editar'),
     ],
   ),
@@ -85,19 +100,47 @@ const _permissionModules = [
     name: 'Pagamentos no Local',
     icon: Icons.payments_outlined,
     items: [
-      _PermissionItem('payments.receive', 'Receber pagamentos (Dinheiro, Cartão, Pix)', 'Operar'),
+      _PermissionItem(
+        'payments.receive',
+        'Receber pagamentos (Dinheiro, Cartão, Pix)',
+        'Operar',
+      ),
     ],
   ),
   _PermissionModule(
     name: 'Conveniência & Loja',
     icon: Icons.storefront_outlined,
     items: [
-      _PermissionItem('convenience.view', 'Ver catálogo e estoque da loja', 'Ver'),
-      _PermissionItem('convenience.sell', 'Operar caixa e PDV da loja', 'Operar'),
-      _PermissionItem('convenience.sales.cancel', 'Cancelar vendas no PDV', 'Operar'),
-      _PermissionItem('convenience.discount', 'Conceder descontos em produtos', 'Operar'),
-      _PermissionItem('convenience.edit', 'Cadastrar e editar produtos', 'Editar'),
-      _PermissionItem('convenience.delete', 'Excluir produtos do catálogo', 'Excluir'),
+      _PermissionItem(
+        'convenience.view',
+        'Ver catálogo e estoque da loja',
+        'Ver',
+      ),
+      _PermissionItem(
+        'convenience.sell',
+        'Operar caixa e PDV da loja',
+        'Operar',
+      ),
+      _PermissionItem(
+        'convenience.sales.cancel',
+        'Cancelar vendas no PDV',
+        'Operar',
+      ),
+      _PermissionItem(
+        'convenience.discount',
+        'Conceder descontos em produtos',
+        'Operar',
+      ),
+      _PermissionItem(
+        'convenience.edit',
+        'Cadastrar e editar produtos',
+        'Editar',
+      ),
+      _PermissionItem(
+        'convenience.delete',
+        'Excluir produtos do catálogo',
+        'Excluir',
+      ),
     ],
   ),
 ];
@@ -253,10 +296,12 @@ class _PermissionProfilesDialog extends ConsumerStatefulWidget {
   final WidgetRef ref;
   const _PermissionProfilesDialog({required this.ref});
   @override
-  ConsumerState<_PermissionProfilesDialog> createState() => _PermissionProfilesDialogState();
+  ConsumerState<_PermissionProfilesDialog> createState() =>
+      _PermissionProfilesDialogState();
 }
 
-class _PermissionProfilesDialogState extends ConsumerState<_PermissionProfilesDialog> {
+class _PermissionProfilesDialogState
+    extends ConsumerState<_PermissionProfilesDialog> {
   List<Map<String, dynamic>> profiles = [];
   final selected = <String>{..._operatorPermissionLabels.keys};
   bool loading = true;
@@ -272,7 +317,10 @@ class _PermissionProfilesDialogState extends ConsumerState<_PermissionProfilesDi
     try {
       final token = ref.read(authProvider).accessToken;
       if (token == null) throw Exception('Sessão expirada');
-      final data = await ApiService().getAuthorized('/partners/permission-profiles', token);
+      final data = await ApiService().getAuthorized(
+        '/partners/permission-profiles',
+        token,
+      );
       if (mounted) setState(() => profiles = data.cast<Map<String, dynamic>>());
     } catch (error) {
       if (mounted) await ApiFeedback.show(context, '$error');
@@ -287,10 +335,19 @@ class _PermissionProfilesDialogState extends ConsumerState<_PermissionProfilesDi
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Novo perfil de regras'),
-        content: TextField(controller: name, decoration: const InputDecoration(labelText: 'Nome do perfil')),
+        content: TextField(
+          controller: name,
+          decoration: const InputDecoration(labelText: 'Nome do perfil'),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(context, name.text.trim()), child: const Text('Continuar')),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, name.text.trim()),
+            child: const Text('Continuar'),
+          ),
         ],
       ),
     );
@@ -318,31 +375,56 @@ class _PermissionProfilesDialogState extends ConsumerState<_PermissionProfilesDi
     content: SizedBox(
       width: 520,
       child: SingleChildScrollView(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Gestor pode criar perfis personalizados e associá-los aos operadores na configuração do usuário.'),
-          const SizedBox(height: 12),
-          if (loading) const Center(child: CircularProgressIndicator())
-          else ...profiles.map((profile) => ListTile(
-            leading: const Icon(Icons.badge_outlined),
-            title: Text(profile['name']?.toString() ?? ''),
-            subtitle: Text('${(profile['permissions'] as List<dynamic>? ?? []).length} permissões'),
-          )),
-          const Divider(),
-          const Text('Permissões do novo perfil', style: TextStyle(fontWeight: FontWeight.bold)),
-          for (final entry in _operatorPermissionLabels.entries)
-            CheckboxListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              value: selected.contains(entry.key),
-              title: Text(entry.value),
-              onChanged: (value) => setState(() => value == true ? selected.add(entry.key) : selected.remove(entry.key)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Gestor pode criar perfis personalizados e associá-los aos operadores na configuração do usuário.',
             ),
-        ]),
+            const SizedBox(height: 12),
+            if (loading)
+              const Center(child: CircularProgressIndicator())
+            else
+              ...profiles.map(
+                (profile) => ListTile(
+                  leading: const Icon(Icons.badge_outlined),
+                  title: Text(profile['name']?.toString() ?? ''),
+                  subtitle: Text(
+                    '${(profile['permissions'] as List<dynamic>? ?? []).length} permissões',
+                  ),
+                ),
+              ),
+            const Divider(),
+            const Text(
+              'Permissões do novo perfil',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            for (final entry in _operatorPermissionLabels.entries)
+              CheckboxListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                value: selected.contains(entry.key),
+                title: Text(entry.value),
+                onChanged: (value) => setState(
+                  () => value == true
+                      ? selected.add(entry.key)
+                      : selected.remove(entry.key),
+                ),
+              ),
+          ],
+        ),
       ),
     ),
     actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Fechar')),
-      FilledButton.icon(onPressed: creating ? null : _create, icon: const Icon(Icons.add), label: const Text('Criar perfil')),
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Fechar'),
+      ),
+      FilledButton.icon(
+        onPressed: creating ? null : _create,
+        icon: const Icon(Icons.add),
+        label: const Text('Criar perfil'),
+      ),
     ],
   );
 }
@@ -427,7 +509,10 @@ class _OperatorCard extends StatelessWidget {
             ),
             const SizedBox(width: 4),
             IconButton(
-              icon: const Icon(Icons.manage_accounts_outlined, color: AppTheme.primary),
+              icon: const Icon(
+                Icons.manage_accounts_outlined,
+                color: AppTheme.primary,
+              ),
               tooltip: 'Gerenciar acessos e permissões',
               onPressed: onConfigure,
             ),
@@ -455,10 +540,12 @@ class _OperatorAssignmentDialogState
   String? selectedProfileId;
   bool loadingAssignments = true;
   bool savingAssignments = false;
+  late bool requiresShift;
 
   @override
   void initState() {
     super.initState();
+    requiresShift = widget.operator.requiresShift;
     selectedPermissions.addAll(
       widget.operator.permissions.isNotEmpty
           ? widget.operator.permissions
@@ -472,26 +559,37 @@ class _OperatorAssignmentDialogState
     try {
       final token = ref.read(authProvider).accessToken;
       if (token == null) return;
-      final data = await ApiService().getAuthorized('/partners/permission-profiles', token);
+      final data = await ApiService().getAuthorized(
+        '/partners/permission-profiles',
+        token,
+      );
       if (!mounted) return;
       final rows = data.cast<Map<String, dynamic>>();
       final matches = rows.where((profile) {
-        final permissions = (profile['permissions'] as List<dynamic>? ?? []).cast<String>();
+        final permissions = (profile['permissions'] as List<dynamic>? ?? [])
+            .cast<String>();
         return permissions.toSet().difference(selectedPermissions).isEmpty &&
             permissions.length == selectedPermissions.length;
       }).toList();
-      setState(() { profiles = rows; selectedProfileId = matches.isEmpty ? null : matches.first['id'] as String?; });
+      setState(() {
+        profiles = rows;
+        selectedProfileId = matches.isEmpty
+            ? null
+            : matches.first['id'] as String?;
+      });
     } catch (_) {}
   }
 
   Future<void> _loadAssignments() async {
     try {
-      final ids = await ref
+      final assignments = await ref
           .read(partnerOperatorsProvider.notifier)
-          .fetchOperatorParkings(widget.operator.id);
+          .fetchOperatorServiceUnits(widget.operator.id);
       if (!mounted) return;
       setState(() {
-        selected.addAll(ids);
+        selected.addAll(
+          assignments.map((item) => item['service_unit_id'].toString()),
+        );
         loadingAssignments = false;
       });
     } catch (error) {
@@ -506,12 +604,8 @@ class _OperatorAssignmentDialogState
 
   @override
   Widget build(BuildContext context) {
-    final parkings = ref
-        .watch(partnerParkingProvider)
-        .maybeWhen(
-          data: (value) => value,
-          orElse: () => <ManagedParkingModel>[],
-        );
+    final profile = ref.watch(partnerProfileProvider).asData?.value;
+    final serviceUnits = profile?.serviceUnits ?? const [];
     return AlertDialog(
       title: Text('Dados do operador · ${widget.operator.name}'),
       content: SizedBox(
@@ -531,6 +625,28 @@ class _OperatorAssignmentDialogState
                 'Situação',
                 widget.operator.isActive ? 'Ativo' : 'Inativo',
               ),
+              SwitchListTile(
+                value: requiresShift,
+                title: const Text('Exigir abertura de turno'),
+                subtitle: const Text(
+                  'Desative para liberar as funções atribuídas sem escala.',
+                ),
+                contentPadding: EdgeInsets.zero,
+                onChanged: savingAssignments
+                    ? null
+                    : (value) async {
+                        setState(() => requiresShift = value);
+                        try {
+                          await ref
+                              .read(partnerOperatorsProvider.notifier)
+                              .setShiftRequirement(widget.operator.id, value);
+                        } catch (error) {
+                          if (!mounted) return;
+                          setState(() => requiresShift = !value);
+                          await ApiFeedback.show(context, '$error');
+                        }
+                      },
+              ),
               const SizedBox(height: 12),
               const Align(
                 alignment: Alignment.centerLeft,
@@ -544,22 +660,23 @@ class _OperatorAssignmentDialogState
                   padding: EdgeInsets.all(20),
                   child: Center(child: CircularProgressIndicator()),
                 ),
-              if (!loadingAssignments && parkings.isEmpty)
+              if (!loadingAssignments && serviceUnits.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 12),
                   child: Text('Nenhuma unidade cadastrada.'),
                 ),
               if (!loadingAssignments)
-                for (final parking in parkings)
+                for (final unit in serviceUnits)
                   CheckboxListTile(
-                    value: selected.contains(parking.id),
-                    title: Text(parking.name),
+                    value: selected.contains(unit.id),
+                    title: Text(unit.name),
+                    subtitle: Text(unit.serviceLabel),
                     onChanged: savingAssignments
                         ? null
                         : (value) => setState(
                             () => value == true
-                                ? selected.add(parking.id!)
-                                : selected.remove(parking.id),
+                                ? selected.add(unit.id)
+                                : selected.remove(unit.id),
                           ),
                     contentPadding: EdgeInsets.zero,
                   ),
@@ -568,23 +685,40 @@ class _OperatorAssignmentDialogState
                 DropdownButtonFormField<String?>(
                   initialValue: selectedProfileId,
                   isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Perfil de regras'),
+                  decoration: const InputDecoration(
+                    labelText: 'Perfil de regras',
+                  ),
                   items: [
-                    const DropdownMenuItem<String?>(value: null, child: Text('Permissões personalizadas')),
-                    for (final profile in profiles.where((item) => item['id'] != null))
-                      DropdownMenuItem<String?>(value: profile['id'] as String, child: Text(profile['name'].toString())),
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text('Permissões personalizadas'),
+                    ),
+                    for (final profile in profiles.where(
+                      (item) => item['id'] != null,
+                    ))
+                      DropdownMenuItem<String?>(
+                        value: profile['id'] as String,
+                        child: Text(profile['name'].toString()),
+                      ),
                   ],
-                  onChanged: savingAssignments ? null : (value) {
-                    setState(() {
-                      selectedProfileId = value;
-                      if (value != null) {
-                        final found = profiles.firstWhere((p) => p['id'] == value, orElse: () => {});
-                        final list = (found['permissions'] as List<dynamic>? ?? []).cast<String>();
-                        selectedPermissions.clear();
-                        selectedPermissions.addAll(list);
-                      }
-                    });
-                  },
+                  onChanged: savingAssignments
+                      ? null
+                      : (value) {
+                          setState(() {
+                            selectedProfileId = value;
+                            if (value != null) {
+                              final found = profiles.firstWhere(
+                                (p) => p['id'] == value,
+                                orElse: () => {},
+                              );
+                              final list =
+                                  (found['permissions'] as List<dynamic>? ?? [])
+                                      .cast<String>();
+                              selectedPermissions.clear();
+                              selectedPermissions.addAll(list);
+                            }
+                          });
+                        },
                 ),
                 const SizedBox(height: 12),
               ],
@@ -644,15 +778,33 @@ class _OperatorAssignmentDialogState
   Future<void> _save() async {
     setState(() => savingAssignments = true);
     try {
+      final serviceUnits =
+          ref.read(partnerProfileProvider).asData?.value.serviceUnits ??
+          const [];
       await ref
           .read(partnerOperatorsProvider.notifier)
-          .assignParkings(widget.operator.id, selected.toList());
+          .assignServiceUnits(
+            widget.operator.id,
+            serviceUnits
+                .where((unit) => selected.contains(unit.id))
+                .map(
+                  (unit) => {
+                    'service_type': unit.serviceType,
+                    'service_unit_id': unit.id,
+                  },
+                )
+                .toList(),
+          );
       final token = ref.read(authProvider).accessToken;
       if (token != null) {
-        await ApiService().putAuthorized('/partners/operators/${widget.operator.id}/permission-profile', {
-          'profile_id': selectedProfileId,
-          'permissions': selectedPermissions.toList(),
-        }, token);
+        await ApiService().putAuthorized(
+          '/partners/operators/${widget.operator.id}/permission-profile',
+          {
+            'profile_id': selectedProfileId,
+            'permissions': selectedPermissions.toList(),
+          },
+          token,
+        );
       }
       if (mounted) {
         Navigator.pop(context);
@@ -689,6 +841,7 @@ class _CreateOperatorDialogState extends ConsumerState<_CreateOperatorDialog> {
   final passwordController = TextEditingController(text: 'Rig@ud2026');
   final selectedPermissions = <String>{..._operatorPermissionLabels.keys};
   bool acceptedTerms = false;
+  bool requiresShift = true;
   bool isSaving = false;
 
   @override
@@ -763,6 +916,17 @@ class _CreateOperatorDialogState extends ConsumerState<_CreateOperatorDialog> {
                   },
                 ),
                 const SizedBox(height: 12),
+                SwitchListTile(
+                  value: requiresShift,
+                  onChanged: isSaving
+                      ? null
+                      : (value) => setState(() => requiresShift = value),
+                  title: const Text('Exigir abertura de turno'),
+                  subtitle: const Text(
+                    'Desative para liberar as funções atribuídas sem exigir escala ou caixa aberto.',
+                  ),
+                  contentPadding: EdgeInsets.zero,
+                ),
                 CheckboxListTile(
                   value: acceptedTerms,
                   onChanged: (value) =>
@@ -824,6 +988,7 @@ class _CreateOperatorDialogState extends ConsumerState<_CreateOperatorDialog> {
             password: passwordController.text.trim(),
             acceptedTerms: acceptedTerms,
             permissions: selectedPermissions.toList()..sort(),
+            requiresShift: requiresShift,
           );
       if (!mounted) return;
       Navigator.pop(context);
@@ -893,13 +1058,17 @@ class _PermissionMatrixWidget extends StatelessWidget {
                           final readOnlyKeys = <String>{};
                           for (final mod in _permissionModules) {
                             for (final item in mod.items) {
-                              if (item.actionType == 'Ver') readOnlyKeys.add(item.key);
+                              if (item.actionType == 'Ver')
+                                readOnlyKeys.add(item.key);
                             }
                           }
                           onChanged(readOnlyKeys);
                         }
                       : null,
-                  child: const Text('Só Leitura', style: TextStyle(fontSize: 11)),
+                  child: const Text(
+                    'Só Leitura',
+                    style: TextStyle(fontSize: 11),
+                  ),
                 ),
                 TextButton(
                   onPressed: enabled ? () => onChanged({}) : null,
@@ -920,12 +1089,21 @@ class _PermissionMatrixWidget extends StatelessWidget {
             ),
             child: ExpansionTile(
               initiallyExpanded: true,
-              tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
-              childrenPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              tilePadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 0,
+              ),
+              childrenPadding: const EdgeInsets.symmetric(
+                horizontal: 8,
+                vertical: 4,
+              ),
               leading: Icon(module.icon, size: 20, color: AppTheme.primary),
               title: Text(
                 module.name,
-                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
               ),
               subtitle: Text(
                 '${module.items.where((i) => selectedPermissions.contains(i.key)).length} de ${module.items.length} liberadas',
@@ -939,7 +1117,9 @@ class _PermissionMatrixWidget extends StatelessWidget {
                     value: selectedPermissions.contains(item.key),
                     onChanged: enabled
                         ? (val) {
-                            final updated = Set<String>.from(selectedPermissions);
+                            final updated = Set<String>.from(
+                              selectedPermissions,
+                            );
                             if (val == true) {
                               updated.add(item.key);
                             } else {
@@ -951,7 +1131,10 @@ class _PermissionMatrixWidget extends StatelessWidget {
                     title: Row(
                       children: [
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             color: _badgeColor(item.actionType),
                             borderRadius: BorderRadius.circular(4),
@@ -967,7 +1150,10 @@ class _PermissionMatrixWidget extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: Text(item.label, style: const TextStyle(fontSize: 12)),
+                          child: Text(
+                            item.label,
+                            style: const TextStyle(fontSize: 12),
+                          ),
                         ),
                       ],
                     ),

@@ -47,6 +47,7 @@ class ParkingManagementService:
         parking = Parking(
             tenant_id=tenant_id,
             arrival_tolerance_minutes=data.arrival_tolerance_minutes,
+            checkin_geolocation_required=data.checkin_geolocation_required,
             name=data.name,
             address=data.address,
             street=data.street,
@@ -118,6 +119,7 @@ class ParkingManagementService:
         covered = data.covered_pricing or ParkingAreaPricing()
 
         parking.arrival_tolerance_minutes = data.arrival_tolerance_minutes
+        parking.checkin_geolocation_required = data.checkin_geolocation_required
         parking.name = data.name
         parking.address = data.address
         parking.street = data.street
@@ -265,6 +267,7 @@ def _to_management_response(parking: Parking) -> ParkingManagementResponse:
     return ParkingManagementResponse(
         id=parking.id,
         arrival_tolerance_minutes=parking.arrival_tolerance_minutes,
+        checkin_geolocation_required=getattr(parking, "checkin_geolocation_required", True),
         tenant_id=parking.tenant_id,
         name=parking.name,
         address=parking.address,

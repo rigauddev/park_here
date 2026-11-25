@@ -9,6 +9,10 @@ class FinancialCostCenter(BaseModel):
 
     tenant_id = Column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
     parking_id = Column(String(36), ForeignKey("parkings.id"), nullable=True, index=True)
+    # Generic service linkage; parking_id is retained for backward
+    # compatibility with the original parking financial screens.
+    service_type = Column(String(40), nullable=True, index=True)
+    service_unit_id = Column(String(36), nullable=True, index=True)
     name = Column(String(120), nullable=False)
     code = Column(String(30), nullable=True)
     type = Column(String(30), nullable=False, default="both")  # expense, revenue, both
@@ -28,6 +32,8 @@ class FinancialEntry(BaseModel):
     description = Column(String(255), nullable=False)
     amount = Column(Float, nullable=False)
     payment_method = Column(String(30), nullable=False, default="cash")
+    # Conta financeira de origem/destino do lançamento (caixa, banco, PIX etc.).
+    account_name = Column(String(120), nullable=True)
     entry_date = Column(DateTime(timezone=True), nullable=False)
     status = Column(String(20), nullable=False, default="completed")
     notes = Column(Text, nullable=True)

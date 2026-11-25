@@ -1,0 +1,1572 @@
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../../core/services/api_service.dart';
+import '../../../core/services/local_storage_service.dart';
+import '../../../core/widgets/api_feedback.dart';
+import 'tourism_operations_page.dart';
+import 'tourism_fleet_page.dart';
+import 'tourism_reservation_page.dart';
+
+/// Catálogo e operação do módulo de serviços turísticos.
+/// O catálogo é separado do módulo de guia/afiliados: o parceiro publica
+/// passeios, recebe uma pré-reserva e confirma o valor antes do pagamento.
+class TourismServicesPage extends StatefulWidget {
+  final bool managementMode;
+  final String? initialUnitId;
+  const TourismServicesPage({
+    super.key,
+    this.managementMode = false,
+    this.initialUnitId,
+  });
+
+  @override
+  State<TourismServicesPage> createState() => _TourismServicesPageState();
+}
+
+class _TourismServicesPageState extends State<TourismServicesPage> {
+  final _api = ApiService();
+  String? _token;
+  bool _loading = true;
+  bool _isManager = false;
+  bool _canGenerateAffiliateLink = false;
+  String? _error;
+  List<Map<String, dynamic>> _units = [];
+  Map<String, dynamic>? _selected;
+  List<Map<String, dynamic>> _offers = [];
+  List<Map<String, dynamic>> _reservations = [];
+  List<Map<String, dynamic>> _fleet = [];
+  List<Map<String, dynamic>> _inventory = [];
+  DateTime _calendarMonth = DateTime(DateTime.now().year, DateTime.now().month);
+  DateTime? _selectedDate;
+  Map<String, int> _calendarAvailability = {};
+  final Map<String, Map<String, int>> _offerAvailability = {};
+  Map<String, dynamic>? _selectedOffer;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      _token = (await LocalStorageService().getTokens())['access'];
+      if (_token == null) throw Exception('Sessão expirada.');
+      if (widget.managementMode) {
+        final profile = Map<String, dynamic>.from(
+          await _api.getAuthorized('/partners/me', _token!) as Map,
+        );
+        _isManager =
+            profile['role'] == 'partner_manager' ||
+            profile['role'] == 'super_admin';
+        _canGenerateAffiliateLink =
+            profile['service_type'] == 'tour_guide' ||
+            (profile['service_types'] as List<dynamic>? ?? []).contains(
+              'tour_guide',
+            );
+      } else {
+        _isManager = false;
+        try {
+          final profile = Map<String, dynamic>.from(
+            await _api.getAuthorized('/partners/me', _token!) as Map,
+          );
+          _canGenerateAffiliateLink =
+              profile['service_type'] == 'tour_guide' ||
+              (profile['service_types'] as List<dynamic>? ?? []).contains(
+                'tour_guide',
+              );
+        } catch (_) {
+          _canGenerateAffiliateLink = false;
+        }
+      }
+      _units = (await _api.getAuthorized(
+        '/tourism/units',
+        _token!,
+      )).cast<Map<String, dynamic>>();
+      _selected = _selected == null
+          ? (_units.isEmpty
+                ? null
+                : _units.firstWhere(
+                    (u) => u['id']?.toString() == widget.initialUnitId,
+                    orElse: () => _units.first,
+                  ))
+          : _units.firstWhere(
+              (u) => u['id'] == _selected!['id'],
+              orElse: () => _units.first,
+            );
+      if (_selected != null) {
+        _offers = (await _api.getAuthorized(
+          '/tourism/units/${_selected!['id']}/offers',
+          _token!,
+        )).cast<Map<String, dynamic>>();
+        _selectedOffer = _offers.isEmpty ? null : _offers.first;
+        await _loadCalendarAvailability();
+        _fleet = (await _api.getAuthorized(
+          '/tourism/units/${_selected!['id']}/fleet',
+          _token!,
+        )).cast<Map<String, dynamic>>();
+        if (widget.managementMode) {
+          _inventory = (await _api.getAuthorized(
+            '/tourism/units/${_selected!['id']}/inventory',
+            _token!,
+          )).cast<Map<String, dynamic>>();
+        }
+      }
+      _reservations = (await _api.getAuthorized(
+        '/tourism/reservations',
+        _token!,
+      )).cast<Map<String, dynamic>>();
+    } catch (e) {
+      _error = e.toString();
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _loadCalendarAvailability() async {
+    try {
+      _offerAvailability.clear();
+      for (final offer in _offers) {
+        final id = offer['id']?.toString();
+        if (id == null) continue;
+        _offerAvailability[id] = await _availability(offer, _calendarMonth);
+      }
+      final selectedId = _selectedOffer?['id']?.toString();
+      _calendarAvailability = selectedId == null
+          ? {}
+          : (_offerAvailability[selectedId] ?? {});
+    } catch (_) {
+      _calendarAvailability = {};
+      _offerAvailability.clear();
+    }
+  }
+
+  String _dayKey(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
+  Future<void> _changeCalendarMonth(int delta) async {
+    setState(() {
+      _calendarMonth = DateTime(
+        _calendarMonth.year,
+        _calendarMonth.month + delta,
+      );
+    });
+    await _loadCalendarAvailability();
+    if (mounted) setState(() {});
+  }
+
+  Widget _buildAvailabilityCalendar(BuildContext context) {
+    final first = DateTime(_calendarMonth.year, _calendarMonth.month, 1);
+    final daysInMonth = DateTime(
+      _calendarMonth.year,
+      _calendarMonth.month + 1,
+      0,
+    ).day;
+    final leading = (first.weekday - 1) % 7;
+    final cells = <Widget>[];
+    const labels = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
+    for (final label in labels) {
+      cells.add(
+        Center(
+          child: Text(
+            label,
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
+      );
+    }
+    for (var i = 0; i < leading; i++) {
+      cells.add(const SizedBox.shrink());
+    }
+    for (var day = 1; day <= daysInMonth; day++) {
+      final date = DateTime(_calendarMonth.year, _calendarMonth.month, day);
+      final available = _calendarAvailability[_dayKey(date)];
+      final selected =
+          _selectedDate != null && _dayKey(_selectedDate!) == _dayKey(date);
+      cells.add(
+        InkWell(
+          onTap: () => setState(() => _selectedDate = date),
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            margin: const EdgeInsets.all(2),
+            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+            decoration: BoxDecoration(
+              color: selected
+                  ? Theme.of(context).colorScheme.primary
+                  : (available == null
+                        ? null
+                        : (available > 0
+                              ? Colors.green.withValues(alpha: .12)
+                              : Colors.orange.withValues(alpha: .16))),
+              borderRadius: BorderRadius.circular(10),
+              border: selected
+                  ? Border.all(
+                      color: Theme.of(context).colorScheme.primary,
+                      width: 2,
+                    )
+                  : null,
+            ),
+            child: Column(
+              children: [
+                Text(
+                  '$day',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: selected ? Colors.white : null,
+                  ),
+                ),
+                if (available != null)
+                  Text(
+                    available > 0 ? 'Disp. ($available)' : 'Lotado',
+                    style: TextStyle(
+                      fontSize: 9,
+                      color: selected
+                          ? Colors.white
+                          : (available > 0
+                                ? Colors.green.shade800
+                                : Colors.orange.shade900),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.calendar_month, color: Color(0xFF1265E8)),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Calendário de passeios',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => _changeCalendarMonth(-1),
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                Text(
+                  '${_calendarMonth.month.toString().padLeft(2, '0')}/${_calendarMonth.year}',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                IconButton(
+                  onPressed: () => _changeCalendarMonth(1),
+                  icon: const Icon(Icons.chevron_right),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            GridView.count(
+              crossAxisCount: 7,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              childAspectRatio: 1.25,
+              children: cells,
+            ),
+            if (_selectedDate != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(
+                  'Passeios em ${_selectedDate!.day.toString().padLeft(2, '0')}/${_selectedDate!.month.toString().padLeft(2, '0')}',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            if (_selectedDate != null)
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: _offers.map((offer) {
+                  final values =
+                      _offerAvailability[offer['id']?.toString()] ??
+                      const <String, int>{};
+                  final available = values[_dayKey(_selectedDate!)];
+                  return Chip(
+                    label: Text('${offer['name']}: ${available ?? '—'}'),
+                    backgroundColor: available == null
+                        ? null
+                        : (available > 0
+                              ? Colors.green.withValues(alpha: .12)
+                              : Colors.orange.withValues(alpha: .15)),
+                  );
+                }).toList(),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<Map<String, int>> _availability(
+    Map<String, dynamic> offer,
+    DateTime month,
+  ) async {
+    if (_token == null) return {};
+    final response = await _api.getAuthorized(
+      '/tourism/offers/${offer['id']}/availability?month=${month.month}&year=${month.year}',
+      _token!,
+    );
+    final raw = Map<String, dynamic>.from(response as Map);
+    return raw.map((key, value) => MapEntry(key, (value as num).toInt()));
+  }
+
+  Future<void> _createReservation(
+    Map<String, dynamic> offer, {
+    bool staff = false,
+  }) async {
+    if (_token == null) return;
+    final date = await showDatePicker(
+      context: context,
+      firstDate: DateTime.now(),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+      initialDate: DateTime.now().add(const Duration(days: 1)),
+    );
+    if (date == null || !mounted) return;
+    final availability = await _availability(offer, date);
+    final remaining =
+        availability['${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}'];
+    final price = (offer['price'] as num?)?.toDouble() ?? 0;
+    final people = TextEditingController(text: '1');
+    final answer = TextEditingController();
+    final customerId = TextEditingController();
+    final affiliateCode = TextEditingController();
+    final passengerFields = <List<TextEditingController>>[
+      [
+        TextEditingController(),
+        TextEditingController(),
+        TextEditingController(),
+      ],
+    ];
+    String mode = 'agent';
+    if (!mounted) return;
+    final values =
+        await showDialog<
+          (int, String, String, List<Map<String, String>>, String)
+        >(
+          context: context,
+          builder: (dialogContext) => StatefulBuilder(
+            builder: (context, setDialogState) => AlertDialog(
+              title: Text('Reservar · ${offer['name']}'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Data: ${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}',
+                    ),
+                    if (remaining != null)
+                      Text(
+                        remaining == 0
+                            ? 'Data lotada: entre na lista de espera.'
+                            : '$remaining vaga(s) disponível(is)',
+                        style: TextStyle(
+                          color: remaining == 0 ? Colors.red : Colors.green,
+                        ),
+                      ),
+                    TextField(
+                      controller: people,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Quantidade de pessoas',
+                      ),
+                      onChanged: (value) {
+                        final count = (int.tryParse(value) ?? 1).clamp(1, 100);
+                        setDialogState(() {
+                          while (passengerFields.length < count) {
+                            passengerFields.add([
+                              TextEditingController(),
+                              TextEditingController(),
+                              TextEditingController(),
+                            ]);
+                          }
+                          while (passengerFields.length > count) {
+                            passengerFields.removeLast();
+                          }
+                        });
+                      },
+                    ),
+                    ...List.generate(passengerFields.length, (index) {
+                      final fields = passengerFields[index];
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Column(
+                          children: [
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                'Passageiro ${index + 1}',
+                                style: Theme.of(context).textTheme.labelLarge,
+                              ),
+                            ),
+                            TextField(
+                              controller: fields[0],
+                              decoration: const InputDecoration(
+                                labelText: 'Nome completo',
+                              ),
+                            ),
+                            TextField(
+                              controller: fields[1],
+                              decoration: const InputDecoration(
+                                labelText: 'Data de nascimento',
+                              ),
+                              keyboardType: TextInputType.datetime,
+                            ),
+                            TextField(
+                              controller: fields[2],
+                              decoration: const InputDecoration(
+                                labelText: 'CPF',
+                              ),
+                              keyboardType: TextInputType.number,
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                    if (staff)
+                      TextField(
+                        controller: customerId,
+                        decoration: const InputDecoration(
+                          labelText: 'ID do cliente cadastrado',
+                        ),
+                      ),
+                    TextField(
+                      controller: affiliateCode,
+                      textCapitalization: TextCapitalization.characters,
+                      decoration: const InputDecoration(
+                        labelText: 'Código do afiliado (opcional)',
+                      ),
+                    ),
+                    if (price > 0)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          'Valor estimado: R\$ ${(price * (int.tryParse(people.text) ?? 1)).toStringAsFixed(2)}',
+                        ),
+                      ),
+                    TextField(
+                      controller: answer,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        labelText:
+                            'Passageiros (nome, nascimento e CPF) / observações',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    RadioListTile(
+                      value: 'agent',
+                      groupValue: mode,
+                      onChanged: (v) =>
+                          setDialogState(() => mode = v.toString()),
+                      title: const Text('Falar com um agente'),
+                      subtitle: const Text('Pré-reserva pelo WhatsApp'),
+                    ),
+                    RadioListTile(
+                      value: 'pay',
+                      groupValue: mode,
+                      onChanged: remaining == 0
+                          ? null
+                          : (v) => setDialogState(() => mode = v.toString()),
+                      title: const Text('Pagar e confirmar'),
+                      subtitle: const Text('Pagamento integral por pessoa'),
+                    ),
+                    if (remaining == 0)
+                      RadioListTile(
+                        value: 'waitlist',
+                        groupValue: mode,
+                        onChanged: (v) =>
+                            setDialogState(() => mode = v.toString()),
+                        title: const Text('Entrar na lista de espera'),
+                      ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancelar'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(dialogContext, (
+                    int.tryParse(people.text) ?? 1,
+                    answer.text,
+                    mode,
+                    passengerFields
+                        .map(
+                          (fields) => {
+                            'name': fields[0].text.trim(),
+                            'birth_date': fields[1].text.trim(),
+                            'cpf': fields[2].text.trim(),
+                          },
+                        )
+                        .toList(),
+                    affiliateCode.text.trim().toUpperCase(),
+                  )),
+                  child: const Text('Continuar'),
+                ),
+              ],
+            ),
+          ),
+        );
+    if (values == null) return;
+    try {
+      final result = await _api.postAuthorized('/tourism/reservations', {
+        'offer_id': offer['id'],
+        'scheduled_date': date.toIso8601String(),
+        'party_size': values.$1,
+        'answers': {'observacoes': values.$2},
+        'passengers': values.$4,
+        if (values.$5.isNotEmpty) 'affiliate_code': values.$5,
+        'booking_mode': values.$3,
+        if (staff) 'customer_user_id': customerId.text.trim(),
+      }, _token!);
+      if (!mounted) return;
+      final url = result['whatsapp_url']?.toString();
+      if (values.$3 == 'pay' && result['reservation']?['id'] != null) {
+        if (!staff) {
+          await _payReservation(result['reservation'] as Map<String, dynamic>);
+          return;
+        }
+        final payment = Map<String, dynamic>.from(
+          result['payment'] as Map? ?? {},
+        );
+        await showDialog(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Pagamento da reserva'),
+            content: Text(
+              'PIX: ${payment['pix_qr_code'] ?? 'indisponível'}\nLink do cartão: ${payment['payment_url'] ?? 'indisponível'}',
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Fechar'),
+              ),
+            ],
+          ),
+        );
+        _load();
+        return;
+      }
+      await showDialog(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(
+            values.$3 == 'waitlist'
+                ? 'Você entrou na lista de espera'
+                : 'Pré-reserva criada',
+          ),
+          content: Text(
+            values.$3 == 'waitlist'
+                ? 'Avisaremos quando surgir uma vaga.'
+                : 'Envie os detalhes ao parceiro pelo WhatsApp para confirmar disponibilidade e valor.',
+          ),
+          actions: [
+            if (url != null)
+              TextButton(
+                onPressed: () => launchUrl(
+                  Uri.parse(url),
+                  mode: LaunchMode.externalApplication,
+                ),
+                child: const Text('Abrir WhatsApp'),
+              ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Fechar'),
+            ),
+          ],
+        ),
+      );
+      _load();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível criar a pré-reserva: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _openReservation(Map<String, dynamic> offer) async {
+    if (_selected == null) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => TourismReservationPage(offer: offer, unit: _selected!),
+      ),
+    );
+    if (mounted) _load();
+  }
+
+  Future<void> _createOffer() async {
+    if (_token == null || _selected == null) return;
+    final name = TextEditingController();
+    final description = TextEditingController();
+    final type = TextEditingController(text: 'passeio');
+    final price = TextEditingController(text: '0');
+    final capacity = TextEditingController(text: '1');
+    final fuel = TextEditingController(text: '0');
+    final crew = TextEditingController(text: '1');
+    String? fleetId;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Novo passeio'),
+        content: SingleChildScrollView(
+          child: Column(
+            children: [
+              TextField(
+                controller: name,
+                decoration: const InputDecoration(labelText: 'Nome do passeio'),
+              ),
+              TextField(
+                controller: description,
+                maxLines: 2,
+                decoration: const InputDecoration(labelText: 'Descrição'),
+              ),
+              TextField(
+                controller: type,
+                decoration: const InputDecoration(
+                  labelText: 'Tipo (passeio, trilha, barco, ingresso...)',
+                ),
+              ),
+              TextField(
+                controller: price,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Valor do passeio (opcional)',
+                ),
+              ),
+              TextField(
+                controller: capacity,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Vagas por dia'),
+              ),
+              if (_fleet.isNotEmpty)
+                DropdownButtonFormField<String>(
+                  decoration: const InputDecoration(
+                    labelText: 'Embarcação/veículo do passeio',
+                  ),
+                  items: _fleet
+                      .map(
+                        (item) => DropdownMenuItem(
+                          value: item['id']?.toString(),
+                          child: Text(
+                            '${item['name']} · ${item['passenger_capacity']} passageiros',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) => fleetId = value,
+                ),
+              TextField(
+                controller: fuel,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Combustível estimado por passeio (L)',
+                ),
+              ),
+              TextField(
+                controller: crew,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Tripulação necessária',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Salvar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || name.text.trim().isEmpty) return;
+    await _api.postAuthorized('/tourism/offers', {
+      'unit_id': _selected!['id'],
+      'name': name.text.trim(),
+      'offer_type': type.text.trim(),
+      'description': description.text.trim(),
+      'price': double.tryParse(price.text.replaceAll(',', '.')) ?? 0,
+      'capacity_per_day': int.tryParse(capacity.text) ?? 1,
+      'fleet_id': fleetId,
+      'fuel_liters_per_trip':
+          double.tryParse(fuel.text.replaceAll(',', '.')) ?? 0,
+      'crew_capacity': int.tryParse(crew.text) ?? 1,
+      'photos': [],
+      'questionnaire': [],
+    }, _token!);
+    _load();
+  }
+
+  Future<void> _createInventoryItem() async {
+    if (_token == null || _selected == null) return;
+    final name = TextEditingController(text: 'Gasolina');
+    final quantity = TextEditingController(text: '0');
+    final minimum = TextEditingController(text: '0');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Novo item de estoque'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: name,
+                decoration: const InputDecoration(labelText: 'Produto'),
+              ),
+              TextField(
+                controller: quantity,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Quantidade'),
+              ),
+              TextField(
+                controller: minimum,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Estoque mínimo'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Salvar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || name.text.trim().isEmpty) return;
+    try {
+      await _api.postAuthorized('/tourism/inventory', {
+        'unit_id': _selected!['id'],
+        'name': name.text.trim(),
+        'unit': 'litro',
+        'quantity': double.tryParse(quantity.text.replaceAll(',', '.')) ?? 0,
+        'minimum_quantity':
+            double.tryParse(minimum.text.replaceAll(',', '.')) ?? 0,
+      }, _token!);
+      await _load();
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível salvar o estoque: $error')),
+        );
+    }
+  }
+
+  Widget _referenceOfferPanel(BuildContext context) {
+    final offer = _selectedOffer;
+    if (offer == null) return const SizedBox.shrink();
+    final photos = (offer['photos'] as List<dynamic>? ?? const []);
+    final price = (offer['price'] as num?)?.toDouble() ?? 0;
+    final available = _selectedDate == null
+        ? null
+        : _calendarAvailability[_dayKey(_selectedDate!)];
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            height: 170,
+            width: double.infinity,
+            child: photos.isEmpty
+                ? const ColoredBox(
+                    color: Color(0xffdbeafe),
+                    child: Icon(Icons.landscape_outlined, size: 64),
+                  )
+                : PageView.builder(
+                    itemCount: photos.length,
+                    itemBuilder: (_, index) => Image.network(
+                      photos[index].toString(),
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const ColoredBox(
+                        color: Color(0xffdbeafe),
+                        child: Icon(Icons.image_not_supported_outlined),
+                      ),
+                    ),
+                  ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  offer['name']?.toString() ?? 'Passeio',
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(offer['offer_type']?.toString() ?? 'Passeio turístico'),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _InfoPill(
+                      icon: Icons.calendar_today_outlined,
+                      text: _selectedDate == null
+                          ? 'Selecione uma data'
+                          : _dayKey(_selectedDate!),
+                    ),
+                    _InfoPill(
+                      icon: Icons.groups_outlined,
+                      text: 'Capacidade ${offer['capacity_per_day'] ?? 0}',
+                    ),
+                    _InfoPill(
+                      icon: Icons.sell_outlined,
+                      text: price == 0
+                          ? 'Realize a cotação'
+                          : 'R\$ ${price.toStringAsFixed(2)} / pessoa',
+                    ),
+                  ],
+                ),
+                if (available != null) ...[
+                  const SizedBox(height: 12),
+                  Chip(
+                    avatar: Icon(
+                      available > 0 ? Icons.check_circle : Icons.warning_amber,
+                      color: available > 0 ? Colors.green : Colors.orange,
+                    ),
+                    label: Text(
+                      available > 0
+                          ? 'Disponíveis: $available'
+                          : 'Data lotada · lista de espera',
+                    ),
+                  ),
+                ],
+                if ((offer['description'] ?? '').toString().isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(offer['description'].toString()),
+                ],
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () => widget.managementMode
+                          ? _createReservation(offer, staff: true)
+                          : _openReservation(offer),
+                      icon: const Icon(Icons.schedule),
+                      label: const Text('Pré-reserva'),
+                    ),
+                    FilledButton.icon(
+                      onPressed: () => widget.managementMode
+                          ? _createReservation(offer, staff: true)
+                          : _openReservation(offer),
+                      icon: const Icon(Icons.calendar_month),
+                      label: const Text('Reserva'),
+                    ),
+                    if (_canGenerateAffiliateLink)
+                      OutlinedButton.icon(
+                        onPressed: () => _generateAffiliateLink(offer),
+                        icon: const Icon(Icons.share_outlined),
+                        label: const Text('Link de afiliado'),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _configureCommissions() async {
+    if (_token == null || _selected == null || !_isManager) return;
+    final affiliate = TextEditingController(
+      text: (_selected!['affiliate_commission_value'] ?? 0).toString(),
+    );
+    final operator = TextEditingController(
+      text: (_selected!['operator_commission_value'] ?? 0).toString(),
+    );
+    String affiliateType =
+        _selected!['affiliate_commission_type']?.toString() ?? 'percentage';
+    String operatorType =
+        _selected!['operator_commission_type']?.toString() ?? 'percentage';
+    bool accepts = _selected!['accepts_affiliates'] == true;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: const Text('Comissões do serviço'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SwitchListTile(
+                  value: accepts,
+                  onChanged: (v) => setState(() => accepts = v),
+                  title: const Text('Aceitar afiliados'),
+                ),
+                DropdownButtonFormField<String>(
+                  initialValue: affiliateType,
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'percentage',
+                      child: Text('Afiliado: porcentagem'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'fixed',
+                      child: Text('Afiliado: valor fixo'),
+                    ),
+                  ],
+                  onChanged: (v) =>
+                      setState(() => affiliateType = v ?? 'percentage'),
+                ),
+                TextField(
+                  controller: affiliate,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Comissão do afiliado',
+                  ),
+                ),
+                DropdownButtonFormField<String>(
+                  initialValue: operatorType,
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'percentage',
+                      child: Text('Operador: porcentagem'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'fixed',
+                      child: Text('Operador: valor fixo'),
+                    ),
+                  ],
+                  onChanged: (v) =>
+                      setState(() => operatorType = v ?? 'percentage'),
+                ),
+                TextField(
+                  controller: operator,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Comissão do operador',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Salvar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    await _api.putAuthorized('/tourism/units/${_selected!['id']}/commissions', {
+      'accepts_affiliates': accepts,
+      'affiliate_commission_type': affiliateType,
+      'affiliate_commission_value':
+          double.tryParse(affiliate.text.replaceAll(',', '.')) ?? 0,
+      'operator_commission_type': operatorType,
+      'operator_commission_value':
+          double.tryParse(operator.text.replaceAll(',', '.')) ?? 0,
+    }, _token!);
+    await _load();
+  }
+
+  Future<void> _showCommissionReport() async {
+    if (_token == null || _selected == null) return;
+    try {
+      final report = Map<String, dynamic>.from(
+        await _api.getAuthorized(
+              '/tourism/commissions/report?unit_id=${_selected!['id']}',
+              _token!,
+            )
+            as Map,
+      );
+      if (!mounted) return;
+      final totalReservations = report['total_reservations'] ?? 0;
+      final companyTotal = report['company_total'] ?? 0;
+      final operatorTotal = report['operator_total'] ?? 0;
+      final affiliateTotal = report['affiliate_total'] ?? 0;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Relatório de comissões'),
+          content: Text(
+            'Reservas: $totalReservations\n'
+            'Empresa: R\$ $companyTotal\n'
+            'Operadores: R\$ $operatorTotal\n'
+            'Afiliados: R\$ $affiliateTotal',
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Fechar'),
+            ),
+          ],
+        ),
+      );
+    } catch (error) {
+      if (mounted) await ApiFeedback.show(context, error.toString());
+    }
+  }
+
+  Future<void> _generateAffiliateLink(Map<String, dynamic> offer) async {
+    if (_token == null) return;
+    final codeController = TextEditingController();
+    final code = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Link de indicação'),
+        content: TextField(
+          controller: codeController,
+          textCapitalization: TextCapitalization.characters,
+          decoration: const InputDecoration(labelText: 'Código do afiliado'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, codeController.text.trim()),
+            child: const Text('Gerar link'),
+          ),
+        ],
+      ),
+    );
+    if (code == null || code.isEmpty || !mounted) return;
+    try {
+      final result = Map<String, dynamic>.from(
+        await _api.getAuthorized(
+              '/tourism/offers/${offer['id']}/affiliate-link?affiliate_code=${Uri.encodeQueryComponent(code)}',
+              _token!,
+            )
+            as Map,
+      );
+      if (!mounted) return;
+      final whatsapp = result['whatsapp_url']?.toString();
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Indicação pronta'),
+          content: SelectableText(
+            result['message']?.toString() ?? result['link'].toString(),
+          ),
+          actions: [
+            if (whatsapp != null)
+              TextButton(
+                onPressed: () => launchUrl(
+                  Uri.parse(whatsapp),
+                  mode: LaunchMode.externalApplication,
+                ),
+                child: const Text('Enviar pelo WhatsApp'),
+              ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Fechar'),
+            ),
+          ],
+        ),
+      );
+    } catch (error) {
+      if (mounted) await ApiFeedback.show(context, error.toString());
+    }
+  }
+
+  Future<void> _confirmReservation(Map<String, dynamic> reservation) async {
+    if (_token == null) return;
+    final amount = TextEditingController(text: '0');
+    final mode = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Confirmar solicitação'),
+        content: TextField(
+          controller: amount,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'Valor combinado (R\$)'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, 'partial'),
+            child: const Text('Pagamento parcial'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, 'full'),
+            child: const Text('Pagamento total'),
+          ),
+        ],
+      ),
+    );
+    if (mode == null) return;
+    try {
+      await _api.postAuthorized(
+        '/tourism/reservations/${reservation['id']}/confirm',
+        {
+          'amount': double.tryParse(amount.text.replaceAll(',', '.')) ?? 0,
+          'payment_mode': mode,
+        },
+        _token!,
+      );
+      _load();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível confirmar: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _payReservation(Map<String, dynamic> reservation) async {
+    if (_token == null) return;
+    try {
+      await _api.postAuthorized(
+        '/tourism/reservations/${reservation['id']}/pay',
+        {},
+        _token!,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Pagamento confirmado. Reserva garantida.'),
+          ),
+        );
+      }
+      _load();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível pagar a reserva: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _createStaffReservation() async {
+    if (_token == null || _offers.isEmpty) return;
+    final customer = TextEditingController();
+    final people = TextEditingController(text: '1');
+    final date = await showDatePicker(
+      context: context,
+      firstDate: DateTime.now(),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+      initialDate: DateTime.now().add(const Duration(days: 1)),
+    );
+    if (date == null || !mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Criar reserva para cliente'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Passeio: ${_offers.first['name']}'),
+            TextField(
+              controller: customer,
+              decoration: const InputDecoration(labelText: 'ID do cliente'),
+            ),
+            TextField(
+              controller: people,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Quantidade de pessoas',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Criar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || customer.text.trim().isEmpty) return;
+    try {
+      await _api.postAuthorized('/tourism/reservations', {
+        'offer_id': _offers.first['id'],
+        'scheduled_date': date.toIso8601String(),
+        'party_size': int.tryParse(people.text) ?? 1,
+        'customer_user_id': customer.text.trim(),
+        'answers': {},
+      }, _token!);
+      _load();
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível criar: $error')),
+        );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final children = <Widget>[];
+    if (_units.isEmpty) {
+      children.add(
+        const Card(
+          child: Padding(
+            padding: EdgeInsets.all(20),
+            child: Text('Nenhum serviço turístico disponível.'),
+          ),
+        ),
+      );
+    } else {
+      if (widget.managementMode) {
+        children.add(
+          Card(
+            color: const Color(0xffe5f0ff),
+            child: const ListTile(
+              leading: Icon(Icons.info_outline, color: Color(0xff1264d8)),
+              title: Text('Visão do operador'),
+              subtitle: Text(
+                'Você pode criar pré-reservas e reservas para os passeios. A edição dos passeios, preços e capacidades é restrita aos administradores.',
+              ),
+            ),
+          ),
+        );
+        children.add(const SizedBox(height: 8));
+      }
+      children.add(
+        DropdownButtonFormField<String>(
+          initialValue: _selected?['id']?.toString(),
+          decoration: const InputDecoration(labelText: 'Serviço'),
+          items: _units
+              .map(
+                (u) => DropdownMenuItem(
+                  value: u['id'].toString(),
+                  child: Text(
+                    u['name'].toString(),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              )
+              .toList(),
+          onChanged: (id) {
+            if (id == null) return;
+            setState(() => _selected = _units.firstWhere((u) => u['id'] == id));
+            _load();
+          },
+        ),
+      );
+    }
+    if (widget.managementMode && _selected != null) {
+      children.add(
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.inventory_2_outlined,
+                  color: Color(0xFF169FC4),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Estoque de combustível: ${_inventory.isEmpty ? 'não cadastrado' : _inventory.map((i) => '${i['name']}: ${i['quantity']} ${i['unit']}').join(' · ')}',
+                  ),
+                ),
+                IconButton(
+                  onPressed: _createInventoryItem,
+                  icon: const Icon(Icons.add),
+                  tooltip: 'Adicionar item',
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      children.add(const SizedBox(height: 8));
+    }
+    if (_offers.isNotEmpty) {
+      children.add(
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final calendar = _buildAvailabilityCalendar(context);
+            final detail = _referenceOfferPanel(context);
+            if (constraints.maxWidth >= 900) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: calendar),
+                  const SizedBox(width: 14),
+                  Expanded(child: detail),
+                ],
+              );
+            }
+            return Column(
+              children: [calendar, const SizedBox(height: 12), detail],
+            );
+          },
+        ),
+      );
+      children.add(const SizedBox(height: 12));
+    }
+    children.add(const SizedBox(height: 16));
+    for (final offer in _offers) {
+      final price = (offer['price'] as num?)?.toDouble() ?? 0;
+      final selectedAvailable =
+          _selectedDate == null || _selectedOffer?['id'] != offer['id']
+          ? null
+          : _calendarAvailability[_dayKey(_selectedDate!)];
+      final fuelLiters =
+          (offer['fuel_liters_per_trip'] as num?)?.toDouble() ?? 0;
+      children.add(
+        Card(
+          margin: const EdgeInsets.only(bottom: 12),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if ((offer['photos'] as List?)?.isNotEmpty == true)
+                  SizedBox(
+                    height: 150,
+                    child: PageView(
+                      children: (offer['photos'] as List)
+                          .map(
+                            (url) => ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: Image.network(
+                                url.toString(),
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => const Icon(
+                                  Icons.image_not_supported_outlined,
+                                ),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                    ),
+                  ),
+                Text(
+                  offer['name'].toString(),
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                TextButton.icon(
+                  onPressed: () async {
+                    setState(() => _selectedOffer = offer);
+                    await _loadCalendarAvailability();
+                    if (mounted) setState(() {});
+                  },
+                  icon: const Icon(Icons.event_available_outlined, size: 18),
+                  label: const Text('Ver disponibilidade deste passeio'),
+                ),
+                if (selectedAvailable != null)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Chip(
+                      label: Text(
+                        selectedAvailable > 0
+                            ? 'Disponíveis: $selectedAvailable'
+                            : 'Data lotada',
+                      ),
+                      backgroundColor: selectedAvailable > 0
+                          ? Colors.green.withValues(alpha: .14)
+                          : Colors.orange.withValues(alpha: .16),
+                    ),
+                  ),
+                if (offer['offer_type'] != null)
+                  Chip(label: Text(offer['offer_type'].toString())),
+                if ((offer['description'] ?? '').toString().isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(offer['description'].toString()),
+                  ),
+                const SizedBox(height: 8),
+                Text('Capacidade: ${offer['capacity_per_day']} pessoas/dia'),
+                if (offer['fleet_id'] != null)
+                  Text(
+                    'Frota: ${_fleet.firstWhere((v) => v['id'] == offer['fleet_id'], orElse: () => {'name': 'veículo vinculado'})['name']}',
+                  ),
+                if (fuelLiters > 0)
+                  Text(
+                    'Combustível estimado: ${fuelLiters.toStringAsFixed(0)} L/passeio',
+                  ),
+                Text(
+                  price == 0
+                      ? 'Realize a cotação com o parceiro'
+                      : 'A partir de R\$ ${price.toStringAsFixed(2)}',
+                ),
+                if (!widget.managementMode || !_isManager)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton.icon(
+                      onPressed: () => widget.managementMode
+                          ? _createReservation(offer, staff: true)
+                          : _openReservation(offer),
+                      icon: const Icon(Icons.calendar_month),
+                      label: Text(
+                        widget.managementMode
+                            ? 'Criar reserva'
+                            : 'Pré-reservar',
+                      ),
+                    ),
+                  ),
+                if (_canGenerateAffiliateLink)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: () => _generateAffiliateLink(offer),
+                      icon: const Icon(Icons.share_outlined),
+                      label: const Text('Gerar link de afiliado'),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    if (_reservations.isNotEmpty) {
+      children.add(const Divider(height: 32));
+      children.add(
+        Text(
+          widget.managementMode ? 'Solicitações recebidas' : 'Minhas reservas',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+      );
+      children.addAll(
+        _reservations.map(
+          (r) => ListTile(
+            title: Text(r['offer_name']?.toString() ?? 'Passeio'),
+            subtitle: Text(
+              '${r['reservation_number'] ?? r['id']} · ${r['customer_name'] ?? 'Cliente'}\n'
+              '${r['scheduled_date']} · ${r['status']} · ${r['party_size']} pessoa(s)\n'
+              'Valor confirmado: R\$ ${r['agreed_amount'] ?? 0}',
+            ),
+            isThreeLine: true,
+            trailing: r['status'] == 'pending_whatsapp'
+                ? widget.managementMode
+                      ? TextButton(
+                          onPressed: () => _confirmReservation(r),
+                          child: const Text('Confirmar'),
+                        )
+                      : null
+                : r['status'] == 'pending_payment' && !widget.managementMode
+                ? FilledButton(
+                    onPressed: () => _payReservation(r),
+                    child: const Text('Pagar'),
+                  )
+                : null,
+          ),
+        ),
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          widget.managementMode
+              ? 'Gestão de serviços turísticos'
+              : 'Passeios e experiências',
+        ),
+        actions: [
+          if (widget.managementMode && _isManager)
+            IconButton(
+              onPressed: _createOffer,
+              icon: const Icon(Icons.add_business),
+              tooltip: 'Novo passeio',
+            ),
+          if (widget.managementMode && _isManager)
+            IconButton(
+              onPressed: _configureCommissions,
+              icon: const Icon(Icons.percent),
+              tooltip: 'Comissões',
+            ),
+          if (widget.managementMode && _isManager)
+            IconButton(
+              onPressed: _showCommissionReport,
+              icon: const Icon(Icons.bar_chart),
+              tooltip: 'Relatório de comissões',
+            ),
+          if (widget.managementMode && _isManager)
+            IconButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const TourismOperationsPage(),
+                ),
+              ),
+              icon: const Icon(Icons.event_note_outlined),
+              tooltip: 'Operação diária',
+            ),
+          if (widget.managementMode && _isManager)
+            IconButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const TourismFleetPage()),
+              ),
+              icon: const Icon(Icons.directions_boat_outlined),
+              tooltip: 'Frota e manutenção',
+            ),
+          if (widget.managementMode)
+            IconButton(
+              onPressed: _createStaffReservation,
+              icon: const Icon(Icons.event_available_outlined),
+              tooltip: 'Criar reserva para cliente',
+            ),
+          IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
+        ],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+          ? Center(child: Text(_error!))
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: children,
+              ),
+            ),
+    );
+  }
+}
+
+class _InfoPill extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  const _InfoPill({required this.icon, required this.text});
+  @override
+  Widget build(BuildContext context) => Chip(
+    avatar: Icon(icon, size: 16),
+    label: Text(text, overflow: TextOverflow.ellipsis),
+  );
+}

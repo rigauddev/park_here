@@ -11,11 +11,7 @@ import '../providers/auth_provider.dart';
 
 enum RegisterAccountType { customer, partner }
 
-enum PartnerServiceType {
-  parking,
-  vehicleRental,
-  tourGuide,
-}
+enum PartnerServiceType { parking, vehicleRental, tourGuide, tourismCompany }
 
 class RegisterPage extends ConsumerStatefulWidget {
   final RegisterAccountType initialType;
@@ -69,6 +65,8 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
         return 'vehicle_rental';
       case PartnerServiceType.tourGuide:
         return 'tour_guide';
+      case PartnerServiceType.tourismCompany:
+        return 'tourism_company';
     }
   }
 
@@ -154,7 +152,8 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                               borderRadius: BorderRadius.circular(14),
                             ),
                           ),
-                          onPressed: isLoading || (isPartner && serviceType == null)
+                          onPressed:
+                              isLoading || (isPartner && serviceType == null)
                               ? null
                               : _submit,
                           child: isLoading
@@ -242,6 +241,10 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
               value: PartnerServiceType.tourGuide,
               child: Text("Guia turístico / Tourist guide"),
             ),
+            DropdownMenuItem(
+              value: PartnerServiceType.tourismCompany,
+              child: Text("Serviços turísticos / Passeios"),
+            ),
           ],
           onChanged: (value) {
             if (value != null) setState(() => serviceType = value);
@@ -250,74 +253,76 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
         if (serviceType == null)
           const Padding(
             padding: EdgeInsets.only(top: 16),
-            child: Text('Selecione o módulo para carregar o cadastro correspondente.'),
+            child: Text(
+              'Selecione o módulo para carregar o cadastro correspondente.',
+            ),
           ),
         if (serviceType != null) ...[
-        const SizedBox(height: 12),
-        _field(companyNameController, "Nome da empresa"),
-        DropdownButtonFormField<String>(
-          initialValue: documentType,
-          decoration: const InputDecoration(
-            labelText: "Documento do parceiro / Partner document",
-            border: OutlineInputBorder(),
+          const SizedBox(height: 12),
+          _field(companyNameController, "Nome da empresa"),
+          DropdownButtonFormField<String>(
+            initialValue: documentType,
+            decoration: const InputDecoration(
+              labelText: "Documento do parceiro / Partner document",
+              border: OutlineInputBorder(),
+            ),
+            items: const [
+              DropdownMenuItem(value: 'cnpj', child: Text('CNPJ')),
+              DropdownMenuItem(value: 'cpf', child: Text('CPF')),
+            ],
+            onChanged: (value) {
+              if (value != null) setState(() => documentType = value);
+            },
           ),
-          items: const [
-            DropdownMenuItem(value: 'cnpj', child: Text('CNPJ')),
-            DropdownMenuItem(value: 'cpf', child: Text('CPF')),
-          ],
-          onChanged: (value) {
-            if (value != null) setState(() => documentType = value);
-          },
-        ),
-        const SizedBox(height: 12),
-        _field(
-          documentController,
-          documentType == 'cnpj' ? "CNPJ" : "CPF",
-          keyboardType: TextInputType.number,
-        ),
-        _field(responsibleNameController, "Responsável legal"),
-        _field(
-          phoneController,
-          "Telefone de contato / Contact phone",
-          keyboardType: TextInputType.phone,
-        ),
-        SwitchListTile(
-          value: hasInsurance,
-          onChanged: (value) => setState(() => hasInsurance = value),
-          title: const Text("Estabelecimento possui seguro?"),
-          contentPadding: EdgeInsets.zero,
-        ),
-        if (hasInsurance)
-          _field(insuranceCompanyController, "Qual seguradora/apólice?"),
-        _field(websiteController, "Site"),
-        const SizedBox(height: 8),
-        _partnerDocumentPicker(
-          'alvara',
-          documentType == 'cnpj'
-              ? 'Alvará (obrigatório para CNPJ)'
-              : 'Alvará (opcional)',
-        ),
-        DropdownButtonFormField<String>(
-          initialValue: personalDocumentType,
-          decoration: const InputDecoration(
-            labelText: 'Documento do responsável',
-            border: OutlineInputBorder(),
+          const SizedBox(height: 12),
+          _field(
+            documentController,
+            documentType == 'cnpj' ? "CNPJ" : "CPF",
+            keyboardType: TextInputType.number,
           ),
-          items: const [
-            DropdownMenuItem(value: 'rg', child: Text('RG')),
-            DropdownMenuItem(value: 'cnh', child: Text('CNH')),
-          ],
-          onChanged: (value) {
-            if (value != null) setState(() => personalDocumentType = value);
-          },
-        ),
-        const SizedBox(height: 10),
-        _partnerDocumentPicker('personal', 'RG ou CNH (obrigatório)'),
-        if (hasInsurance)
+          _field(responsibleNameController, "Responsável legal"),
+          _field(
+            phoneController,
+            "Telefone de contato / Contact phone",
+            keyboardType: TextInputType.phone,
+          ),
+          SwitchListTile(
+            value: hasInsurance,
+            onChanged: (value) => setState(() => hasInsurance = value),
+            title: const Text("Estabelecimento possui seguro?"),
+            contentPadding: EdgeInsets.zero,
+          ),
+          if (hasInsurance)
+            _field(insuranceCompanyController, "Qual seguradora/apólice?"),
+          _field(websiteController, "Site"),
+          const SizedBox(height: 8),
           _partnerDocumentPicker(
-            'insurance_policy',
-            'Documento do seguro (obrigatório)',
+            'alvara',
+            documentType == 'cnpj'
+                ? 'Alvará (obrigatório para CNPJ)'
+                : 'Alvará (opcional)',
           ),
+          DropdownButtonFormField<String>(
+            initialValue: personalDocumentType,
+            decoration: const InputDecoration(
+              labelText: 'Documento do responsável',
+              border: OutlineInputBorder(),
+            ),
+            items: const [
+              DropdownMenuItem(value: 'rg', child: Text('RG')),
+              DropdownMenuItem(value: 'cnh', child: Text('CNH')),
+            ],
+            onChanged: (value) {
+              if (value != null) setState(() => personalDocumentType = value);
+            },
+          ),
+          const SizedBox(height: 10),
+          _partnerDocumentPicker('personal', 'RG ou CNH (obrigatório)'),
+          if (hasInsurance)
+            _partnerDocumentPicker(
+              'insurance_policy',
+              'Documento do seguro (obrigatório)',
+            ),
         ],
       ],
     );

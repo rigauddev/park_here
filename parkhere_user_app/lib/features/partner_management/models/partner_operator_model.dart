@@ -7,6 +7,7 @@ class PartnerOperatorModel {
   final String role;
   final List<String> permissions;
   final bool isActive;
+  final bool requiresShift;
   final DateTime createdAt;
 
   const PartnerOperatorModel({
@@ -18,6 +19,7 @@ class PartnerOperatorModel {
     required this.role,
     required this.permissions,
     required this.isActive,
+    required this.requiresShift,
     required this.createdAt,
   });
 
@@ -34,6 +36,7 @@ class PartnerOperatorModel {
           item as String,
       ],
       isActive: json['is_active'] as bool? ?? true,
+      requiresShift: json['requires_shift'] as bool? ?? true,
       createdAt: DateTime.parse(json['created_at'] as String),
     );
   }

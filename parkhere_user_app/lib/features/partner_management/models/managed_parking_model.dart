@@ -75,6 +75,7 @@ class ManagedParkingServiceModel {
 
 class ManagedParkingModel {
   final int arrivalToleranceMinutes;
+  final bool checkinGeolocationRequired;
   final String? id;
   final String name;
   final String address;
@@ -109,6 +110,7 @@ class ManagedParkingModel {
 
   const ManagedParkingModel({
     this.arrivalToleranceMinutes = 15,
+    this.checkinGeolocationRequired = true,
     this.id,
     required this.name,
     required this.address,
@@ -145,6 +147,8 @@ class ManagedParkingModel {
   factory ManagedParkingModel.fromJson(Map<String, dynamic> json) {
     return ManagedParkingModel(
       arrivalToleranceMinutes: json['arrival_tolerance_minutes'] as int? ?? 15,
+      checkinGeolocationRequired:
+          json['checkin_geolocation_required'] as bool? ?? true,
       id: json['id'] as String?,
       name: json['name'] as String,
       address: json['address'] as String,
@@ -214,6 +218,7 @@ class ManagedParkingModel {
       'lat': lat,
       'lng': lng,
       'arrival_tolerance_minutes': arrivalToleranceMinutes,
+      'checkin_geolocation_required': checkinGeolocationRequired,
       'total_spots': totalSpots,
       'available_spots': availableSpots,
       'covered_spots': coveredSpots,

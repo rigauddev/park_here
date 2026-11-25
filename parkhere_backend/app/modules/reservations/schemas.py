@@ -84,6 +84,7 @@ class ReservationResponse(BaseModel):
     parking_lat: float | None = None
     parking_lng: float | None = None
     parking_city: str | None = None
+    parking_checkin_geolocation_required: bool = True
     status: str
     checked_in_at: str | None = None
     checked_out_at: str | None = None

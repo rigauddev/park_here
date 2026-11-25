@@ -68,21 +68,24 @@ class PaymentService:
             raise HTTPException(status_code=500, detail="Transação de pagamento não criada")
         reservation = await _get_reservation(db, reservation_id)
         payer = await db.scalar(select(User).where(User.id == reservation.user_id))
+        if payer is None or not payer.email:
+            raise HTTPException(
+                status_code=422,
+                detail="O pagador precisa ter um e-mail válido para o Checkout Transparente",
+            )
         payload = {
             "type": "online",
-            "total_amount": round(float(transaction.gross_amount), 2),
+            "total_amount": f"{float(transaction.gross_amount):.2f}",
             "external_reference": transaction.external_reference,
             "processing_mode": "manual",
             "expiration_time": "PT2H",
-            "description": f"ParkHere - reserva {reservation.id}",
             "items": [{
-                "title": f"ParkHere - reserva {reservation.id}",
+                "title": f"ServiceHub - reserva {reservation.id}",
                 "quantity": 1,
                 "unit_price": f"{float(transaction.gross_amount):.2f}",
             }],
-            "payer": {"email": payer.email} if payer and payer.email else None,
+            "payer": {"email": payer.email},
         }
-        payload = {key: value for key, value in payload.items() if value is not None}
         idempotency_key = f"parkhere:{transaction.id}:{data.method}"[:128]
         try:
             order = await MercadoPagoClient().create_order(payload, idempotency_key)

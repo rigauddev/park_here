@@ -3,7 +3,7 @@ import binascii
 import json
 import re
 from uuid import uuid4
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from math import ceil
 from zoneinfo import ZoneInfo
 
@@ -33,10 +33,12 @@ from app.modules.partners.models import PartnerProfile
 from app.modules.partners.guide_models import GuideParkingLink, GuideReview
 from app.modules.partners.guide_service_models import GuideService
 from app.modules.partners.operator_assignment_models import OperatorParkingAssignment, OperatorWorkShift
+from app.modules.partners.operator_service_assignment_models import OperatorServiceAssignment
 from app.modules.partners.cash_session_models import PartnerCashSession, PartnerCashBleed
 from app.modules.partners.financial_models import FinancialCostCenter, FinancialEntry
 from app.modules.partners.permission_profile_models import PartnerPermissionProfile
 from app.modules.partners.work_schedule_models import OperatorWorkProfile, OperatorScheduleHistory
+from app.modules.partners.hr_models import AttendanceRecord, VacationPlan
 from app.modules.partners.operator_package_models import OperatorPackageRequest
 from app.modules.platform_fees.models import PartnerFeatureEntitlement, PartnerFeatureRequest
 from app.modules.platform_fees.models import AdminAuditLog
@@ -44,6 +46,8 @@ from app.modules.platform_fees.feature_catalog import feature_by_key, features_f
 from app.modules.tenants.models.tenant_models import Tenant
 from app.modules.partners.document_models import PartnerDocument
 from app.modules.rentals.models import RentalCompany, RentalReservation
+from app.modules.sports_fields.models import SportsField
+from app.modules.tourism.models import TourismReservation, TourismUnit
 from app.modules.payments.models import PartnerPaymentAccount, PartnerFeeDebt, PartnerFeeSettlement, PaymentTransaction
 from app.modules.reservations.service import (
     calculate_checkout_excess,
@@ -56,6 +60,117 @@ from app.modules.users.models.user_model import User
 from app.modules.users.models.user_model_role_enum import UserRoleEnum
 
 router = APIRouter(prefix="/partners", tags=["Partners"])
+
+
+class VacationPlanInput(BaseModel):
+    operator_id: str
+    start_date: date
+    end_date: date
+    notes: str | None = None
+
+
+class AttendanceInput(BaseModel):
+    operator_id: str | None = None
+    service_type: str = "parking"
+    service_unit_id: str | None = None
+    action: str = Field(default="checkin", pattern=r"^(checkin|checkout)$")
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    notes: str | None = None
+
+
+def _hr_manager(user: User) -> bool:
+    return user.role in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN}
+
+
+@router.get("/hr/vacation-plans")
+async def list_vacation_plans(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _ensure_partner_user(current_user)
+    stmt = select(VacationPlan).where(VacationPlan.tenant_id == current_user.tenant_id)
+    if current_user.role == UserRoleEnum.OPERATOR:
+        stmt = stmt.where(VacationPlan.operator_id == current_user.id)
+    rows = (await db.scalars(stmt.order_by(VacationPlan.start_date))).all()
+    return [{
+        "id": row.id, "operator_id": row.operator_id,
+        "start_date": row.start_date.isoformat(), "end_date": row.end_date.isoformat(),
+        "status": row.status, "notes": row.notes,
+    } for row in rows]
+
+
+@router.post("/hr/vacation-plans", status_code=201)
+async def create_vacation_plan(
+    data: VacationPlanInput,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if not _hr_manager(current_user):
+        raise HTTPException(status_code=403, detail="Somente o gestor pode criar planos de férias")
+    if data.end_date < data.start_date:
+        raise HTTPException(status_code=422, detail="A data final deve ser posterior à inicial")
+    operator = await db.scalar(select(User).where(
+        User.id == data.operator_id, User.tenant_id == current_user.tenant_id,
+    ))
+    if operator is None:
+        raise HTTPException(status_code=404, detail="Operador não encontrado no parceiro")
+    conflict = await db.scalar(select(VacationPlan).where(
+        VacationPlan.operator_id == data.operator_id,
+        VacationPlan.status == "planned",
+        VacationPlan.start_date <= data.end_date,
+        VacationPlan.end_date >= data.start_date,
+    ))
+    if conflict:
+        raise HTTPException(status_code=409, detail="Já existe férias planejadas neste período")
+    row = VacationPlan(tenant_id=current_user.tenant_id, created_by=current_user.id, **data.model_dump())
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return {"id": row.id, "operator_id": row.operator_id, "start_date": row.start_date.isoformat(),
+            "end_date": row.end_date.isoformat(), "status": row.status, "notes": row.notes}
+
+
+@router.get("/hr/attendance")
+async def list_attendance(
+    operator_id: str | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _ensure_partner_user(current_user)
+    target = operator_id if _hr_manager(current_user) and operator_id else current_user.id
+    rows = (await db.scalars(select(AttendanceRecord).where(
+        AttendanceRecord.tenant_id == current_user.tenant_id,
+        AttendanceRecord.operator_id == target,
+    ).order_by(AttendanceRecord.occurred_at.desc()).limit(200))).all()
+    return [{"id": row.id, "operator_id": row.operator_id, "service_type": row.service_type,
+             "service_unit_id": row.service_unit_id, "action": row.action,
+             "occurred_at": row.occurred_at.isoformat(), "latitude": row.latitude,
+             "longitude": row.longitude, "notes": row.notes} for row in rows]
+
+
+@router.post("/hr/attendance", status_code=201)
+async def register_attendance(
+    data: AttendanceInput,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _ensure_partner_user(current_user)
+    target = data.operator_id if _hr_manager(current_user) and data.operator_id else current_user.id
+    if target != current_user.id and not _hr_manager(current_user):
+        raise HTTPException(status_code=403, detail="Sem permissão para registrar ponto de outro usuário")
+    operator = await db.scalar(select(User).where(User.id == target, User.tenant_id == current_user.tenant_id))
+    if operator is None:
+        raise HTTPException(status_code=404, detail="Operador não encontrado no parceiro")
+    row = AttendanceRecord(tenant_id=current_user.tenant_id, operator_id=target,
+                           service_type=data.service_type, service_unit_id=data.service_unit_id,
+                           action=data.action, occurred_at=datetime.now(ZoneInfo("America/Sao_Paulo")),
+                           latitude=data.latitude, longitude=data.longitude, notes=data.notes)
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return {"id": row.id, "operator_id": row.operator_id, "action": row.action,
+            "occurred_at": row.occurred_at.isoformat(), "message": "Ponto registrado com sucesso"}
 
 PARTNER_DOCUMENT_TYPES = {'alvara', 'rg', 'cnh', 'insurance_policy'}
 
@@ -125,6 +240,7 @@ class PartnerOperatorCreateRequest(BaseModel):
     password: str
     accepted_terms: bool
     permissions: list[str] | None = None
+    requires_shift: bool = True
 
     @field_validator("cpf")
     @classmethod
@@ -144,6 +260,13 @@ class OperatorPackageRequestCreate(BaseModel):
 class OperatorParkingAssignmentRequest(BaseModel):
     parking_ids: list[str]
 
+class OperatorServiceUnitAssignment(BaseModel):
+    service_type: str = Field(min_length=2, max_length=40)
+    service_unit_id: str
+
+class OperatorServiceAssignmentRequest(BaseModel):
+    service_units: list[OperatorServiceUnitAssignment] = Field(default_factory=list)
+
 class PermissionProfileRequest(BaseModel):
     name: str = Field(min_length=2, max_length=100)
     permissions: list[str] = Field(default_factory=list)
@@ -156,6 +279,7 @@ class OperatorShiftRequest(BaseModel):
     operator_id: str | None = None
     parking_id: str | None = None
     rental_company_id: str | None = None
+    tourism_unit_id: str | None = None
     service_type: str = 'parking'
     starts_at: datetime
     ends_at: datetime
@@ -202,12 +326,15 @@ class CostCenterRequest(BaseModel):
 
 class FinancialEntryRequest(BaseModel):
     parking_id: str | None = None
+    service_type: str | None = Field(default=None, max_length=40)
+    service_unit_id: str | None = Field(default=None, max_length=36)
     cost_center_id: str | None = None
     entry_type: str = Field(pattern="^(income|expense)$")
     category: str = Field(min_length=2, max_length=80)
     description: str = Field(min_length=2, max_length=255)
     amount: float = Field(gt=0)
     payment_method: str = "cash"
+    account_name: str | None = Field(default=None, max_length=120)
     entry_date: datetime | None = None
     notes: str | None = None
 
@@ -217,7 +344,9 @@ class FeatureActivationRequest(BaseModel):
     billing_period: str = "monthly"
 
 class ShiftSuggestionRequest(BaseModel):
-    parking_id: str
+    parking_id: str | None = None
+    tourism_unit_id: str | None = None
+    service_type: str = 'parking'
     operator_ids: list[str]
     starts_on: datetime
     ends_on: datetime
@@ -237,6 +366,11 @@ class PartnerOperatorResponse(BaseModel):
     permissions: list[str]
     is_active: bool
     created_at: str
+    requires_shift: bool = True
+
+
+class OperatorShiftRequirementRequest(BaseModel):
+    requires_shift: bool
 
 
 class GuideCommissionRequest(BaseModel):
@@ -373,6 +507,12 @@ async def get_my_partner_profile(
     service_types = {profile.service_type} if profile and profile.service_type else set()
     if has_rental_service:
         service_types.add('vehicle_rental')
+    has_tourism_service = bool(await db.scalar(select(func.count(TourismUnit.id)).where(
+        TourismUnit.tenant_id == current_user.tenant_id,
+        TourismUnit.is_active.is_(True),
+    )) or 0)
+    if has_tourism_service:
+        service_types.add('tourism_company')
 
     payment_result = await db.execute(
         select(PartnerPaymentAccount)
@@ -465,6 +605,15 @@ async def get_my_partner_profile(
             .join(User, User.id == GuideService.guide_user_id)
             .where(User.tenant_id == current_user.tenant_id)
         ) or 0)
+    elif profile and profile.service_type == 'sports_field':
+        service_count = int(await db.scalar(
+            select(func.count(SportsField.id))
+            .join(Parking, Parking.id == SportsField.parking_id)
+            .where(
+                Parking.tenant_id == current_user.tenant_id,
+                SportsField.is_active.is_(True),
+            )
+        ) or 0)
     approved_requests = (await db.scalars(select(PartnerFeatureRequest).where(
         PartnerFeatureRequest.tenant_id == current_user.tenant_id,
         PartnerFeatureRequest.status.in_(['approved', 'payment_received']),
@@ -525,11 +674,29 @@ async def get_my_partner_profile(
             OperatorWorkShift.ends_at >= now,
         ))).all())
         rental_rows = [row for row in rental_rows if row.id in active_rental_ids]
+    tourism_rows = (await db.scalars(select(TourismUnit).where(
+        TourismUnit.tenant_id == current_user.tenant_id,
+        TourismUnit.is_active.is_(True),
+    ).order_by(TourismUnit.created_at))).all()
+    if current_user.role == UserRoleEnum.OPERATOR:
+        now = _now_schedule_local()
+        active_tourism_ids = set((await db.scalars(select(OperatorWorkShift.tourism_unit_id).where(
+            OperatorWorkShift.operator_id == current_user.id,
+            OperatorWorkShift.service_type.in_(['tourism_company', 'tourism']),
+            OperatorWorkShift.starts_at <= now,
+            OperatorWorkShift.ends_at >= now,
+        ))).all())
+        tourism_rows = [row for row in tourism_rows if row.id in active_tourism_ids]
     matrix_parking_id = parking_rows[0].id if parking_rows else None
+    primary_unit_service_type = profile.service_type if profile else 'parking'
     service_units = [
         {
             'id': row.id,
-            'service_type': 'parking',
+            'service_type': (
+                'sports_field'
+                if primary_unit_service_type == 'sports_field'
+                else 'parking'
+            ),
             'name': row.name,
             'unit_kind': 'matrix' if row.id == matrix_parking_id else 'branch',
             'parent_unit_id': None,
@@ -546,6 +713,16 @@ async def get_my_partner_profile(
             'is_active': bool(row.is_active),
         }
         for row in rental_rows
+    ] + [
+        {
+            'id': row.id,
+            'service_type': 'tourism_company',
+            'name': row.name,
+            'unit_kind': row.unit_kind,
+            'parent_unit_id': row.parent_unit_id,
+            'is_active': bool(row.is_active),
+        }
+        for row in tourism_rows
     ]
 
     return {
@@ -1385,6 +1562,7 @@ async def list_partner_reservations(
         payload.append({
             "id": reservation.id,
             "parking_name": parking.name,
+            "service_type": "parking",
             "customer_name": customer.name if customer else ("Cliente avulso" if reservation.walk_in_plate else "Cliente nao informado"),
             "customer_phone": reservation.walk_in_phone or (customer.phone if customer else None),
             "created_by_name": created_by.name if created_by else None,
@@ -1423,8 +1601,19 @@ async def get_partner_financial_report(
     current_user: User = Depends(get_current_user),
 ):
     """Finance Pro report: manager-only and protected by admin entitlement."""
-    await _ensure_parking_partner(db, current_user)
+    # Finance is a partner capability shared by parking, rental and sports
+    # units; it must not be restricted to the legacy parking profile.
+    await _ensure_partner_manager(db, current_user)
     await _ensure_partner_feature(db, current_user, 'financial_management')
+    # O relatório legado de reservas é específico do estacionamento. Parceiros
+    # turísticos/locadoras usam o resumo consolidado e não devem receber o
+    # erro "Parking partner required" ao abrir o Financeiro.
+    has_parking = await db.scalar(select(Parking.id).where(
+        Parking.tenant_id == current_user.tenant_id,
+        Parking.is_active.is_(True),
+    ).limit(1))
+    if has_parking is None:
+        return []
     return await list_partner_reservations(db, current_user)
 
 
@@ -1442,7 +1631,9 @@ async def get_partner_financial_summary(
     """Aggregated financial summary separating parking, convenience and manual entries.
     Defaults to the current month if no period or dates are specified.
     """
-    await _ensure_parking_partner(db, current_user)
+    # The summary is consolidated by tenant and can be filtered by service.
+    # Rental managers therefore use the same endpoint as parking managers.
+    await _ensure_partner_manager(db, current_user)
     await _ensure_partner_feature(db, current_user, 'financial_management')
 
     now = datetime.utcnow()
@@ -1513,6 +1704,22 @@ async def get_partner_financial_summary(
     rental_fees = sum(float(r.platform_fee_amount or 0) for r in rental_paid)
     rental_net = round(rental_revenue - rental_refunds - rental_fees, 2)
 
+    tourism_query = select(TourismReservation).where(
+        TourismReservation.tenant_id == current_user.tenant_id,
+    )
+    if start_time:
+        tourism_query = tourism_query.where(TourismReservation.created_at >= start_time)
+    if end_time:
+        tourism_query = tourism_query.where(TourismReservation.created_at <= end_time)
+    tourism_reservations = [] if service_type not in (None, "tourism", "tourism_company") else (await db.scalars(tourism_query)).all()
+    tourism_paid = [r for r in tourism_reservations if r.payment_status == "paid"]
+    tourism_cancelled = [r for r in tourism_reservations if r.status in {"cancelled", "expired"}]
+    tourism_pre = [r for r in tourism_reservations if r.status in {"pending_whatsapp", "pending_payment", "waitlist"}]
+    tourism_revenue = sum(float(r.agreed_amount or 0) for r in tourism_paid)
+    tourism_affiliate = sum(float(r.affiliate_commission_amount or 0) for r in tourism_paid)
+    tourism_operator = sum(float(r.operator_commission_amount or 0) for r in tourism_paid)
+    tourism_net = round(tourism_revenue - tourism_affiliate - tourism_operator, 2)
+
     # 3. Convenience sales query
     conv_query = select(ParkingConvenienceSale).where(
         ParkingConvenienceSale.tenant_id == current_user.tenant_id
@@ -1562,7 +1769,7 @@ async def get_partner_financial_summary(
     # 6. Consolidated totals. Rental is intentionally additive and never
     # mixed into the parking/convenience buckets, so matrix/branch reports
     # can reconcile each service independently.
-    total_gross = round(parking_revenue + rental_revenue + conv_revenue + manual_income_total, 2)
+    total_gross = round(parking_revenue + rental_revenue + tourism_revenue + conv_revenue + manual_income_total, 2)
     total_refunds = round(parking_refunds + rental_refunds + conv_cancelled_amount, 2)
     total_expenses = round(manual_expense_total, 2)
     total_fees = round(parking_fees + rental_fees, 2)
@@ -1601,6 +1808,16 @@ async def get_partner_financial_summary(
             "platform_fees": round(rental_fees, 2),
             "net_revenue": rental_net,
             "average_ticket": round(rental_revenue / len(rental_paid), 2) if rental_paid else 0.0,
+        },
+        "tourism": {
+            "paid_count": len(tourism_paid),
+            "pre_reservation_count": len(tourism_pre),
+            "cancelled_count": len(tourism_cancelled),
+            "gross_revenue": round(tourism_revenue, 2),
+            "affiliate_commissions": round(tourism_affiliate, 2),
+            "operator_commissions": round(tourism_operator, 2),
+            "net_revenue": tourism_net,
+            "average_ticket": round(tourism_revenue / len(tourism_paid), 2) if tourism_paid else 0.0,
         },
         "manual_entries": {
             "income_count": len(manual_incomes),
@@ -1647,7 +1864,7 @@ async def list_cost_centers(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    await _ensure_parking_partner(db, current_user)
+    await _ensure_partner_manager(db, current_user)
     await _ensure_partner_feature(db, current_user, 'financial_management')
 
     rows = (await db.scalars(
@@ -1751,7 +1968,7 @@ async def list_financial_entries(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    await _ensure_parking_partner(db, current_user)
+    await _ensure_partner_manager(db, current_user)
     await _ensure_partner_feature(db, current_user, 'financial_management')
 
     now = datetime.utcnow()
@@ -1791,6 +2008,9 @@ async def list_financial_entries(
             "description": entry.description,
             "amount": entry.amount,
             "payment_method": entry.payment_method,
+            "account_name": entry.account_name,
+            "service_type": entry.service_type,
+            "service_unit_id": entry.service_unit_id,
             "entry_date": entry.entry_date.isoformat() if entry.entry_date else None,
             "status": entry.status,
             "notes": entry.notes,
@@ -1810,13 +2030,15 @@ async def create_financial_entry(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    await _ensure_parking_partner(db, current_user)
+    await _ensure_partner_manager(db, current_user)
     await _ensure_partner_feature(db, current_user, 'financial_management')
 
     entry_date = data.entry_date or datetime.utcnow()
     entry = FinancialEntry(
         tenant_id=current_user.tenant_id,
         parking_id=data.parking_id,
+        service_type=data.service_type,
+        service_unit_id=data.service_unit_id,
         cost_center_id=data.cost_center_id,
         created_by_id=current_user.id,
         created_by_name=current_user.name,
@@ -1825,6 +2047,7 @@ async def create_financial_entry(
         description=data.description.strip(),
         amount=round(data.amount, 2),
         payment_method=data.payment_method,
+        account_name=data.account_name.strip() if data.account_name else None,
         entry_date=entry_date,
         status="completed",
         notes=data.notes.strip() if data.notes else None,
@@ -1841,6 +2064,9 @@ async def create_financial_entry(
         "description": entry.description,
         "amount": entry.amount,
         "payment_method": entry.payment_method,
+        "account_name": entry.account_name,
+        "service_type": entry.service_type,
+        "service_unit_id": entry.service_unit_id,
         "entry_date": entry.entry_date.isoformat(),
         "status": entry.status,
         "cost_center_id": entry.cost_center_id,
@@ -2291,6 +2517,7 @@ async def create_partner_operator(
         email_verified=True,
         role=UserRoleEnum.OPERATOR,
         permissions=json.dumps(permissions),
+        requires_shift=data.requires_shift,
     )
     db.add(operator)
     await db.commit()
@@ -2377,6 +2604,27 @@ async def upload_operator_package_receipt(
     await db.commit()
     return _operator_package_payload(item)
 
+@router.put("/operators/{operator_id}/shift-requirement")
+async def set_operator_shift_requirement(
+    operator_id: str,
+    data: OperatorShiftRequirementRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _ensure_partner_manager(db, current_user)
+    await _ensure_partner_feature(db, current_user, "team_management")
+    operator = await db.scalar(select(User).where(
+        User.id == operator_id,
+        User.tenant_id == current_user.tenant_id,
+        User.role == UserRoleEnum.OPERATOR,
+    ))
+    if operator is None:
+        raise HTTPException(status_code=404, detail="Operador não encontrado")
+    operator.requires_shift = data.requires_shift
+    await db.commit()
+    return {"operator_id": operator.id, "requires_shift": operator.requires_shift}
+
+
 @router.get("/operators/{operator_id}/parkings")
 async def operator_parkings(operator_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     await _ensure_partner_manager(db, current_user)
@@ -2401,6 +2649,85 @@ async def assign_operator_parkings(operator_id: str, data: OperatorParkingAssign
     await db.commit()
     saved = (await db.scalars(select(OperatorParkingAssignment.parking_id).where(OperatorParkingAssignment.operator_id == operator_id))).all()
     return {"operator_id": operator_id, "parking_ids": saved}
+
+
+@router.get("/operators/{operator_id}/service-units")
+async def operator_service_units(
+    operator_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _ensure_partner_manager(db, current_user)
+    await _ensure_partner_feature(db, current_user, "team_management")
+    operator = await db.scalar(select(User).where(
+        User.id == operator_id,
+        User.tenant_id == current_user.tenant_id,
+        User.role == UserRoleEnum.OPERATOR,
+    ))
+    if operator is None:
+        raise HTTPException(status_code=404, detail="Operador não encontrado")
+    rows = (await db.scalars(select(OperatorServiceAssignment).where(
+        OperatorServiceAssignment.operator_id == operator_id,
+        OperatorServiceAssignment.deleted_at.is_(None),
+    ))).all()
+    result = [{"service_type": row.service_type, "service_unit_id": row.service_unit_id} for row in rows]
+    legacy_ids = (await db.scalars(select(OperatorParkingAssignment.parking_id).where(
+        OperatorParkingAssignment.operator_id == operator_id,
+    ))).all()
+    known = {(item["service_type"], item["service_unit_id"]) for item in result}
+    result.extend(
+        {"service_type": "parking", "service_unit_id": parking_id}
+        for parking_id in legacy_ids
+        if ("parking", parking_id) not in known
+    )
+    return result
+
+
+@router.put("/operators/{operator_id}/service-units")
+async def assign_operator_service_units(
+    operator_id: str,
+    data: OperatorServiceAssignmentRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _ensure_partner_manager(db, current_user)
+    await _ensure_partner_feature(db, current_user, "team_management")
+    operator = await db.scalar(select(User).where(
+        User.id == operator_id,
+        User.tenant_id == current_user.tenant_id,
+        User.role == UserRoleEnum.OPERATOR,
+    ))
+    if operator is None:
+        raise HTTPException(status_code=404, detail="Operador não encontrado")
+    requested = list({(item.service_type, item.service_unit_id) for item in data.service_units})
+    for service_type, unit_id in requested:
+        valid = False
+        if service_type in {"parking", "sports_field"}:
+            valid = await db.scalar(select(Parking.id).where(Parking.id == unit_id, Parking.tenant_id == current_user.tenant_id)) is not None
+        elif service_type == "vehicle_rental":
+            valid = await db.scalar(select(RentalCompany.id).where(RentalCompany.id == unit_id, RentalCompany.tenant_id == current_user.tenant_id)) is not None
+        elif service_type in {"tourism_company", "tour_guide"}:
+            valid = await db.scalar(select(TourismUnit.id).where(TourismUnit.id == unit_id, TourismUnit.tenant_id == current_user.tenant_id)) is not None
+        if not valid:
+            raise HTTPException(status_code=422, detail="Uma ou mais unidades não pertencem a esta empresa.")
+    await db.execute(delete(OperatorServiceAssignment).where(OperatorServiceAssignment.operator_id == operator_id))
+    # Keep the parking table synchronized because existing shift/map queries
+    # still read this legacy relation.
+    await db.execute(delete(OperatorParkingAssignment).where(OperatorParkingAssignment.operator_id == operator_id))
+    db.add_all([
+        OperatorServiceAssignment(operator_id=operator_id, service_type=service_type, service_unit_id=unit_id)
+        for service_type, unit_id in requested
+    ])
+    db.add_all([
+        OperatorParkingAssignment(operator_id=operator_id, parking_id=unit_id)
+        for service_type, unit_id in requested
+        if service_type in {"parking", "sports_field"}
+    ])
+    await db.commit()
+    return {"operator_id": operator_id, "service_units": [
+        {"service_type": service_type, "service_unit_id": unit_id}
+        for service_type, unit_id in requested
+    ]}
 
 @router.get("/cash-session")
 async def current_cash_session(
@@ -2519,10 +2846,12 @@ async def list_operator_shifts(db: AsyncSession = Depends(get_db), current_user:
         .outerjoin(User, User.id == OperatorWorkShift.operator_id)
         .outerjoin(Parking, Parking.id == OperatorWorkShift.parking_id)
         .outerjoin(RentalCompany, RentalCompany.id == OperatorWorkShift.rental_company_id)
+        .outerjoin(TourismUnit, TourismUnit.id == OperatorWorkShift.tourism_unit_id)
         .where(
             or_(Parking.tenant_id == current_user.tenant_id,
-                RentalCompany.tenant_id == current_user.tenant_id),
-            User.deleted_at.is_(None),
+                RentalCompany.tenant_id == current_user.tenant_id,
+                TourismUnit.tenant_id == current_user.tenant_id),
+            or_(OperatorWorkShift.operator_id.is_(None), User.deleted_at.is_(None)),
         )
     )
     if current_user.role == UserRoleEnum.OPERATOR:
@@ -2530,6 +2859,7 @@ async def list_operator_shifts(db: AsyncSession = Depends(get_db), current_user:
     rows = (await db.scalars(query.order_by(OperatorWorkShift.starts_at.desc()))).all()
     return [{"id": r.id, "operator_id": r.operator_id, "parking_id": r.parking_id,
              "rental_company_id": r.rental_company_id, "service_type": r.service_type,
+             "tourism_unit_id": r.tourism_unit_id,
              "starts_at": r.starts_at.isoformat(), "ends_at": r.ends_at.isoformat()} for r in rows]
 
 @router.post("/shifts", status_code=201)
@@ -2542,6 +2872,7 @@ async def create_operator_shift(data: OperatorShiftRequest, db: AsyncSession = D
     operator = await db.scalar(select(User).where(User.id == data.operator_id, User.tenant_id == current_user.tenant_id, User.role == UserRoleEnum.OPERATOR).with_for_update())
     parking = None
     rental_company = None
+    tourism_unit = None
     assigned = None
     if data.service_type == 'vehicle_rental':
         rental_company = await db.scalar(select(RentalCompany).where(
@@ -2551,12 +2882,20 @@ async def create_operator_shift(data: OperatorShiftRequest, db: AsyncSession = D
         ))
         if rental_company is None:
             raise HTTPException(status_code=422, detail="Unidade de locação inválida")
+    elif data.service_type in {'tourism_company', 'tourism'}:
+        tourism_unit = await db.scalar(select(TourismUnit).where(
+            TourismUnit.id == data.tourism_unit_id,
+            TourismUnit.tenant_id == current_user.tenant_id,
+            TourismUnit.is_active.is_(True),
+        ))
+        if tourism_unit is None:
+            raise HTTPException(status_code=422, detail="Unidade turística inválida")
     else:
         parking = await db.scalar(select(Parking).where(Parking.id == data.parking_id, Parking.tenant_id == current_user.tenant_id))
         assigned = await db.scalar(select(OperatorParkingAssignment).where(OperatorParkingAssignment.operator_id == data.operator_id, OperatorParkingAssignment.parking_id == data.parking_id)) if data.operator_id else None
         if not parking or (data.operator_id and (not operator or not assigned)):
             raise HTTPException(status_code=422, detail="Operador não está associado a este estacionamento")
-    if data.service_type == 'vehicle_rental' and data.operator_id and operator is None:
+    if data.service_type in {'vehicle_rental', 'tourism_company', 'tourism'} and data.operator_id and operator is None:
         raise HTTPException(status_code=422, detail="Operador inválido para esta unidade")
     if data.operator_id:
         await _ensure_operator_has_no_shift_conflict(db, data.operator_id, starts_at, ends_at)
@@ -2564,13 +2903,14 @@ async def create_operator_shift(data: OperatorShiftRequest, db: AsyncSession = D
         operator_id=data.operator_id,
         parking_id=parking.id if parking else None,
         rental_company_id=rental_company.id if rental_company else None,
+        tourism_unit_id=tourism_unit.id if tourism_unit else None,
         service_type=data.service_type,
         starts_at=starts_at,
         ends_at=ends_at,
     )
     db.add(shift); await db.commit(); await db.refresh(shift)
     return {"id": shift.id, "operator_id": shift.operator_id, "parking_id": shift.parking_id,
-            "rental_company_id": shift.rental_company_id, "service_type": shift.service_type,
+            "rental_company_id": shift.rental_company_id, "tourism_unit_id": shift.tourism_unit_id, "service_type": shift.service_type,
             "starts_at": shift.starts_at.isoformat(), "ends_at": shift.ends_at.isoformat()}
 
 @router.delete("/shifts/{shift_id}", status_code=204)
@@ -2581,7 +2921,8 @@ async def cancel_operator_shift(shift_id: str, db: AsyncSession = Depends(get_db
         select(OperatorWorkShift)
         .outerjoin(Parking, Parking.id == OperatorWorkShift.parking_id)
         .outerjoin(RentalCompany, RentalCompany.id == OperatorWorkShift.rental_company_id)
-        .where(OperatorWorkShift.id == shift_id, or_(Parking.tenant_id == current_user.tenant_id, RentalCompany.tenant_id == current_user.tenant_id))
+        .outerjoin(TourismUnit, TourismUnit.id == OperatorWorkShift.tourism_unit_id)
+        .where(OperatorWorkShift.id == shift_id, or_(Parking.tenant_id == current_user.tenant_id, RentalCompany.tenant_id == current_user.tenant_id, TourismUnit.tenant_id == current_user.tenant_id))
     )
     if shift is None: raise HTTPException(status_code=404, detail="Turno não encontrado")
     db.add(OperatorScheduleHistory(
@@ -2603,9 +2944,10 @@ async def update_operator_shift(shift_id: str, data: OperatorShiftUpdateRequest,
         select(OperatorWorkShift)
         .outerjoin(Parking, Parking.id == OperatorWorkShift.parking_id)
         .outerjoin(RentalCompany, RentalCompany.id == OperatorWorkShift.rental_company_id)
+        .outerjoin(TourismUnit, TourismUnit.id == OperatorWorkShift.tourism_unit_id)
         .where(
             OperatorWorkShift.id == shift_id,
-            or_(Parking.tenant_id == current_user.tenant_id, RentalCompany.tenant_id == current_user.tenant_id),
+            or_(Parking.tenant_id == current_user.tenant_id, RentalCompany.tenant_id == current_user.tenant_id, TourismUnit.tenant_id == current_user.tenant_id),
         )
     )
     if shift is None:
@@ -2705,15 +3047,22 @@ async def suggest_operator_shifts(data: ShiftSuggestionRequest, db: AsyncSession
     await _ensure_partner_feature(db, current_user, 'team_management')
     if data.ends_on < data.starts_on or not 1 <= data.daily_hours <= 24:
         raise HTTPException(status_code=422, detail="Período, operadores ou carga horária inválidos")
-    parking = await db.scalar(select(Parking).where(Parking.id == data.parking_id, Parking.tenant_id == current_user.tenant_id))
-    if parking is None: raise HTTPException(status_code=404, detail="Estacionamento não encontrado")
-    assigned = (await db.scalars(select(OperatorParkingAssignment.operator_id).where(OperatorParkingAssignment.parking_id == data.parking_id, OperatorParkingAssignment.operator_id.in_(data.operator_ids)))).all()
+    parking = None
+    tourism_unit = None
+    if data.service_type in {'tourism_company', 'tourism'}:
+        tourism_unit = await db.scalar(select(TourismUnit).where(TourismUnit.id == data.tourism_unit_id, TourismUnit.tenant_id == current_user.tenant_id, TourismUnit.is_active.is_(True)))
+        if tourism_unit is None: raise HTTPException(status_code=404, detail="Unidade turística não encontrada")
+        assigned = (await db.scalars(select(OperatorServiceAssignment.operator_id).where(OperatorServiceAssignment.service_unit_id == data.tourism_unit_id, OperatorServiceAssignment.operator_id.in_(data.operator_ids)))).all()
+    else:
+        parking = await db.scalar(select(Parking).where(Parking.id == data.parking_id, Parking.tenant_id == current_user.tenant_id))
+        if parking is None: raise HTTPException(status_code=404, detail="Estacionamento não encontrado")
+        assigned = (await db.scalars(select(OperatorParkingAssignment.operator_id).where(OperatorParkingAssignment.parking_id == data.parking_id, OperatorParkingAssignment.operator_id.in_(data.operator_ids)))).all()
     if len(assigned) != len(set(data.operator_ids)): raise HTTPException(status_code=422, detail="Todos os operadores precisam estar associados à unidade")
-    regime = data.work_regime or getattr(parking, "work_regime", "commercial") or "commercial"
+    regime = data.work_regime or getattr(parking or tourism_unit, "work_regime", "commercial") or "commercial"
     if regime not in {"commercial", "three_shifts", "24h_on_3off", "administrative_8h"}:
         raise HTTPException(status_code=422, detail="Modelo de jornada inválido")
     duration = int(data.daily_hours * 60)
-    configured_hours = json.loads(parking.operating_hours or '{}')
+    configured_hours = json.loads((parking or tourism_unit).operating_hours or '{}')
     if not configured_hours and regime not in {"three_shifts", "24h_on_3off"} and not (data.opening_time and data.closing_time):
         raise HTTPException(status_code=422, detail="Configure o funcionamento da unidade ou informe abertura e fechamento para gerar esta escala.")
     weekday_keys = ('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun')
@@ -3016,6 +3365,7 @@ def _operator_response(user: User) -> PartnerOperatorResponse:
         permissions=_user_permissions(user),
         is_active=user.is_active,
         created_at=user.created_at.isoformat() + "Z",
+        requires_shift=user.requires_shift,
     )
 
 
@@ -3063,6 +3413,9 @@ async def _ensure_operator_has_no_shift_conflict(
 async def _ensure_operator_on_parking_shift(
     db: AsyncSession, operator_id: str, parking_id: str,
 ) -> None:
+    operator = await db.get(User, operator_id)
+    if operator is not None and not operator.requires_shift:
+        return
     now = _now_schedule_local()
     shift_id = await db.scalar(select(OperatorWorkShift.id).where(
         OperatorWorkShift.operator_id == operator_id,

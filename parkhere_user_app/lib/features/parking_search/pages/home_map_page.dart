@@ -14,7 +14,7 @@ import '../../account/providers/account_provider.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../checkin_checkout/models/pre_checkin_model.dart';
 import '../../checkin_checkout/pages/route_preview_page.dart';
-import '../../rental/pages/rental_company_page.dart';
+import 'partner_services_page.dart';
 import '../../reservation/providers/pre_reservation_provider.dart';
 import '../models/map_service_model.dart';
 import '../models/parking_model.dart';
@@ -107,6 +107,12 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
       setState(
         () => userLocation = LatLng(position.latitude, position.longitude),
       );
+      ref.invalidate(mapServicesProvider);
+      // O mapa abre sempre na posição real do usuário, sem centralização
+      // implícita em Valença ou em outra cidade do seed.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) mapController.move(userLocation!, 14);
+      });
     } catch (_) {
       // Sem localização, não invente a cidade de Valença: o usuário pode
       // pesquisar qualquer cidade manualmente.
@@ -219,92 +225,117 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
     }
     if (!mounted) return;
 
+    var dialogActive = true;
+    var searchRequest = 0;
     final selected = await showDialog<String>(
       context: context,
+      barrierDismissible: false,
       builder: (context) {
-        return Dialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 20),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
-          ),
-          child: StatefulBuilder(
-            builder: (context, setDialogState) => Padding(
-              padding: const EdgeInsets.all(20),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Text(
-                      'Selecionar cidade',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: controller,
-                      textInputAction: TextInputAction.search,
-                      decoration: const InputDecoration(
-                        labelText: 'Cidade',
-                        prefixIcon: Icon(Icons.location_city_outlined),
+        return WillPopScope(
+          onWillPop: () async {
+            dialogActive = false;
+            return true;
+          },
+          child: Dialog(
+            insetPadding: const EdgeInsets.symmetric(horizontal: 20),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+            ),
+            child: StatefulBuilder(
+              builder: (context, setDialogState) => Padding(
+                padding: const EdgeInsets.all(20),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Text(
+                        'Selecionar cidade',
+                        style: Theme.of(context).textTheme.titleLarge,
                       ),
-                      onChanged: (value) async {
-                        final query = value.trim();
-                        if (query.isEmpty) {
-                          setDialogState(
-                            () => availableCities = _normalizedCityList(
-                              currentParkings,
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: controller,
+                        textInputAction: TextInputAction.search,
+                        decoration: const InputDecoration(
+                          labelText: 'Cidade',
+                          prefixIcon: Icon(Icons.location_city_outlined),
+                        ),
+                        onChanged: (value) async {
+                          final requestId = ++searchRequest;
+                          final query = value.trim();
+                          if (query.isEmpty) {
+                            if (!dialogActive || !context.mounted) return;
+                            setDialogState(
+                              () => availableCities = _normalizedCityList(
+                                currentParkings,
+                              ),
+                            );
+                            return;
+                          }
+                          try {
+                            final result = await ref.read(
+                              citySuggestionsProvider(query).future,
+                            );
+                            if (dialogActive &&
+                                context.mounted &&
+                                requestId == searchRequest) {
+                              setDialogState(() => availableCities = result);
+                            }
+                          } catch (_) {
+                            if (dialogActive &&
+                                context.mounted &&
+                                requestId == searchRequest) {
+                              setDialogState(() => availableCities = const []);
+                            }
+                          }
+                        },
+                        onSubmitted: (value) {
+                          dialogActive = false;
+                          Navigator.pop(context, value.trim());
+                        },
+                      ),
+                      const SizedBox(height: 14),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.center,
+                        children: [
+                          for (final city in availableCities)
+                            ActionChip(
+                              avatar: const Icon(
+                                Icons.place_outlined,
+                                size: 18,
+                              ),
+                              label: Text(city),
+                              onPressed: () {
+                                dialogActive = false;
+                                Navigator.pop(context, city);
+                              },
                             ),
-                          );
-                          return;
-                        }
-                        try {
-                          final result = await ref.read(
-                            citySuggestionsProvider(query).future,
-                          );
-                          if (context.mounted) {
-                            setDialogState(() => availableCities = result);
-                          }
-                        } catch (_) {
-                          if (context.mounted) {
-                            setDialogState(() => availableCities = const []);
-                          }
-                        }
-                      },
-                      onSubmitted: (value) =>
-                          Navigator.pop(context, value.trim()),
-                    ),
-                    const SizedBox(height: 14),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      alignment: WrapAlignment.center,
-                      children: [
-                        for (final city in availableCities)
-                          ActionChip(
-                            avatar: const Icon(Icons.place_outlined, size: 18),
-                            label: Text(city),
-                            onPressed: () => Navigator.pop(context, city),
+                        ],
+                      ),
+                      if (availableCities.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 10),
+                          child: Text(
+                            'Nenhuma cidade com serviço ativo. Você pode buscar outra cidade.',
                           ),
-                      ],
-                    ),
-                    if (availableCities.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 10),
-                        child: Text(
-                          'Nenhuma cidade com estacionamento ativo. Você pode buscar outra cidade.',
+                        ),
+                      const SizedBox(height: 18),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.icon(
+                          onPressed: () {
+                            dialogActive = false;
+                            Navigator.pop(context, controller.text.trim());
+                          },
+                          icon: const Icon(Icons.search),
+                          label: const Text('Buscar'),
                         ),
                       ),
-                    const SizedBox(height: 18),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        onPressed: () =>
-                            Navigator.pop(context, controller.text.trim()),
-                        icon: const Icon(Icons.search),
-                        label: const Text('Buscar'),
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -361,31 +392,141 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
       mapController.move(cityCenter, 12);
       return;
     }
+    if (!mounted) return;
     await ApiFeedback.show(
       context,
-      'Nenhum estacionamento ativo foi encontrado em "$normalizedCity". Tente outra cidade.',
+      'Nenhum serviço ativo foi encontrado em "$normalizedCity". Tente outra cidade.',
     );
   }
 
-  void _openMapService(MapServiceModel service) {
-    if (service.serviceType == 'vehicle_rental') {
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => RentalCompanyPage(
-            company: {
-              'id': service.id,
-              'name': service.name,
-              'address': service.city,
-            },
+  void _openMapService(MapServiceModel service, {ParkingModel? parking}) {
+    final indexedServices =
+        ref.read(mapServicesProvider).value ?? const <MapServiceModel>[];
+    final partnerServices = <MapServiceModel>{
+      ...indexedServices.where(
+        (item) => service.partnerId != null
+            ? item.partnerId == service.partnerId
+            : item.name == service.name && item.city == service.city,
+      ),
+      service,
+    }.toList();
+    final label = _serviceTypeLabel(service.serviceType);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 44,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade400,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                service.name,
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '$label · ${service.city}',
+                style: const TextStyle(color: Color(0xFF5D6A80)),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 12,
+                runSpacing: 6,
+                children: [
+                  if (service.establishedYear != null)
+                    _partnerInfoChip(
+                      Icons.calendar_today_outlined,
+                      'Desde ${service.establishedYear}',
+                    ),
+                  _partnerInfoChip(
+                    Icons.star_rounded,
+                    service.rating > 0
+                        ? '${service.rating.toStringAsFixed(1)} no ServiceHub'
+                        : 'Ainda sem avaliações',
+                  ),
+                  _partnerInfoChip(
+                    service.isOpen ? Icons.schedule : Icons.schedule_outlined,
+                    service.isOpen ? 'Aberto agora' : 'Fechado agora',
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              if (service.operatingHours != null &&
+                  service.operatingHours!.trim().isNotEmpty)
+                Text(
+                  'Funcionamento: ${_formatServiceHours(service.operatingHours!)}',
+                  style: const TextStyle(color: Color(0xFF5D6A80)),
+                ),
+              if (service.description != null &&
+                  service.description!.trim().isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  service.description!,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Color(0xFF5D6A80)),
+                ),
+              ],
+              const SizedBox(height: 8),
+              Text(
+                service.serviceType == 'sports_field'
+                    ? 'Confira campos e quadras, horários disponíveis e valores por hora.'
+                    : service.serviceType == 'vehicle_rental'
+                    ? 'Confira grupos de veículos, planos e disponibilidade para o período escolhido.'
+                    : service.serviceType == 'tour_guide'
+                    ? 'Confira as experiências e serviços oferecidos por este guia.'
+                    : service.serviceType == 'tourism_company'
+                    ? 'Confira passeios, datas disponíveis e envie sua pré-reserva à agência.'
+                    : 'Confira as vagas, tarifas e serviços disponíveis deste parceiro.',
+              ),
+              const SizedBox(height: 18),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () {
+                    Navigator.pop(sheetContext);
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => PartnerServicesPage(
+                          service: service,
+                          parking: parking,
+                          partnerServices: partnerServices,
+                          onOpenParking: parking == null
+                              ? null
+                              : () => openParkingDetails(
+                                  context,
+                                  parking,
+                                  LatLng(parking.lat, parking.lng),
+                                ),
+                        ),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.grid_view_rounded),
+                  label: const Text('Acessar página do parceiro'),
+                ),
+              ),
+            ],
           ),
         ),
-      );
-      return;
-    }
-    final label = service.serviceType == 'tour_guide'
-        ? 'Guia turístico'
-        : 'Serviço';
-    ApiFeedback.show(context, '$label: ${service.name}');
+      ),
+    );
   }
 
   Future<void> openParkingDetails(
@@ -1032,6 +1173,7 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
     final selectedCity = ref.watch(selectedCityProvider);
     final mapServicesState = ref.watch(mapServicesProvider);
     final selectedServiceType = ref.watch(selectedServiceTypeProvider);
+    final selectedRadiusKm = ref.watch(selectedRadiusKmProvider);
 
     return Scaffold(
       body: parkingState.when(
@@ -1057,7 +1199,7 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
                 userLocation!,
                 LatLng(p.lat, p.lng),
               );
-              if (distance > 10000) return false;
+              if (distance > selectedRadiusKm * 1000) return false;
             }
             if (selectedServiceType != null &&
                 selectedServiceType != 'parking') {
@@ -1086,6 +1228,35 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
             }
             return b.rating.compareTo(a.rating);
           });
+          final filteredServices =
+              (mapServicesState.asData?.value ?? const <MapServiceModel>[])
+                  .where((service) {
+                    if (selectedServiceType != null &&
+                        service.serviceType != selectedServiceType)
+                      return false;
+                    if (selectedCity.trim().isNotEmpty &&
+                        _normalizeSearch(service.city) !=
+                            _normalizeSearch(selectedCity))
+                      return false;
+                    if (selectedCity.trim().isEmpty &&
+                        userLocation != null &&
+                        service.lat != null &&
+                        service.lng != null) {
+                      if (const Distance().as(
+                            LengthUnit.Meter,
+                            userLocation!,
+                            LatLng(service.lat!, service.lng!),
+                          ) >
+                          selectedRadiusKm * 1000)
+                        return false;
+                    }
+                    if (query.isNotEmpty) {
+                      return _normalizeSearch(service.name).contains(query) ||
+                          _normalizeSearch(service.city).contains(query);
+                    }
+                    return true;
+                  })
+                  .toList();
           final selectedCityCenter = _cityCenterFor(selectedCity);
           final showSelectedCityMarker =
               selectedCityCenter != null && filteredParkings.isEmpty;
@@ -1137,7 +1308,7 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
                                           userLocation!,
                                           LatLng(service.lat!, service.lng!),
                                         ) <=
-                                        10000) &&
+                                        selectedRadiusKm * 1000) &&
                                 service.serviceType != 'parking' &&
                                 (selectedServiceType == null ||
                                     service.serviceType == selectedServiceType),
@@ -1159,10 +1330,24 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
                           width: 54,
                           height: 64,
                           child: GestureDetector(
-                            onTap: () => openParkingDetails(
-                              context,
-                              parking,
-                              userLocation ?? LatLng(parking.lat, parking.lng),
+                            onTap: () => _openMapService(
+                              MapServiceModel(
+                                id: parking.id,
+                                name: parking.name,
+                                city: parking.city,
+                                lat: parking.lat,
+                                lng: parking.lng,
+                                serviceType: 'parking',
+                                partnerId: parking.tenantId,
+                                availableCount: parking.availableSpots,
+                                isOpen: parking.isOpen,
+                                rating: parking.rating,
+                                operatingHours: parking.operatingHours.isEmpty
+                                    ? null
+                                    : 'horários configurados',
+                                description: parking.city,
+                              ),
+                              parking: parking,
                             ),
                             child: _ParkingMarker(parking: parking),
                           ),
@@ -1278,48 +1463,6 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
                           }
                         },
                       ),
-                      if (mapServicesState.hasValue) ...[
-                        const SizedBox(height: 8),
-                        SizedBox(
-                          height: 38,
-                          child: ListView(
-                            scrollDirection: Axis.horizontal,
-                            children: [
-                              _ServiceFilterChip(
-                                label: 'Todos',
-                                selected: selectedServiceType == null,
-                                onTap: () =>
-                                    ref
-                                            .read(
-                                              selectedServiceTypeProvider
-                                                  .notifier,
-                                            )
-                                            .state =
-                                        null,
-                              ),
-                              for (final type in {
-                                'parking',
-                                for (final item
-                                    in mapServicesState.asData?.value ??
-                                        const <MapServiceModel>[])
-                                  item.serviceType,
-                              })
-                                _ServiceFilterChip(
-                                  label: _serviceTypeLabel(type),
-                                  selected: selectedServiceType == type,
-                                  onTap: () =>
-                                      ref
-                                              .read(
-                                                selectedServiceTypeProvider
-                                                    .notifier,
-                                              )
-                                              .state =
-                                          type,
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
                       if (selectedCity.trim().isNotEmpty) ...[
                         const SizedBox(height: 8),
                         Align(
@@ -1401,7 +1544,7 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
                         ),
 
                         const Text(
-                          "Estacionamentos próximos",
+                          "Serviços próximos",
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
@@ -1413,7 +1556,9 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
 
                         // ✅ LISTA DE CARDS
                         Expanded(
-                          child: filteredParkings.isEmpty
+                          child:
+                              filteredParkings.isEmpty &&
+                                  filteredServices.isEmpty
                               ? _EmptyCitySearch(
                                   city: selectedCity,
                                   query: searchQuery,
@@ -1421,8 +1566,34 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
                                 )
                               : ListView.builder(
                                   controller: scrollController,
-                                  itemCount: filteredParkings.length,
+                                  itemCount: filteredServices.isNotEmpty
+                                      ? filteredServices.length
+                                      : filteredParkings.length,
                                   itemBuilder: (context, index) {
+                                    if (filteredServices.isNotEmpty) {
+                                      final service = filteredServices[index];
+                                      return Card(
+                                        margin: const EdgeInsets.symmetric(
+                                          vertical: 8,
+                                        ),
+                                        child: ListTile(
+                                          leading: Icon(
+                                            _iconForService(
+                                              service.serviceType,
+                                            ),
+                                            color: const Color(0xFF169FC4),
+                                          ),
+                                          title: Text(service.name),
+                                          subtitle: Text(
+                                            '${_serviceTypeLabel(service.serviceType)} · ${service.city}',
+                                          ),
+                                          trailing: const Icon(
+                                            Icons.chevron_right,
+                                          ),
+                                          onTap: () => _openMapService(service),
+                                        ),
+                                      );
+                                    }
                                     final parking = filteredParkings[index];
 
                                     return Card(
@@ -1556,19 +1727,22 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
                                               alignment: Alignment.centerRight,
                                               child: TextButton(
                                                 onPressed: () =>
-                                                    openParkingDetails(
-                                                      context,
-                                                      parking,
-                                                      userLocation ??
-                                                          LatLng(
-                                                            parking.lat,
-                                                            parking.lng,
-                                                          ),
+                                                    _openMapService(
+                                                      MapServiceModel(
+                                                        id: parking.id,
+                                                        name: parking.name,
+                                                        city: parking.city,
+                                                        lat: parking.lat,
+                                                        lng: parking.lng,
+                                                        serviceType: 'parking',
+                                                        availableCount: parking
+                                                            .availableSpots,
+                                                        isOpen: parking.isOpen,
+                                                      ),
+                                                      parking: parking,
                                                     ),
                                                 child: Text(
-                                                  parking.isOpen
-                                                      ? "Ver detalhes"
-                                                      : "Agendar reserva",
+                                                  "Ver detalhes",
                                                   style: TextStyle(
                                                     color: Color(0xFF169FC4),
                                                     fontWeight: FontWeight.bold,
@@ -1858,41 +2032,41 @@ class _ParkingMarker extends StatelessWidget {
 }
 
 String _serviceTypeLabel(String type) => switch (type) {
-  'parking' => 'Estacionamentos',
-  'vehicle_rental' => 'Locadoras',
-  'tour_guide' => 'Guias turísticos',
+  'parking' => 'Estacionamento',
+  'vehicle_rental' => 'Locação de veículos',
+  'tour_guide' => 'Guia turístico',
+  'sports_field' => 'Campos e quadras',
+  'tourism_company' => 'Agência de turismo',
+  'car_wash' => 'Lava-jato',
   _ => type,
 };
 
-class _ServiceFilterChip extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
+Widget _partnerInfoChip(IconData icon, String text) => Row(
+  mainAxisSize: MainAxisSize.min,
+  children: [
+    Icon(icon, size: 16, color: Color(0xFF169FC4)),
+    const SizedBox(width: 4),
+    Text(text, style: const TextStyle(fontSize: 12, color: Color(0xFF5D6A80))),
+  ],
+);
 
-  const _ServiceFilterChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: FilterChip(
-        label: Text(label),
-        selected: selected,
-        onSelected: (_) => onTap(),
-        selectedColor: const Color(0xFFDDF7FB),
-        checkmarkColor: const Color(0xFF169FC4),
-        labelStyle: TextStyle(
-          color: selected ? const Color(0xFF102657) : const Color(0xFF55708F),
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    );
-  }
+String _formatServiceHours(String value) {
+  // Parking stores the weekly schedule as JSON. Keep the summary readable in
+  // the discovery sheet instead of exposing the raw payload to customers.
+  if (value == '24h' || value.toLowerCase().contains('24')) return '24 horas';
+  if (value.startsWith('{')) return 'horários configurados';
+  return value;
 }
+
+IconData _iconForService(String type) => switch (type) {
+  'parking' => Icons.local_parking_outlined,
+  'vehicle_rental' => Icons.directions_car_outlined,
+  'tour_guide' => Icons.tour_outlined,
+  'sports_field' => Icons.sports_soccer_outlined,
+  'tourism_company' => Icons.explore_outlined,
+  'car_wash' => Icons.local_car_wash_outlined,
+  _ => Icons.miscellaneous_services_outlined,
+};
 
 class _ServiceMarker extends StatelessWidget {
   final MapServiceModel service;
@@ -1907,6 +2081,9 @@ class _ServiceMarker extends StatelessWidget {
         Icons.directions_car_filled,
       ),
       'tour_guide' => (const Color(0xFFE58A22), Icons.tour),
+      'sports_field' => (const Color(0xFF35A96B), Icons.sports_soccer),
+      'tourism_company' => (const Color(0xFF13A6A6), Icons.explore),
+      'car_wash' => (const Color(0xFF1F9AB5), Icons.local_car_wash),
       _ => (const Color(0xFF169FC4), Icons.local_parking),
     };
     return Column(
@@ -1990,10 +2167,10 @@ class _EmptyCitySearch extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasCity = city.trim().isNotEmpty;
     final target = hasCity ? city.trim() : query.trim();
-    final title = target.isEmpty ? 'Nenhum estacionamento encontrado' : target;
+    final title = target.isEmpty ? 'Nenhum serviço encontrado' : target;
     final message = hasCity
-        ? 'Ainda não temos estacionamentos cadastrados nesta cidade.'
-        : 'Selecione uma cidade ou ajuste a busca para encontrar estacionamentos.';
+        ? 'Ainda não temos serviços cadastrados nesta cidade.'
+        : 'Selecione uma cidade ou ajuste a busca para encontrar serviços.';
 
     return ListView(
       controller: scrollController,

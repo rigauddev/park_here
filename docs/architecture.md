@@ -139,6 +139,20 @@ Direcao definida:
 
 `parkings` permanece como o agregado de unidades de estacionamento, que é o produto principal do MVP. Os demais parceiros (guia, hotel, restaurante, lava-jato e transporte) usam `partner_profiles` e módulos de serviços; não é necessário renomear a tabela agora. A evolução deve criar agregados próprios por categoria e manter a relação com o parceiro, evitando misturar inventário de vagas com serviços de outros segmentos.
 
+Estacionamento, locação veicular e locação de campos/quadras são tipos de
+serviço equivalentes dentro do painel do parceiro. A conta compartilha cards,
+permissões, taxas de reserva, afiliações, caixa e funcionalidades contratáveis;
+cada serviço mantém seu inventário e sua tela operacional específica. O perfil
+de afiliados é transversal e a comissão é congelada na reserva concluída.
+
+### Conveniência por serviço
+
+O catálogo de conveniência usa `service_type` + `service_unit_id` e não fica
+acoplado à tabela `parkings`. O estacionamento mantém as rotas legadas, enquanto
+locadoras e campos/quadras usam o contrato genérico. O módulo de afiliados/guia
+fica fora desse catálogo. Produtos, comandas, vendas e configurações continuam
+isolados por unidade e podem ser consolidados no Financeiro por origem.
+
 ### Caixas e conciliação
 
 O caixa operacional do estacionamento e o caixa do PDV de conveniência são
@@ -162,3 +176,25 @@ Em homologação local isso aparece no Docker; na VPS, o CloudWatch Agent pode
 coletar stdout/stderr do container e enviar para CloudWatch Logs. O MVP não
 embute credenciais AWS: a instância deve usar uma IAM Role com permissão mínima
 `logs:CreateLogStream`, `logs:PutLogEvents` e `logs:DescribeLogStreams`.
+## Serviços por conta
+
+Uma conta parceira pode publicar vários módulos de serviço. O primeiro é a
+matriz e os seguintes são filiais, inclusive quando o tipo muda. A gestão
+comum (usuários, financeiro, escalas, taxas e dashboard) permanece na conta;
+cada módulo mantém tabelas e regras próprias. Atualmente há estacionamento,
+locação veicular, campos/quadras, guia/afiliados e serviços turísticos.
+### Serviços e unidades
+
+O tenant representa a conta do parceiro e pode possuir uma ou mais unidades
+de serviço. Cada módulo mantém sua tabela específica (`parkings`,
+`rental_companies`, `sports_fields` e `tourism_units`), com `tenant_id` e
+metadados de matriz/filial quando aplicável; não se mistura frota, vagas ou
+ofertas em uma tabela polimórfica. O primeiro serviço cadastrado é a matriz e
+os seguintes são filiais do mesmo tenant. O perfil e o drawer apenas compõem
+as unidades ativas para montar a gestão e o operacional do tipo correto.
+
+Conveniência é um entitlement por tenant/unidade: o catálogo tem
+`default_is_enabled=false`, e o painel administrativo pode habilitar ou
+desabilitar a funcionalidade. O seed de homologação cria o entitlement ativo
+para que todos os cenários de teste estejam disponíveis (exceto módulos que
+não suportam conveniência, como afiliados).

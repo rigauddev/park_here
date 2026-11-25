@@ -8,11 +8,13 @@ import 'convenience_pos_page.dart';
 class ParkingConveniencePage extends StatefulWidget {
   final String parkingId;
   final String parkingName;
+  final String serviceType;
 
   const ParkingConveniencePage({
     super.key,
     required this.parkingId,
     required this.parkingName,
+    this.serviceType = 'parking',
   });
 
   @override
@@ -26,9 +28,19 @@ class _ParkingConveniencePageState extends State<ParkingConveniencePage> {
   bool _loading = true;
   bool _menuEnabled = false;
   bool _coverChargeEnabled = false;
+  bool _coverChargeRequired = false;
   bool _waiterServiceEnabled = false;
+  bool _waiterServiceRequired = false;
+  bool _tipsEnabled = false;
+  bool _tipFoodEnabled = true;
+  bool _tipServiceEnabled = true;
   double _coverCharge = 0;
   double _waiterServicePercent = 10;
+  String? _waiterPixKey;
+
+  String get _basePath => widget.serviceType == 'parking'
+      ? '/partners/parking-management/${widget.parkingId}'
+      : '/partners/service-convenience/${widget.serviceType}/${widget.parkingId}';
 
   @override
   void initState() {
@@ -40,16 +52,13 @@ class _ParkingConveniencePageState extends State<ParkingConveniencePage> {
     try {
       final token = (await LocalStorageService().getTokens())['access'];
       if (token == null) throw Exception('Sessão expirada.');
-      final result = await _api.getAuthorized(
-        '/partners/parking-management/${widget.parkingId}/conveniences',
-        token,
-      );
+      final result = await _api.getAuthorized('$_basePath/conveniences', token);
       final categories = await _api.getAuthorized(
-        '/partners/parking-management/${widget.parkingId}/convenience-categories',
+        '$_basePath/convenience-categories',
         token,
       );
       final settings = await _api.getAuthorizedMap(
-        '/partners/parking-management/${widget.parkingId}/convenience-menu/settings',
+        '$_basePath/convenience-menu/settings',
         token,
       );
       if (!mounted) return;
@@ -58,10 +67,16 @@ class _ParkingConveniencePageState extends State<ParkingConveniencePage> {
         _categories = categories.whereType<Map<String, dynamic>>().toList();
         _menuEnabled = settings['menu_enabled'] == true;
         _coverChargeEnabled = settings['cover_charge_enabled'] == true;
+        _coverChargeRequired = settings['cover_charge_required'] == true;
         _waiterServiceEnabled = settings['waiter_service_enabled'] == true;
+        _waiterServiceRequired = settings['waiter_service_required'] == true;
+        _tipsEnabled = settings['tips_enabled'] == true;
+        _tipFoodEnabled = settings['tip_food_enabled'] != false;
+        _tipServiceEnabled = settings['tip_service_enabled'] != false;
         _coverCharge = (settings['cover_charge'] as num? ?? 0).toDouble();
         _waiterServicePercent =
             (settings['waiter_service_percent'] as num? ?? 10).toDouble();
+        _waiterPixKey = settings['waiter_pix_key'] as String?;
         _loading = false;
       });
     } catch (error) {
@@ -80,9 +95,15 @@ class _ParkingConveniencePageState extends State<ParkingConveniencePage> {
     final waiter = TextEditingController(
       text: _waiterServicePercent.toStringAsFixed(2),
     );
+    final waiterPixKey = TextEditingController(text: _waiterPixKey ?? '');
     var menuEnabled = _menuEnabled;
     var coverEnabled = _coverChargeEnabled;
+    var coverRequired = _coverChargeRequired;
     var waiterEnabled = _waiterServiceEnabled;
+    var waiterRequired = _waiterServiceRequired;
+    var tipsEnabled = _tipsEnabled;
+    var tipFoodEnabled = _tipFoodEnabled;
+    var tipServiceEnabled = _tipServiceEnabled;
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
@@ -108,14 +129,25 @@ class _ParkingConveniencePageState extends State<ParkingConveniencePage> {
                       setDialogState(() => coverEnabled = value),
                 ),
                 if (coverEnabled)
-                  TextField(
-                    controller: cover,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: const InputDecoration(
-                      labelText: 'Valor do couvert',
-                    ),
+                  Column(
+                    children: [
+                      TextField(
+                        controller: cover,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: const InputDecoration(
+                          labelText: 'Valor do couvert',
+                        ),
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Obrigatório na comanda'),
+                        value: coverRequired,
+                        onChanged: (value) =>
+                            setDialogState(() => coverRequired = value),
+                      ),
+                    ],
                   ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -126,15 +158,62 @@ class _ParkingConveniencePageState extends State<ParkingConveniencePage> {
                       setDialogState(() => waiterEnabled = value),
                 ),
                 if (waiterEnabled)
-                  TextField(
-                    controller: waiter,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: const InputDecoration(
-                      labelText: 'Percentual do serviço',
+                  Column(
+                    children: [
+                      TextField(
+                        controller: waiter,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: const InputDecoration(
+                          labelText: 'Percentual do serviço (padrão 10%)',
+                        ),
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Obrigatório na comanda'),
+                        value: waiterRequired,
+                        onChanged: (value) =>
+                            setDialogState(() => waiterRequired = value),
+                      ),
+                      TextField(
+                        controller: waiterPixKey,
+                        decoration: const InputDecoration(
+                          labelText: 'Chave Pix do garçom (opcional)',
+                          helperText:
+                              'Usada no split de gorjeta exclusiva do atendimento.',
+                        ),
+                      ),
+                    ],
+                  ),
+                const Divider(),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Permitir caixinha do garçom'),
+                  subtitle: const Text(
+                    'O cliente escolhe a gorjeta no fechamento.',
+                  ),
+                  value: tipsEnabled,
+                  onChanged: (value) =>
+                      setDialogState(() => tipsEnabled = value),
+                ),
+                if (tipsEnabled) ...[
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Gorjeta pela comida'),
+                    value: tipFoodEnabled,
+                    onChanged: (value) =>
+                        setDialogState(() => tipFoodEnabled = value ?? false),
+                  ),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Gorjeta pelo atendimento'),
+                    value: tipServiceEnabled,
+                    onChanged: (value) => setDialogState(
+                      () => tipServiceEnabled = value ?? false,
                     ),
                   ),
+                ],
               ],
             ),
           ),
@@ -147,11 +226,19 @@ class _ParkingConveniencePageState extends State<ParkingConveniencePage> {
               onPressed: () => Navigator.pop(dialogContext, {
                 'menu_enabled': menuEnabled,
                 'cover_charge_enabled': coverEnabled,
+                'cover_charge_required': coverRequired,
                 'cover_charge':
                     double.tryParse(cover.text.replaceAll(',', '.')) ?? 0,
                 'waiter_service_enabled': waiterEnabled,
+                'waiter_service_required': waiterRequired,
                 'waiter_service_percent':
                     double.tryParse(waiter.text.replaceAll(',', '.')) ?? 10,
+                'waiter_pix_key': waiterPixKey.text.trim().isEmpty
+                    ? null
+                    : waiterPixKey.text.trim(),
+                'tips_enabled': tipsEnabled,
+                'tip_food_enabled': tipFoodEnabled,
+                'tip_service_enabled': tipServiceEnabled,
               }),
               child: const Text('Salvar'),
             ),
@@ -161,12 +248,13 @@ class _ParkingConveniencePageState extends State<ParkingConveniencePage> {
     );
     cover.dispose();
     waiter.dispose();
+    waiterPixKey.dispose();
     if (result == null || !mounted) return;
     try {
       final token = (await LocalStorageService().getTokens())['access'];
       if (token == null) throw Exception('Sessão expirada.');
       await _api.putAuthorized(
-        '/partners/parking-management/${widget.parkingId}/convenience-menu/settings',
+        '$_basePath/convenience-menu/settings',
         result,
         token,
       );
@@ -185,19 +273,29 @@ class _ParkingConveniencePageState extends State<ParkingConveniencePage> {
       return;
     }
     final origin = Uri.base.origin == 'null' ? '' : Uri.base.origin;
-    final url = '$origin/menu/${widget.parkingId}';
+    final url = widget.serviceType == 'parking'
+        ? '$origin/menu/${widget.parkingId}'
+        : '$origin/service-menu/${widget.serviceType}/${widget.parkingId}';
     if (!mounted) return;
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('QR Code do menu online'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            QrImageView(data: url, size: 220),
-            const SizedBox(height: 12),
-            SelectableText(url, textAlign: TextAlign.center),
-          ],
+        // QrImageView uses LayoutBuilder internally. AlertDialog asks its
+        // content for intrinsic dimensions on web, which is unsupported by
+        // LayoutBuilder and caused the menu dialog to crash in CanvasKit/DDC.
+        content: SizedBox(
+          width: 300,
+          height: 280,
+          child: Column(
+            children: [
+              Expanded(
+                child: Center(child: QrImageView(data: url, size: 220)),
+              ),
+              const SizedBox(height: 8),
+              SelectableText(url, textAlign: TextAlign.center, maxLines: 2),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -220,14 +318,34 @@ class _ParkingConveniencePageState extends State<ParkingConveniencePage> {
       if (token == null) throw Exception('Sessão expirada.');
       if (data['category_id'] == null) {
         final category = await _api.postAuthorized(
-          '/partners/parking-management/${widget.parkingId}/convenience-categories',
+          '$_basePath/convenience-categories',
           {'name': data['category'], 'subcategory': data['subcategory']},
           token,
         );
         data['category_id'] = category['id'];
       }
-      await _api.postAuthorized(
-        '/partners/parking-management/${widget.parkingId}/conveniences',
+      await _api.postAuthorized('$_basePath/conveniences', data, token);
+      await _load();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Não foi possível salvar o produto: $error')),
+      );
+    }
+  }
+
+  Future<void> _edit(Map<String, dynamic> item) async {
+    final data = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (_) =>
+          _ConvenienceDialog(categories: _categories, initial: item),
+    );
+    if (data == null) return;
+    try {
+      final token = (await LocalStorageService().getTokens())['access'];
+      if (token == null) throw Exception('Sessão expirada.');
+      await _api.putAuthorized(
+        '$_basePath/conveniences/${item['id']}',
         data,
         token,
       );
@@ -235,7 +353,42 @@ class _ParkingConveniencePageState extends State<ParkingConveniencePage> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Não foi possível salvar o produto: $error')),
+        SnackBar(content: Text('Não foi possível atualizar o produto: $error')),
+      );
+    }
+  }
+
+  Future<void> _deactivate(Map<String, dynamic> item) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Desativar produto?'),
+        content: Text('O produto “${item['name']}” não aparecerá mais no PDV.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Desativar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      final token = (await LocalStorageService().getTokens())['access'];
+      if (token == null) throw Exception('Sessão expirada.');
+      await _api.deleteAuthorized(
+        '$_basePath/conveniences/${item['id']}',
+        token,
+      );
+      await _load();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Não foi possível desativar o produto: $error')),
       );
     }
   }
@@ -255,6 +408,7 @@ class _ParkingConveniencePageState extends State<ParkingConveniencePage> {
                 builder: (_) => ConveniencePosPage(
                   parkingId: widget.parkingId,
                   parkingName: widget.parkingName,
+                  serviceType: widget.serviceType,
                 ),
               ),
             ),
@@ -316,8 +470,29 @@ class _ParkingConveniencePageState extends State<ParkingConveniencePage> {
                         '${item['stock_quantity'] == null ? '' : '\nEstoque: ${item['stock_quantity']}'}',
                       ),
                       isThreeLine: true,
-                      trailing: Text(
-                        'R\$ ${(item['price'] as num? ?? 0).toStringAsFixed(2)}',
+                      trailing: Wrap(
+                        spacing: 4,
+                        children: [
+                          Text(
+                            'R\$ ${(item['price'] as num? ?? 0).toStringAsFixed(2)}',
+                          ),
+                          PopupMenuButton<String>(
+                            padding: EdgeInsets.zero,
+                            onSelected: (value) => value == 'edit'
+                                ? _edit(item)
+                                : _deactivate(item),
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(
+                                value: 'edit',
+                                child: Text('Editar'),
+                              ),
+                              PopupMenuItem(
+                                value: 'deactivate',
+                                child: Text('Desativar'),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -329,7 +504,8 @@ class _ParkingConveniencePageState extends State<ParkingConveniencePage> {
 
 class _ConvenienceDialog extends StatefulWidget {
   final List<Map<String, dynamic>> categories;
-  const _ConvenienceDialog({required this.categories});
+  final Map<String, dynamic>? initial;
+  const _ConvenienceDialog({required this.categories, this.initial});
 
   @override
   State<_ConvenienceDialog> createState() => _ConvenienceDialogState();
@@ -344,6 +520,22 @@ class _ConvenienceDialogState extends State<_ConvenienceDialog> {
   final barcode = TextEditingController();
   final stock = TextEditingController();
   String? categoryId;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initial;
+    if (initial != null) {
+      categoryId = initial['category_id'] as String?;
+      category.text = initial['category'] as String? ?? '';
+      subcategory.text = initial['subcategory'] as String? ?? '';
+      name.text = initial['name'] as String? ?? '';
+      description.text = initial['description'] as String? ?? '';
+      price.text = ((initial['price'] as num?) ?? 0).toStringAsFixed(2);
+      barcode.text = initial['barcode'] as String? ?? '';
+      stock.text = initial['stock_quantity']?.toString() ?? '';
+    }
+  }
 
   @override
   void dispose() {
@@ -364,7 +556,11 @@ class _ConvenienceDialogState extends State<_ConvenienceDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Novo produto de conveniência'),
+      title: Text(
+        widget.initial == null
+            ? 'Novo produto de conveniência'
+            : 'Editar produto',
+      ),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,

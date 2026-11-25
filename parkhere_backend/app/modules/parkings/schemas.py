@@ -40,6 +40,7 @@ class ParkingAreaPricing(BaseModel):
 
 class ParkingManagementRequest(BaseModel):
     arrival_tolerance_minutes: int = Field(default=15, ge=1, le=120)
+    checkin_geolocation_required: bool = True
     name: str
     address: str
     street: str | None = None
@@ -91,6 +92,7 @@ class ParkingManagementRequest(BaseModel):
 
 class ParkingManagementResponse(BaseModel):
     arrival_tolerance_minutes: int = 15
+    checkin_geolocation_required: bool = True
     id: str
     tenant_id: str
     name: str
@@ -130,6 +132,7 @@ class ParkingManagementResponse(BaseModel):
 
 class ParkingResponse(BaseModel):
     id: str
+    tenant_id: str | None = None
     name: str
     city: str
     lat: float
@@ -160,4 +163,5 @@ class ParkingResponse(BaseModel):
     tourGuidePrice: float
     transportPrice: float
     isOpen: bool = True
+    checkinGeolocationRequired: bool = True
     operating_hours: dict[str, dict[str, str] | None] = Field(default_factory=dict)

@@ -37,6 +37,8 @@ class User(BaseModel):
     permission_profile_id = Column(String(36), ForeignKey("partner_permission_profiles.id"), nullable=True)
 
     is_active = Column(Boolean, default=True)
+    # Some support/back-office users can operate without opening a shift.
+    requires_shift = Column(Boolean, nullable=False, default=True)
     deactivation_reason = Column(Text, nullable=True)
 
     tenant = relationship("Tenant")

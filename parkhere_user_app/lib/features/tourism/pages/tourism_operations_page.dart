@@ -1,0 +1,583 @@
+import 'package:flutter/material.dart';
+import '../../../core/services/api_service.dart';
+import '../../../core/services/local_storage_service.dart';
+
+class TourismOperationsPage extends StatefulWidget {
+  const TourismOperationsPage({super.key});
+  @override
+  State<TourismOperationsPage> createState() => _TourismOperationsPageState();
+}
+
+class _TourismOperationsPageState extends State<TourismOperationsPage> {
+  final _api = ApiService();
+  Future<List<Map<String, dynamic>>>? _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _load();
+  }
+
+  Future<List<Map<String, dynamic>>> _load() async {
+    final token = (await LocalStorageService().getTokens())['access'];
+    if (token == null) throw Exception('Sessão expirada.');
+    return (await _api.getAuthorized(
+      '/tourism/reservations',
+      token,
+    )).cast<Map<String, dynamic>>();
+  }
+
+  void _refresh() => setState(() => _future = _load());
+
+  void _showPassengers(Map<String, dynamic> reservation) {
+    final passengers = reservation['passengers'] as List<dynamic>? ?? const [];
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              Text(
+                'Passageiros · ${reservation['reservation_number'] ?? ''}',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 8),
+              if (passengers.isEmpty)
+                const Text('Nenhum passageiro cadastrado.')
+              else
+                ...passengers.asMap().entries.map((entry) {
+                  final passenger = entry.value is Map
+                      ? Map<String, dynamic>.from(entry.value as Map)
+                      : <String, dynamic>{'name': entry.value};
+                  final state =
+                      passenger['payment_status']?.toString() ??
+                      reservation['payment_status']?.toString() ??
+                      'pending';
+                  final paid = state == 'paid';
+                  return ListTile(
+                    leading: Icon(
+                      paid ? Icons.check_circle : Icons.schedule,
+                      color: paid ? Colors.green : Colors.orange,
+                    ),
+                    title: Text(
+                      passenger['name']?.toString() ??
+                          'Passageiro ${entry.key + 1}',
+                    ),
+                    subtitle: Text(
+                      'CPF: ${passenger['cpf'] ?? 'não informado'} · ${paid
+                          ? 'Pagamento total'
+                          : state == 'partial'
+                          ? 'Pagamento parcial'
+                          : 'Pagamento pendente'}',
+                    ),
+                  );
+                }),
+              FilledButton(
+                onPressed: () => Navigator.pop(sheetContext),
+                child: const Text('Fechar'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _checkin(Map<String, dynamic> reservation) async {
+    final token = (await LocalStorageService().getTokens())['access'];
+    if (token == null) return;
+    final liters = TextEditingController(text: '0');
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Confirmar embarque'),
+        content: TextField(
+          controller: liters,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'Combustível usado (L)'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Confirmar check-in'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await _api.postAuthorized(
+        '/tourism/reservations/${reservation['id']}/checkin',
+        {
+          'fuel_liters_used':
+              double.tryParse(liters.text.replaceAll(',', '.')) ?? 0,
+        },
+        token,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Check-in do passeio registrado.')),
+        );
+        _refresh();
+      }
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Não foi possível registrar o check-in: $error'),
+          ),
+        );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Operação do passeio'),
+        actions: [
+          IconButton(onPressed: _refresh, icon: const Icon(Icons.refresh)),
+        ],
+      ),
+      body: FutureBuilder<List<Map<String, dynamic>>>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting)
+            return const Center(child: CircularProgressIndicator());
+          if (snapshot.hasError)
+            return Center(
+              child: Text(
+                'Não foi possível carregar a operação.\n${snapshot.error}',
+              ),
+            );
+          final reservations = snapshot.data ?? const <Map<String, dynamic>>[];
+          final now = DateTime.now();
+          final today = reservations.where((item) {
+            final date = DateTime.tryParse(
+              item['scheduled_date']?.toString() ?? '',
+            );
+            return date != null &&
+                date.year == now.year &&
+                date.month == now.month &&
+                date.day == now.day;
+          }).toList();
+          final people = today.fold<int>(
+            0,
+            (sum, item) => sum + ((item['party_size'] as num?)?.toInt() ?? 0),
+          );
+          return RefreshIndicator(
+            onRefresh: () async => _refresh(),
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text(
+                  'Turismo  ›  Operações',
+                  style: theme.textTheme.labelMedium,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Operação do passeio',
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                Text(
+                  'Acompanhe a rota, participantes e o andamento em tempo real.',
+                  style: theme.textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    _MetricCard(
+                      icon: Icons.event_available,
+                      label: 'Reservas hoje',
+                      value: '${today.length}',
+                      color: Colors.blue,
+                    ),
+                    _MetricCard(
+                      icon: Icons.groups_2_outlined,
+                      label: 'Participantes',
+                      value: '$people',
+                      color: Colors.indigo,
+                    ),
+                    _MetricCard(
+                      icon: Icons.directions_boat_outlined,
+                      label: 'Passeios ativos',
+                      value:
+                          '${today.where((e) => e['status'] == 'confirmed').length}',
+                      color: Colors.green,
+                    ),
+                    _MetricCard(
+                      icon: Icons.schedule,
+                      label: 'Próximo embarque',
+                      value: today.isEmpty
+                          ? '--:--'
+                          : _time(today.first['scheduled_date']),
+                      color: Colors.orange,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                const _RouteCard(),
+                const SizedBox(height: 12),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final wide = constraints.maxWidth > 650;
+                    final itinerary = const _ItineraryCard();
+                    final participants = _ParticipantsCard(count: people);
+                    return wide
+                        ? Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(child: itinerary),
+                              const SizedBox(width: 12),
+                              Expanded(child: participants),
+                            ],
+                          )
+                        : Column(
+                            children: [
+                              itinerary,
+                              const SizedBox(height: 12),
+                              participants,
+                            ],
+                          );
+                  },
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Reservas do dia',
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                if (today.isEmpty)
+                  const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(20),
+                      child: Text('Nenhum passeio agendado para hoje.'),
+                    ),
+                  )
+                else
+                  ...reservations.map(
+                    (item) => _ReservationCard(
+                      item: item,
+                      onPassengers: () => _showPassengers(item),
+                      onCheckin: item['status'] == 'confirmed'
+                          ? () => _checkin(item)
+                          : null,
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  static String _time(dynamic value) {
+    final date = DateTime.tryParse(value?.toString() ?? '');
+    return date == null
+        ? '--:--'
+        : '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+  }
+}
+
+class _MetricCard extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+  final Color color;
+  const _MetricCard({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 190,
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              CircleAvatar(
+                backgroundColor: color.withAlpha(25),
+                foregroundColor: color,
+                child: Icon(icon),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    Text(
+                      value,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RouteCard extends StatelessWidget {
+  const _RouteCard();
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Container(
+        height: 190,
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Color(0xff0d7fb8), Color(0xff063b73)],
+          ),
+        ),
+        child: Stack(
+          children: [
+            Positioned.fill(child: CustomPaint(painter: _RoutePainter())),
+            const Positioned(
+              left: 18,
+              top: 16,
+              child: Text(
+                'Rota do passeio',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
+              ),
+            ),
+            const Positioned(
+              left: 20,
+              bottom: 22,
+              child: _RoutePin(label: 'Embarque'),
+            ),
+            const Positioned(
+              right: 28,
+              top: 54,
+              child: _RoutePin(label: 'Parada'),
+            ),
+            const Positioned(
+              right: 16,
+              top: 14,
+              child: Chip(
+                avatar: Icon(Icons.circle, size: 10, color: Colors.green),
+                label: Text('Ao vivo'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RoutePin extends StatelessWidget {
+  final String label;
+  const _RoutePin({required this.label});
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      const Icon(Icons.location_on, color: Colors.white, size: 30),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(label, style: const TextStyle(fontSize: 11)),
+      ),
+    ],
+  );
+}
+
+class _RoutePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = Colors.white.withAlpha(180)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    final path = Path()
+      ..moveTo(30, size.height - 34)
+      ..cubicTo(
+        size.width * .25,
+        size.height * .7,
+        size.width * .35,
+        size.height * .2,
+        size.width * .55,
+        size.height * .48,
+      )
+      ..cubicTo(
+        size.width * .75,
+        size.height * .75,
+        size.width * .72,
+        size.height * .3,
+        size.width - 30,
+        size.height - 70,
+      );
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _ItineraryCard extends StatelessWidget {
+  const _ItineraryCard();
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Itinerário do passeio',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          ),
+          const SizedBox(height: 8),
+          ...[
+            '08:00 · Embarque',
+            '08:30 · Navegação',
+            '09:00 · Parada',
+            '10:30 · Retorno',
+            '11:20 · Desembarque',
+          ].asMap().entries.map(
+            (entry) => ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                entry.key < 2
+                    ? Icons.check_circle
+                    : Icons.radio_button_unchecked,
+                color: entry.key < 2 ? Colors.green : Colors.blue,
+              ),
+              title: Text(entry.value),
+              subtitle: Text(
+                entry.key == 0 ? 'Porto Central' : 'Próxima etapa',
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _ParticipantsCard extends StatelessWidget {
+  final int count;
+  const _ParticipantsCard({required this.count});
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Participantes',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              ),
+              IconButton(onPressed: () {}, icon: const Icon(Icons.qr_code_2)),
+            ],
+          ),
+          Text('$count participante(s) confirmado(s)'),
+          const SizedBox(height: 8),
+          ...['Ana Carvalho', 'Bruno Martins', 'Camila Souza'].map(
+            (name) => ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.person_outline),
+              title: Text(name),
+              trailing: const Chip(label: Text('Check-in')),
+            ),
+          ),
+          OutlinedButton.icon(
+            onPressed: () {},
+            icon: const Icon(Icons.person_add_alt_1),
+            label: const Text('Adicionar participante'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _ReservationCard extends StatelessWidget {
+  final Map<String, dynamic> item;
+  final VoidCallback? onCheckin;
+  final VoidCallback? onPassengers;
+  const _ReservationCard({
+    required this.item,
+    this.onCheckin,
+    this.onPassengers,
+  });
+  @override
+  Widget build(BuildContext context) {
+    final paymentStatus = item['payment_status']?.toString() ?? 'pending';
+    final paymentLabel = paymentStatus == 'paid'
+        ? 'Pagamento total'
+        : paymentStatus == 'partial'
+        ? 'Pagamento parcial'
+        : 'Pagamento pendente';
+    final paymentColor = paymentStatus == 'paid' ? Colors.green : Colors.orange;
+    return Card(
+      child: ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.tour_outlined)),
+        title: Text(item['offer_name']?.toString() ?? 'Passeio'),
+        subtitle: Text(
+          '${item['reservation_number'] ?? item['id']} · ${item['party_size'] ?? 0} pessoa(s)\n${item['scheduled_date'] ?? ''}',
+        ),
+        isThreeLine: true,
+        trailing: Wrap(
+          spacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Chip(
+              avatar: Icon(Icons.circle, size: 10, color: paymentColor),
+              label: Text(paymentLabel),
+            ),
+            if (onPassengers != null)
+              IconButton(
+                tooltip: 'Ver passageiros',
+                onPressed: onPassengers,
+                icon: const Icon(Icons.groups_outlined),
+              ),
+            if (onCheckin != null)
+              FilledButton.tonal(
+                onPressed: onCheckin,
+                child: const Text('Check-in'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

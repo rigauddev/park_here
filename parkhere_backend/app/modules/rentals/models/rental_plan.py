@@ -20,6 +20,12 @@ class RentalPlan(BaseModel):
     deposit_amount = Column(Float, nullable=False, default=0)
     included_items = Column(JSON, nullable=True)
     mileage_limit_per_day = Column(Integer, nullable=True)
+    # JSON list of selectable protections. Each item contains code, name,
+    # description, price_per_day and mandatory. Keeping this on the plan
+    # allows each locadora to configure its own coverage without hard-coded
+    # prices in the client.
+    protection_options = Column(JSON, nullable=True)
+    reservation_fee_percent = Column(Float, nullable=False, default=0)
     is_active = Column(Boolean, nullable=False, default=True)
 
     company = relationship("RentalCompany")

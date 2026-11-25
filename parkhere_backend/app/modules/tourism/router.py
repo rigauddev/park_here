@@ -1,0 +1,555 @@
+import json
+import urllib.parse
+import secrets
+from datetime import datetime, timezone
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import get_db
+from app.core.dependencies import get_current_user
+from app.modules.users.models.user_model import User
+from app.modules.users.models.user_model_role_enum import UserRoleEnum
+from app.modules.partners.models import PartnerProfile
+from .models import (
+    TourismFleetItem,
+    TourismFuelLog,
+    TourismInventoryItem,
+    TourismOffer,
+    TourismReservation,
+    TourismUnit,
+)
+
+router = APIRouter(prefix="/tourism", tags=["Tourism"])
+
+
+class UnitCreate(BaseModel):
+    parent_unit_id: str | None = None
+    name: str = Field(min_length=2, max_length=160)
+    responsible_name: str | None = Field(default=None, max_length=160)
+    document_type: str | None = Field(default=None, pattern=r"^(cpf|cnpj)$")
+    document_number: str | None = Field(default=None, max_length=20)
+    address: str | None = Field(default=None, max_length=240)
+    street: str | None = Field(default=None, max_length=160)
+    number: str | None = Field(default=None, max_length=20)
+    neighborhood: str | None = Field(default=None, max_length=120)
+    postal_code: str | None = Field(default=None, max_length=12)
+    description: str | None = None
+    city: str | None = None
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    whatsapp_phone: str | None = None
+    logo_url: str | None = None
+    accepts_affiliates: bool = False
+    operating_hours: dict = Field(default_factory=dict)
+    affiliate_commission_type: str = Field(default="percentage", pattern=r"^(percentage|fixed)$")
+    affiliate_commission_value: float = Field(default=0, ge=0)
+    operator_commission_type: str = Field(default="percentage", pattern=r"^(percentage|fixed)$")
+    operator_commission_value: float = Field(default=0, ge=0)
+
+
+class OfferCreate(BaseModel):
+    unit_id: str
+    name: str = Field(min_length=2, max_length=160)
+    offer_type: str = Field(default="passeio", min_length=2, max_length=40)
+    description: str | None = None
+    price: float = Field(default=0, ge=0)
+    duration_minutes: int | None = Field(default=None, ge=1)
+    capacity_per_day: int = Field(default=1, ge=1)
+    photos: list[str] = Field(default_factory=list, max_length=8)
+    questionnaire: list[dict] = Field(default_factory=list, max_length=20)
+    fleet_id: str | None = None
+    fuel_liters_per_trip: float | None = Field(default=None, ge=0)
+    crew_capacity: int | None = Field(default=None, ge=0)
+
+
+class FleetCreate(BaseModel):
+    unit_id: str
+    transport_mode: str = Field(pattern=r"^(terrestrial|aquatic|aerial)$")
+    category: str = Field(min_length=2, max_length=40)
+    name: str = Field(min_length=2, max_length=160)
+    serial_number: str | None = None
+    registration_number: str | None = None
+    passenger_capacity: int = Field(default=1, ge=1)
+    crew_capacity: int = Field(default=1, ge=0)
+    fuel_capacity_liters: float | None = Field(default=None, ge=0)
+    engine_brand: str | None = None
+    engine_model: str | None = None
+    manual_url: str | None = None
+    document_url: str | None = None
+
+
+class InventoryCreate(BaseModel):
+    unit_id: str
+    name: str = Field(min_length=2, max_length=120)
+    unit: str = "litro"
+    quantity: float = Field(default=0, ge=0)
+    minimum_quantity: float = Field(default=0, ge=0)
+
+
+class FuelLogCreate(BaseModel):
+    fleet_id: str
+    reservation_id: str | None = None
+    liters: float = Field(gt=0)
+    cost: float | None = Field(default=None, ge=0)
+    notes: str | None = None
+
+
+class ReservationCreate(BaseModel):
+    offer_id: str
+    scheduled_date: datetime
+    party_size: int = Field(default=1, ge=1)
+    answers: dict = Field(default_factory=dict)
+    customer_user_id: str | None = None
+    booking_mode: str = Field(default="agent", pattern=r"^(agent|pay|waitlist)$")
+    passengers: list[dict] = Field(default_factory=list, max_length=100)
+    affiliate_code: str | None = Field(default=None, max_length=40)
+
+
+class ReservationConfirm(BaseModel):
+    amount: float = Field(ge=0)
+    payment_mode: str = Field(default="full", pattern=r"^(full|partial)$")
+
+
+class ReservationPayment(BaseModel):
+    payment_mode: str = Field(default="full", pattern=r"^(full|partial)$")
+
+
+class CommissionConfig(BaseModel):
+    accepts_affiliates: bool
+    affiliate_commission_type: str = Field(pattern=r"^(percentage|fixed)$")
+    affiliate_commission_value: float = Field(ge=0)
+    operator_commission_type: str = Field(pattern=r"^(percentage|fixed)$")
+    operator_commission_value: float = Field(ge=0)
+
+
+def _unit_payload(row: TourismUnit) -> dict:
+    return {"id": row.id, "tenant_id": row.tenant_id, "parent_unit_id": row.parent_unit_id,
+            "unit_kind": row.unit_kind, "name": row.name,
+            "responsible_name": row.responsible_name, "document_type": row.document_type,
+            "document_number": row.document_number, "address": row.address,
+            "street": row.street, "number": row.number, "neighborhood": row.neighborhood,
+            "postal_code": row.postal_code,
+            "description": row.description, "city": row.city,
+            "latitude": row.latitude, "longitude": row.longitude,
+            "whatsapp_phone": row.whatsapp_phone, "logo_url": row.logo_url,
+            "is_active": row.is_active, "accepts_affiliates": row.accepts_affiliates,
+            "affiliate_commission_type": row.affiliate_commission_type,
+            "affiliate_commission_value": row.affiliate_commission_value,
+            "operator_commission_type": row.operator_commission_type,
+            "operator_commission_value": row.operator_commission_value,
+            "operating_hours": json.loads(row.operating_hours or "{}")}
+
+
+def _offer_payload(row: TourismOffer) -> dict:
+    try: photos = json.loads(row.photos or "[]")
+    except json.JSONDecodeError: photos = []
+    try: questionnaire = json.loads(row.questionnaire or "[]")
+    except json.JSONDecodeError: questionnaire = []
+    return {"id": row.id, "unit_id": row.unit_id, "name": row.name, "offer_type": row.offer_type,
+            "description": row.description, "price": row.price,
+            "duration_minutes": row.duration_minutes,
+            "capacity_per_day": row.capacity_per_day, "photos": photos,
+            "questionnaire": questionnaire, "is_active": row.is_active,
+            "fleet_id": row.fleet_id, "fuel_liters_per_trip": row.fuel_liters_per_trip,
+            "crew_capacity": row.crew_capacity}
+
+
+def _fleet_payload(row: TourismFleetItem) -> dict:
+    return {"id": row.id, "unit_id": row.unit_id, "transport_mode": row.transport_mode,
+            "category": row.category, "name": row.name, "serial_number": row.serial_number,
+            "registration_number": row.registration_number,
+            "passenger_capacity": row.passenger_capacity, "crew_capacity": row.crew_capacity,
+            "fuel_capacity_liters": row.fuel_capacity_liters, "engine_brand": row.engine_brand,
+            "engine_model": row.engine_model, "manual_url": row.manual_url,
+            "document_url": row.document_url, "is_active": row.is_active}
+
+
+def _inventory_payload(row: TourismInventoryItem) -> dict:
+    return {"id": row.id, "unit_id": row.unit_id, "name": row.name, "unit": row.unit,
+            "quantity": row.quantity, "minimum_quantity": row.minimum_quantity,
+            "is_active": row.is_active, "low_stock": row.quantity <= row.minimum_quantity}
+
+
+def _reservation_payload(row: TourismReservation, offer: TourismOffer | None = None, customer: User | None = None) -> dict:
+    answers = json.loads(row.answers or "{}")
+    payment_state = "paid" if row.payment_status == "paid" else ("partial" if row.payment_mode == "partial" else "pending")
+    passengers = []
+    for passenger in answers.get("passengers", []):
+        item = dict(passenger) if isinstance(passenger, dict) else {"name": str(passenger)}
+        item.setdefault("payment_status", payment_state)
+        passengers.append(item)
+    return {"id": row.id, "unit_id": row.unit_id, "offer_id": row.offer_id,
+            "customer_user_id": row.customer_user_id,
+            "scheduled_date": row.scheduled_date.isoformat(),
+            "party_size": row.party_size, "answers": answers,
+            "agreed_amount": row.agreed_amount, "payment_mode": row.payment_mode,
+            "payment_status": row.payment_status, "status": row.status,
+            "reservation_number": row.reservation_number or row.id[:8].upper(),
+            "fleet_id": row.fleet_id, "fuel_liters_used": row.fuel_liters_used,
+            "affiliate_code": row.affiliate_code,
+            "affiliate_commission_amount": row.affiliate_commission_amount,
+            "operator_commission_amount": row.operator_commission_amount,
+            "passengers": passengers,
+            "checkin_at": row.checkin_at.isoformat() if row.checkin_at else None,
+            "customer_name": customer.name if customer else None,
+            "offer_name": offer.name if offer else None,
+            "created_at": row.created_at.isoformat()}
+
+
+async def _unit_for_user(db: AsyncSession, unit_id: str, user: User) -> TourismUnit:
+    row = await db.scalar(select(TourismUnit).where(TourismUnit.id == unit_id, TourismUnit.is_active.is_(True)))
+    if row is None or (user.role != UserRoleEnum.CUSTOMER and user.role != UserRoleEnum.SUPER_ADMIN and row.tenant_id != user.tenant_id):
+        raise HTTPException(status_code=404, detail="Serviço turístico não encontrado")
+    return row
+
+
+@router.get("/units")
+async def list_units(city: str | None = Query(default=None), db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    stmt = select(TourismUnit).where(TourismUnit.is_active.is_(True))
+    if city: stmt = stmt.where(func.lower(TourismUnit.city) == city.strip().lower())
+    return [_unit_payload(row) for row in (await db.scalars(stmt.order_by(TourismUnit.name))).all()]
+
+
+@router.post("/units", status_code=201)
+async def create_unit(data: UnitCreate, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN} or not current_user.tenant_id:
+        raise HTTPException(status_code=403, detail="Somente o gestor pode cadastrar o serviço turístico")
+    payload = data.model_dump()
+    payload["unit_kind"] = "branch" if payload.get("parent_unit_id") else "matrix"
+    payload["operating_hours"] = json.dumps(payload.get("operating_hours") or {})
+    row = TourismUnit(tenant_id=current_user.tenant_id, **payload); db.add(row); await db.commit(); await db.refresh(row)
+    return _unit_payload(row)
+
+
+@router.put("/units/{unit_id}/commissions")
+async def configure_commissions(
+    unit_id: str,
+    data: CommissionConfig,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    unit = await _unit_for_user(db, unit_id, current_user)
+    if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN} or unit.tenant_id != current_user.tenant_id:
+        raise HTTPException(status_code=403, detail="Somente o gestor pode configurar comissões")
+    if data.affiliate_commission_type == "percentage" and data.affiliate_commission_value > 100:
+        raise HTTPException(status_code=422, detail="A comissão do afiliado não pode exceder 100%")
+    if data.operator_commission_type == "percentage" and data.operator_commission_value > 100:
+        raise HTTPException(status_code=422, detail="A comissão do operador não pode exceder 100%")
+    for key, value in data.model_dump().items():
+        setattr(unit, key, value)
+    await db.commit()
+    await db.refresh(unit)
+    return _unit_payload(unit)
+
+
+@router.get("/units/{unit_id}/offers")
+async def list_offers(unit_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    await _unit_for_user(db, unit_id, current_user)
+    rows = await db.scalars(select(TourismOffer).where(TourismOffer.unit_id == unit_id, TourismOffer.is_active.is_(True)).order_by(TourismOffer.name))
+    return [_offer_payload(row) for row in rows.all()]
+
+
+@router.get("/offers/{offer_id}/affiliate-link")
+async def affiliate_link(
+    offer_id: str,
+    affiliate_code: str = Query(min_length=2, max_length=40),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Create a shareable offer link preserving the referring affiliate code."""
+    row = await db.scalar(select(TourismOffer).where(
+        TourismOffer.id == offer_id,
+        TourismOffer.is_active.is_(True),
+    ))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Passeio não encontrado")
+    unit = await db.scalar(select(TourismUnit).where(
+        TourismUnit.id == row.unit_id,
+        TourismUnit.is_active.is_(True),
+    ))
+    if unit is None:
+        raise HTTPException(status_code=404, detail="Serviço turístico não encontrado")
+    if not unit.accepts_affiliates:
+        raise HTTPException(status_code=409, detail="Este parceiro não aceita afiliados")
+    if not current_user.tenant_id:
+        raise HTTPException(status_code=403, detail="Apenas usuários afiliados podem gerar links")
+    affiliate_profile = await db.scalar(select(PartnerProfile).where(
+        PartnerProfile.tenant_id == current_user.tenant_id,
+        PartnerProfile.service_type == "tour_guide",
+        PartnerProfile.approval_status == "approved",
+    ))
+    if affiliate_profile is None:
+        raise HTTPException(status_code=403, detail="Apenas usuários afiliados podem gerar links")
+    code = affiliate_code.strip().upper()
+    link = f"https://app.servicehub.test/tourism/{row.id}?affiliate={urllib.parse.quote(code)}"
+    message = (
+        f"Olá! Fui indicado pelo afiliado {code}. Tenho interesse no passeio "
+        f"{row.name}. Link para detalhes: {link}"
+    )
+    phone = ''.join(ch for ch in (unit.whatsapp_phone or '') if ch.isdigit())
+    return {
+        "offer_id": row.id,
+        "affiliate_code": code,
+        "link": link,
+        "whatsapp_url": f"https://wa.me/{phone}?text={urllib.parse.quote(message)}" if phone else None,
+        "message": message,
+    }
+
+
+@router.get("/units/{unit_id}/fleet")
+async def list_fleet(unit_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    await _unit_for_user(db, unit_id, current_user)
+    rows = await db.scalars(select(TourismFleetItem).where(
+        TourismFleetItem.unit_id == unit_id, TourismFleetItem.is_active.is_(True)
+    ).order_by(TourismFleetItem.name))
+    return [_fleet_payload(row) for row in rows.all()]
+
+
+@router.post("/fleet", status_code=201)
+async def create_fleet_item(data: FleetCreate, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    unit = await _unit_for_user(db, data.unit_id, current_user)
+    if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN} or unit.tenant_id != current_user.tenant_id:
+        raise HTTPException(status_code=403, detail="Somente o gestor pode cadastrar a frota")
+    row = TourismFleetItem(tenant_id=unit.tenant_id, **data.model_dump())
+    db.add(row); await db.commit(); await db.refresh(row)
+    return _fleet_payload(row)
+
+
+@router.get("/units/{unit_id}/inventory")
+async def list_inventory(unit_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN}:
+        raise HTTPException(status_code=403, detail="Estoque disponível apenas para a equipe do parceiro")
+    await _unit_for_user(db, unit_id, current_user)
+    rows = await db.scalars(select(TourismInventoryItem).where(
+        TourismInventoryItem.unit_id == unit_id, TourismInventoryItem.is_active.is_(True)
+    ).order_by(TourismInventoryItem.name))
+    return [_inventory_payload(row) for row in rows.all()]
+
+
+@router.post("/inventory", status_code=201)
+async def create_inventory_item(data: InventoryCreate, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    unit = await _unit_for_user(db, data.unit_id, current_user)
+    if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN} or unit.tenant_id != current_user.tenant_id:
+        raise HTTPException(status_code=403, detail="Somente o gestor pode cadastrar o estoque")
+    row = TourismInventoryItem(tenant_id=unit.tenant_id, **data.model_dump())
+    db.add(row); await db.commit(); await db.refresh(row)
+    return _inventory_payload(row)
+
+
+@router.post("/fleet/{fleet_id}/fuel", status_code=201)
+async def register_fuel(fleet_id: str, data: FuelLogCreate, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    fleet = await db.scalar(select(TourismFleetItem).where(TourismFleetItem.id == fleet_id, TourismFleetItem.is_active.is_(True)))
+    if fleet is None or data.fleet_id != fleet_id:
+        raise HTTPException(status_code=404, detail="Embarcação não encontrada")
+    unit = await _unit_for_user(db, fleet.unit_id, current_user)
+    if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN} or unit.tenant_id != current_user.tenant_id:
+        raise HTTPException(status_code=403, detail="Sem permissão para registrar abastecimento")
+    if fleet.fuel_capacity_liters and data.liters > fleet.fuel_capacity_liters:
+        raise HTTPException(status_code=422, detail="Quantidade acima da capacidade do tanque")
+    row = TourismFuelLog(tenant_id=unit.tenant_id, unit_id=unit.id, recorded_by_id=current_user.id, **data.model_dump())
+    db.add(row)
+    inventory = await db.scalar(select(TourismInventoryItem).where(
+        TourismInventoryItem.unit_id == unit.id, TourismInventoryItem.name.ilike("%gasolina%"),
+        TourismInventoryItem.is_active.is_(True)
+    ))
+    if inventory is not None:
+        inventory.quantity = max(0, inventory.quantity - data.liters)
+    await db.commit(); await db.refresh(row)
+    return {"id": row.id, "fleet_id": row.fleet_id, "liters": row.liters,
+            "cost": row.cost, "inventory_remaining": inventory.quantity if inventory else None}
+
+
+@router.get("/offers/{offer_id}/availability")
+async def offer_availability(
+    offer_id: str,
+    month: int = Query(ge=1, le=12),
+    year: int = Query(ge=2020, le=2100),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return capacity by day so the client can distinguish closed dates."""
+    offer = await db.scalar(select(TourismOffer).where(TourismOffer.id == offer_id, TourismOffer.is_active.is_(True)))
+    if offer is None:
+        raise HTTPException(status_code=404, detail="Passeio não encontrado")
+    await _unit_for_user(db, offer.unit_id, current_user)
+    rows = await db.execute(select(TourismReservation.scheduled_date, func.coalesce(func.sum(TourismReservation.party_size), 0)).where(
+        TourismReservation.offer_id == offer_id,
+        func.extract("month", TourismReservation.scheduled_date) == month,
+        func.extract("year", TourismReservation.scheduled_date) == year,
+        TourismReservation.status.in_(["pending_whatsapp", "pending_payment", "confirmed"]),
+    ).group_by(TourismReservation.scheduled_date))
+    return {date.isoformat(): max(0, offer.capacity_per_day - int(used)) for date, used in rows.all()}
+
+
+@router.post("/offers", status_code=201)
+async def create_offer(data: OfferCreate, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    unit = await _unit_for_user(db, data.unit_id, current_user)
+    if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN} or unit.tenant_id != current_user.tenant_id:
+        raise HTTPException(status_code=403, detail="Somente o gestor pode cadastrar passeios")
+    if data.fleet_id:
+        fleet = await db.scalar(select(TourismFleetItem).where(
+            TourismFleetItem.id == data.fleet_id, TourismFleetItem.unit_id == unit.id,
+            TourismFleetItem.is_active.is_(True)
+        ))
+        if fleet is None:
+            raise HTTPException(status_code=422, detail="Embarcação não pertence a esta unidade")
+    row = TourismOffer(unit_id=unit.id, name=data.name.strip(), offer_type=data.offer_type.strip(), description=data.description,
+                       price=data.price, duration_minutes=data.duration_minutes,
+                       capacity_per_day=data.capacity_per_day, photos=json.dumps(data.photos),
+                       questionnaire=json.dumps(data.questionnaire), fleet_id=data.fleet_id,
+                       fuel_liters_per_trip=data.fuel_liters_per_trip,
+                       crew_capacity=data.crew_capacity)
+    db.add(row); await db.commit(); await db.refresh(row); return _offer_payload(row)
+
+
+@router.post("/reservations", status_code=201)
+async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    is_staff = current_user.role in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN}
+    if current_user.role != UserRoleEnum.CUSTOMER and not is_staff:
+        raise HTTPException(status_code=403, detail="Perfil não pode criar reservas")
+    offer = await db.scalar(select(TourismOffer).where(TourismOffer.id == data.offer_id, TourismOffer.is_active.is_(True)))
+    if offer is None: raise HTTPException(status_code=404, detail="Passeio não encontrado")
+    unit = await _unit_for_user(db, offer.unit_id, current_user)
+    customer_id = current_user.id
+    if is_staff:
+        if not data.customer_user_id:
+            raise HTTPException(status_code=422, detail="Informe o cliente da reserva")
+        customer = await db.scalar(select(User).where(User.id == data.customer_user_id))
+        if customer is None:
+            raise HTTPException(status_code=404, detail="Cliente não encontrado")
+        customer_id = customer.id
+    scheduled_date = data.scheduled_date.date()
+    used = int(await db.scalar(select(func.coalesce(func.sum(TourismReservation.party_size), 0)).where(
+        TourismReservation.offer_id == offer.id, TourismReservation.scheduled_date == scheduled_date,
+        TourismReservation.status.in_(["pending_whatsapp", "pending_payment", "confirmed"]))) or 0)
+    if used + data.party_size > offer.capacity_per_day and data.booking_mode != "waitlist":
+        raise HTTPException(status_code=409, detail="Não há vagas para esta data")
+    initial_status = "waitlist" if data.booking_mode == "waitlist" else ("pending_payment" if data.booking_mode == "pay" else "pending_whatsapp")
+    agreed_amount = offer.price * data.party_size if data.booking_mode == "pay" else 0
+    short_number = f"SH-{secrets.token_hex(4).upper()}"
+    answers = {**data.answers, "booking_mode": data.booking_mode, "passengers": data.passengers}
+    commission_base = offer.price * data.party_size
+    affiliate_value = unit.affiliate_commission_value
+    operator_value = unit.operator_commission_value
+    affiliate_amount = affiliate_value if unit.affiliate_commission_type == "fixed" else commission_base * affiliate_value / 100
+    operator_amount = operator_value if unit.operator_commission_type == "fixed" else commission_base * operator_value / 100
+    row = TourismReservation(tenant_id=unit.tenant_id, unit_id=unit.id, offer_id=offer.id,
+        customer_user_id=customer_id, scheduled_date=scheduled_date, party_size=data.party_size,
+        answers=json.dumps(answers), status=initial_status,
+        agreed_amount=agreed_amount, payment_mode="full" if data.booking_mode == "pay" else None,
+        reservation_number=short_number, fleet_id=offer.fleet_id,
+        affiliate_code=data.affiliate_code, affiliate_commission_amount=affiliate_amount,
+        operator_commission_amount=operator_amount)
+    db.add(row); await db.commit(); await db.refresh(row)
+    customer_name = getattr(current_user, "name", None) or getattr(current_user, "firt_name", None) or "Cliente"
+    message = (
+        f"Olá! Sou {customer_name}. Gostaria de reservar {offer.name} em "
+        f"{scheduled_date.strftime('%d/%m/%Y')} para {data.party_size} pessoa(s). "
+        f"Reserva ServiceHub: {short_number}."
+    )
+    phone = ''.join(ch for ch in (unit.whatsapp_phone or '') if ch.isdigit())
+    payment = None
+    if data.booking_mode == "pay":
+        payment = {
+            "status": "pending",
+            "method_options": ["pix", "credit_card"],
+            "pix_qr_code": f"SERVICEHUB-PIX-{short_number}",
+            "payment_url": f"https://pay.servicehub.test/tourism/{row.id}",
+            "amount": agreed_amount,
+            "platform_fee_included": True,
+        }
+    return {"reservation": _reservation_payload(row, offer), "whatsapp_url": f"https://wa.me/{phone}?text={urllib.parse.quote(message)}" if phone else None, "message": message, "payment": payment}
+
+
+@router.get("/reservations")
+async def list_reservations(db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    stmt = (select(TourismReservation, TourismOffer, User)
+            .join(TourismOffer, TourismOffer.id == TourismReservation.offer_id)
+            .join(User, User.id == TourismReservation.customer_user_id)
+            .order_by(TourismReservation.created_at.desc()))
+    if current_user.role == UserRoleEnum.CUSTOMER: stmt = stmt.where(TourismReservation.customer_user_id == current_user.id)
+    elif current_user.role != UserRoleEnum.SUPER_ADMIN: stmt = stmt.where(TourismReservation.tenant_id == current_user.tenant_id)
+    return [_reservation_payload(row, offer, customer) for row, offer, customer in (await db.execute(stmt)).all()]
+
+
+@router.get("/commissions/report")
+async def commissions_report(
+    unit_id: str | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN}:
+        raise HTTPException(status_code=403, detail="Relatório disponível apenas para gestores")
+    stmt = select(TourismReservation).where(
+        TourismReservation.tenant_id == current_user.tenant_id,
+        TourismReservation.status.in_(["confirmed", "checked_in", "completed"]),
+    )
+    if unit_id:
+        stmt = stmt.where(TourismReservation.unit_id == unit_id)
+    rows = (await db.scalars(stmt.order_by(TourismReservation.scheduled_date.desc()))).all()
+    return {
+        "total_reservations": len(rows),
+        "company_total": sum(max(0, (row.agreed_amount or 0) - (row.affiliate_commission_amount or 0) - (row.operator_commission_amount or 0)) for row in rows),
+        "affiliate_total": sum(row.affiliate_commission_amount or 0 for row in rows),
+        "operator_total": sum(row.operator_commission_amount or 0 for row in rows),
+        "items": [{"reservation_number": row.reservation_number, "scheduled_date": row.scheduled_date.isoformat(),
+                   "amount": row.agreed_amount, "affiliate_code": row.affiliate_code,
+                   "affiliate_commission": row.affiliate_commission_amount,
+                   "operator_commission": row.operator_commission_amount} for row in rows],
+    }
+
+
+@router.post("/reservations/{reservation_id}/confirm")
+async def confirm_reservation(reservation_id: str, data: ReservationConfirm, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN}: raise HTTPException(status_code=403, detail="Sem permissão para confirmar")
+    row = await db.scalar(select(TourismReservation).where(TourismReservation.id == reservation_id, TourismReservation.tenant_id == current_user.tenant_id))
+    if row is None: raise HTTPException(status_code=404, detail="Pré-reserva não encontrada")
+    row.agreed_amount = data.amount; row.payment_mode = data.payment_mode; row.status = "pending_payment"; row.confirmed_at = datetime.now(timezone.utc); row.confirmed_by_id = current_user.id
+    await db.commit(); await db.refresh(row); return _reservation_payload(row)
+
+
+@router.post("/reservations/{reservation_id}/pay")
+async def pay_reservation(reservation_id: str, data: ReservationPayment | None = None, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    row = await db.scalar(select(TourismReservation).where(TourismReservation.id == reservation_id, TourismReservation.customer_user_id == current_user.id))
+    if row is None or row.status != "pending_payment": raise HTTPException(status_code=409, detail="Reserva não está aguardando pagamento")
+    row.payment_mode = data.payment_mode if data else (row.payment_mode or "full")
+    row.payment_status = "paid" if row.payment_mode == "full" else "partial"
+    answers = json.loads(row.answers or "{}")
+    for passenger in answers.get("passengers", []):
+        if isinstance(passenger, dict):
+            passenger["payment_status"] = row.payment_status
+    row.answers = json.dumps(answers, ensure_ascii=False)
+    row.status = "confirmed"; await db.commit(); await db.refresh(row); return _reservation_payload(row)
+
+
+class TourismCheckin(BaseModel):
+    fuel_liters_used: float = Field(default=0, ge=0)
+    notes: str | None = None
+
+
+@router.post("/reservations/{reservation_id}/checkin")
+async def checkin_reservation(
+    reservation_id: str,
+    data: TourismCheckin,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    row = await db.scalar(select(TourismReservation).where(TourismReservation.id == reservation_id))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Reserva turística não encontrada")
+    if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN} or row.tenant_id != current_user.tenant_id:
+        raise HTTPException(status_code=403, detail="Somente a equipe da agência pode confirmar o embarque")
+    if row.status != "confirmed":
+        raise HTTPException(status_code=409, detail="A reserva precisa estar confirmada antes do embarque")
+    row.status = "checked_in"
+    row.checkin_at = datetime.now(timezone.utc)
+    row.checkin_by_id = current_user.id
+    row.fuel_liters_used = data.fuel_liters_used
+    if data.notes:
+        answers = json.loads(row.answers or "{}")
+        answers["checkin_notes"] = data.notes
+        row.answers = json.dumps(answers)
+    await db.commit(); await db.refresh(row)
+    return _reservation_payload(row)

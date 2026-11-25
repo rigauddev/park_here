@@ -15,6 +15,8 @@ class RentalCompanyPage extends StatefulWidget {
 class _RentalCompanyPageState extends State<RentalCompanyPage> {
   final _service = RentalService();
   late Future<_RentalPageData> _future;
+  List<Map<String, dynamic>>? _filteredVehicles;
+  String? _periodLabel;
 
   @override
   void initState() {
@@ -28,13 +30,15 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
     final companyId = widget.company['id'] as String;
     final results = await Future.wait([
       _service.vehicles(companyId, token),
-      _service.plans(companyId, token),
       _service.groups(companyId, token),
+      _service.plans(companyId, token),
+      _service.items(companyId, token),
     ]);
     return _RentalPageData(
-      vehicles: results[0] as List<Map<String, dynamic>>,
-      plans: results[1] as List<Map<String, dynamic>>,
-      groups: results[2] as List<Map<String, dynamic>>,
+      vehicles: results[0],
+      groups: results[1],
+      plans: results[2],
+      items: results[3],
     );
   }
 
@@ -60,10 +64,11 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
               );
             }
             final data = snapshot.data!;
+            final vehicles = _filteredVehicles ?? data.vehicles;
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                _hero(context, company, data),
+                _hero(context, company, data, vehicles.length),
                 _promotionCarousel(context, company),
                 const SizedBox(height: 20),
                 Text(
@@ -71,15 +76,28 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
                 const SizedBox(height: 8),
-                if (data.vehicles.isEmpty)
+                if (vehicles.isEmpty)
                   const Text(
-                    'Nenhum veículo disponível para o período informado.',
+                    'Nenhum veículo disponível para o período selecionado.',
+                  ),
+                if (_periodLabel != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      'Disponibilidade: $_periodLabel',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
                   ),
                 for (final group in data.groups)
-                  _groupCard(context, group, data),
+                  _groupCard(context, group, data, vehicles),
                 if (data.groups.isEmpty)
-                  for (final vehicle in data.vehicles)
-                    _vehicleCard(context, vehicle),
+                  for (final vehicle in vehicles)
+                    _vehicleCard(
+                      context,
+                      vehicle,
+                      onReserve: () =>
+                          _showReservationDialog(data, initialVehicle: vehicle),
+                    ),
               ],
             );
           },
@@ -132,6 +150,7 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
     BuildContext context,
     Map<String, dynamic> company,
     _RentalPageData data,
+    int vehicleCount,
   ) {
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -166,11 +185,14 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
             ),
             const SizedBox(height: 16),
             FilledButton.icon(
-              onPressed: data.vehicles.isEmpty
-                  ? null
-                  : () => _showReservationDialog(data),
+              onPressed: () => _showPeriodFilter(data),
               icon: const Icon(Icons.calendar_month),
-              label: const Text('Escolher período e reservar'),
+              label: const Text('Escolher período'),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '$vehicleCount veículos disponíveis',
+              style: const TextStyle(color: Colors.white70),
             ),
           ],
         ),
@@ -178,17 +200,118 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
     );
   }
 
+  Future<void> _showPeriodFilter(_RentalPageData data) async {
+    final token = (await LocalStorageService().getTokens())['access'];
+    if (token == null || !mounted) return;
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime.now(),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (picked == null || !mounted) return;
+    final pickup = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.now(),
+      helpText: 'Horário de retirada',
+    );
+    if (pickup == null || !mounted) return;
+    final returned = await showTimePicker(
+      context: context,
+      initialTime: pickup,
+      helpText: 'Horário de devolução',
+    );
+    if (returned == null || !mounted) return;
+    final start = DateTime(
+      picked.start.year,
+      picked.start.month,
+      picked.start.day,
+      pickup.hour,
+      pickup.minute,
+    );
+    final end = DateTime(
+      picked.end.year,
+      picked.end.month,
+      picked.end.day,
+      returned.hour,
+      returned.minute,
+    );
+    if (!end.isAfter(start)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('A devolução deve ser posterior à retirada.'),
+        ),
+      );
+      return;
+    }
+    try {
+      final available = await _service.availableVehicles(
+        companyId: widget.company['id'] as String,
+        token: token,
+        start: start,
+        end: end,
+      );
+      if (!mounted) return;
+      setState(() {
+        _filteredVehicles = available;
+        _periodLabel =
+            '${_dateTime(start, TimeOfDay(hour: pickup.hour, minute: pickup.minute))} até ${_dateTime(end, TimeOfDay(hour: returned.hour, minute: returned.minute))}';
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${available.length} veículo(s) disponível(is). Selecione um para reservar.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Não foi possível consultar disponibilidade: $error'),
+          ),
+        );
+    }
+  }
+
   Future<void> _showReservationDialog(
     _RentalPageData data, {
     Map<String, dynamic>? initialVehicle,
   }) async {
-    Map<String, dynamic>? vehicle = initialVehicle ?? data.vehicles.first;
-    Map<String, dynamic>? plan = data.plans.isEmpty ? null : data.plans.first;
-    List<Map<String, dynamic>> availableVehicles = List.of(data.vehicles);
-    Map<String, dynamic>? category;
+    Map<String, dynamic>? vehicle = initialVehicle;
+    if (vehicle == null) return;
+    final plan = data.plans.cast<Map<String, dynamic>?>().firstWhere(
+      (item) =>
+          item?['group_id']?.toString() == vehicle?['group_id']?.toString() ||
+          item?['group_id'] == null,
+      orElse: () => null,
+    );
+    final configuredProtections =
+        ((plan?['protection_options'] as List<dynamic>?) ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .toList();
+    final protections = configuredProtections.isEmpty
+        ? <Map<String, dynamic>>[
+            {
+              'code': 'basic',
+              'name': 'Proteção básica',
+              'description': 'Cobertura obrigatória',
+              'price_per_day': 0,
+              'mandatory': true,
+            },
+          ]
+        : configuredProtections;
+    String protectionCode = 'basic';
+    String paymentMode =
+        (plan?['reservation_fee_percent'] as num?)?.toDouble() != null &&
+            ((plan?['reservation_fee_percent'] as num?)?.toDouble() ?? 0) > 0
+        ? 'reservation_fee'
+        : 'full';
+    bool termsAccepted = false;
     DateTimeRange? range;
     TimeOfDay? pickupTime;
     TimeOfDay? returnTime;
+    final selectedItems = <String>{};
+    String? createdReservationId;
     final companyId = widget.company['id'] as String;
     final token = (await LocalStorageService().getTokens())['access'];
     if (!mounted || token == null) return;
@@ -198,12 +321,40 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
         builder: (context, setDialogState) {
           final days = range == null
               ? 0
-              : range!.end.difference(range!.start).inDays + 1;
-          final daily =
-              ((plan?['price_per_day'] ?? vehicle?['price_per_day']) as num?)
-                  ?.toDouble() ??
+              : ((() {
+                  final start = DateTime(
+                    range!.start.year,
+                    range!.start.month,
+                    range!.start.day,
+                    pickupTime?.hour ?? 0,
+                    pickupTime?.minute ?? 0,
+                  );
+                  final end = DateTime(
+                    range!.end.year,
+                    range!.end.month,
+                    range!.end.day,
+                    returnTime?.hour ?? pickupTime?.hour ?? 0,
+                    returnTime?.minute ?? pickupTime?.minute ?? 0,
+                  );
+                  final hours = end.difference(start).inMinutes / 60;
+                  return hours <= 0 ? 1 : (hours / 24).ceil();
+                })());
+          final daily = (plan?['price_per_day'] as num?)?.toDouble() ??
+              (vehicle?['price_per_day'] as num?)?.toDouble() ??
               0;
-          final estimate = days * daily;
+          final protection = protections.firstWhere(
+            (item) => item['code'] == protectionCode,
+            orElse: () => protections.first,
+          );
+          final protectionDaily =
+              (protection['price_per_day'] as num?)?.toDouble() ?? 0;
+          final accessoriesDaily = data.items
+              .where((item) => selectedItems.contains(item['id']?.toString()))
+              .fold<double>(0, (sum, item) => sum + ((item['price_per_day'] as num?)?.toDouble() ?? 0));
+          final estimate = days * (daily + protectionDaily + accessoriesDaily);
+          final reservationFeePercent =
+              (plan?['reservation_fee_percent'] as num?)?.toDouble() ?? 0;
+          final reservationFee = estimate * reservationFeePercent / 100;
           return AlertDialog(
             insetPadding: const EdgeInsets.symmetric(
               horizontal: 16,
@@ -241,7 +392,7 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
-                                'Escolha o veículo, plano e período. O valor é calculado antes de confirmar.',
+                                'Veículo selecionado. Informe retirada e devolução para consultar a disponibilidade e calcular o valor.',
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                             ),
@@ -250,97 +401,34 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    DropdownButtonFormField<Map<String, dynamic>?>(
-                      initialValue: vehicle,
-                      decoration: const InputDecoration(labelText: 'Veículo'),
-                      items: [
-                        for (final item in availableVehicles)
-                          DropdownMenuItem(
-                            value: item,
-                            child: Text(
-                              '${item['brand'] ?? ''} ${item['model'] ?? ''}',
-                            ),
-                          ),
-                      ],
-                      onChanged: (value) =>
-                          setDialogState(() => vehicle = value),
-                    ),
-                    const SizedBox(height: 8),
-                    DropdownButtonFormField<Map<String, dynamic>?>(
-                      initialValue: category,
-                      decoration: const InputDecoration(
-                        labelText: 'Categoria (opcional)',
-                        prefixIcon: Icon(Icons.category_outlined),
+                    SizedBox(
+                      height: 150,
+                      child: _photoCarousel(
+                        (vehicle?['photo_urls'] as List<dynamic>?) ?? const [],
                       ),
-                      items: [
-                        const DropdownMenuItem<Map<String, dynamic>?>(
-                          value: null,
-                          child: Text('Todas as categorias'),
+                    ),
+                    const SizedBox(height: 10),
+                    Card(
+                      child: ListTile(
+                        leading: const Icon(Icons.directions_car_filled),
+                        title: Text(
+                          '${vehicle?['brand'] ?? ''} ${vehicle?['model'] ?? ''}',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
-                        for (final item in data.groups)
-                          DropdownMenuItem(
-                            value: item,
-                            child: Text(
-                              item['name']?.toString() ?? 'Categoria',
-                            ),
-                          ),
-                      ],
-                      onChanged: (value) async {
-                        setDialogState(() => category = value);
-                        if (range == null) return;
-                        try {
-                          final start = DateTime(
-                            range!.start.year,
-                            range!.start.month,
-                            range!.start.day,
-                            pickupTime?.hour ?? 0,
-                            pickupTime?.minute ?? 0,
-                          );
-                          final end = DateTime(
-                            range!.end.year,
-                            range!.end.month,
-                            range!.end.day,
-                            returnTime?.hour ?? 23,
-                            returnTime?.minute ?? 59,
-                          );
-                          final result = await _service.availableVehicles(
-                            companyId: companyId,
-                            token: token,
-                            start: start,
-                            end: end,
-                            groupId: value?['id']?.toString(),
-                          );
-                          if (!context.mounted) return;
-                          setDialogState(() {
-                            availableVehicles = result;
-                            vehicle = result.isNotEmpty ? result.first : null;
-                          });
-                        } catch (_) {
-                          if (context.mounted)
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Não foi possível atualizar a disponibilidade.',
-                                ),
+                        subtitle: Text(
+                          '${vehicle?['year'] ?? ''} · R\$ ${daily.toStringAsFixed(2)} / dia',
+                        ),
+                        trailing: vehicle == null
+                            ? const Icon(
+                                Icons.warning_amber_rounded,
+                                color: Colors.orange,
+                              )
+                            : const Icon(
+                                Icons.check_circle,
+                                color: Colors.green,
                               ),
-                            );
-                        }
-                      },
-                    ),
-                    if (data.plans.isNotEmpty)
-                      DropdownButtonFormField<Map<String, dynamic>>(
-                        initialValue: plan,
-                        decoration: const InputDecoration(labelText: 'Plano'),
-                        items: [
-                          for (final item in data.plans)
-                            DropdownMenuItem(
-                              value: item,
-                              child: Text(item['name'] as String? ?? 'Plano'),
-                            ),
-                        ],
-                        onChanged: (value) =>
-                            setDialogState(() => plan = value),
                       ),
+                    ),
                     const SizedBox(height: 8),
                     OutlinedButton.icon(
                       onPressed: () async {
@@ -353,6 +441,7 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
                           initialDateRange: range,
                         );
                         if (picked != null) {
+                          if (!context.mounted) return;
                           final pickup = await showTimePicker(
                             context: context,
                             initialTime: pickupTime ?? TimeOfDay.now(),
@@ -391,17 +480,21 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
                                 token: token,
                                 start: start,
                                 end: end,
-                                groupId: category?['id']?.toString(),
+                                groupId: null,
                               );
                               if (!context.mounted) return;
                               setDialogState(() {
-                                availableVehicles = result;
-                                vehicle = result.isNotEmpty
-                                    ? result.first
-                                    : null;
+                                final selectedId = vehicle?['id']?.toString();
+                                vehicle = result
+                                    .cast<Map<String, dynamic>?>()
+                                    .firstWhere(
+                                      (item) =>
+                                          item?['id']?.toString() == selectedId,
+                                      orElse: () => null,
+                                    );
                               });
                             } catch (_) {
-                              if (context.mounted)
+                              if (context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(
                                     content: Text(
@@ -409,6 +502,7 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
                                     ),
                                   ),
                                 );
+                              }
                             }
                           }
                         }
@@ -454,6 +548,118 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
                           ),
                         ),
                       ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Proteção da locação',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      ...protections.map(
+                        (option) => RadioListTile<String>(
+                          value: option['code']?.toString() ?? 'basic',
+                          groupValue: protectionCode,
+                          onChanged: (value) => setDialogState(
+                            () => protectionCode = value ?? 'basic',
+                          ),
+                          title: Text(option['name']?.toString() ?? 'Proteção'),
+                          subtitle: Text(
+                            "${option['description'] ?? ''} · R\$ ${((option['price_per_day'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)} / dia",
+                          ),
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                      if (reservationFeePercent > 0)
+                        SegmentedButton<String>(
+                          segments: const [
+                            ButtonSegment(
+                              value: 'reservation_fee',
+                              label: Text('Taxa de reserva'),
+                            ),
+                            ButtonSegment(
+                              value: 'full',
+                              label: Text('Pagar tudo'),
+                            ),
+                          ],
+                          selected: {paymentMode},
+                          onSelectionChanged: (value) =>
+                              setDialogState(() => paymentMode = value.first),
+                        ),
+                      if (data.items.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Opcionais',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        ...data.items.map((item) {
+                          final id = item['id']?.toString() ?? '';
+                          return CheckboxListTile(
+                            value: selectedItems.contains(id),
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(item['name']?.toString() ?? 'Opcional'),
+                            subtitle: Text(
+                              '${item['description']?.toString() ?? 'Adicional da locadora'} · R\$ ${((item['price_per_day'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)} / dia',
+                            ),
+                            onChanged: id.isEmpty
+                                ? null
+                                : (value) => setDialogState(() {
+                                    if (value == true) {
+                                      selectedItems.add(id);
+                                    } else {
+                                      selectedItems.remove(id);
+                                    }
+                                  }),
+                          );
+                        }),
+                      ],
+                      const SizedBox(height: 8),
+                      CheckboxListTile(
+                        value: termsAccepted,
+                        onChanged: (value) => setDialogState(
+                          () => termsAccepted = value ?? false,
+                        ),
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Li e aceito os termos da locação'),
+                        subtitle: const Text(
+                          'Devolver o veículo no prazo, nas condições registradas na vistoria e respeitar os limites contratados.',
+                        ),
+                        secondary: IconButton(
+                          tooltip: 'Ler termos completos',
+                          onPressed: () => showDialog<void>(
+                            context: context,
+                            builder: (_) => const AlertDialog(
+                              title: Text('Termos da locação'),
+                              content: Text(
+                                'O contrato será disponibilizado para leitura e aceite antes do pagamento.',
+                              ),
+                            ),
+                          ),
+                          icon: const Icon(Icons.description_outlined),
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: () => showDialog<void>(
+                            context: context,
+                            builder: (_) => const AlertDialog(
+                              title: Text('Termos completos da locação'),
+                              content: SingleChildScrollView(
+                                child: Text(
+                                  'O cliente receberá o veículo conforme a vistoria de retirada, respeitará o período contratado, os limites de quilometragem e devolverá o veículo para a vistoria final. Em caso de atraso, danos, multas ou itens faltantes, poderão ser cobrados os valores previstos no contrato.',
+                                ),
+                              ),
+                            ),
+                          ),
+                          icon: const Icon(Icons.open_in_new),
+                          label: const Text('Ler termos completos'),
+                        ),
+                      ),
+                      if (days > 0 &&
+                          paymentMode == 'reservation_fee' &&
+                          reservationFeePercent > 0)
+                        Text(
+                          'Pagamento inicial: R\$ ${reservationFee.toStringAsFixed(2)} · saldo na retirada: R\$ ${(estimate - reservationFee).toStringAsFixed(2)}',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
                     ],
                   ],
                 ),
@@ -469,7 +675,8 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
                     range == null ||
                         vehicle == null ||
                         pickupTime == null ||
-                        returnTime == null
+                        returnTime == null ||
+                        !termsAccepted
                     ? null
                     : () async {
                         try {
@@ -488,7 +695,7 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
                             returnTime!.minute,
                           );
                           if (!end.isAfter(start)) {
-                            if (context.mounted)
+                            if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(
                                   content: Text(
@@ -496,27 +703,27 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
                                   ),
                                 ),
                               );
+                            }
                             return;
                           }
-                          await _service.reserve(
+                          final created = await _service.reserve(
                             companyId: companyId,
                             vehicleId: vehicle!['id'] as String,
-                            planId: plan?['id'] as String?,
+                            planId: null,
                             start: start,
                             end: end,
                             token: token,
+                            protectionCode: protectionCode,
+                            paymentMode: paymentMode,
+                            termsAccepted: termsAccepted,
+                            extras: selectedItems.isEmpty
+                                ? null
+                                : {'item_ids': selectedItems.toList()},
                           );
+                          createdReservationId = created['id']?.toString();
                           if (context.mounted) Navigator.pop(context);
-                          if (mounted)
-                            ScaffoldMessenger.of(this.context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Reserva criada. O contrato será disponibilizado na próxima etapa.',
-                                ),
-                              ),
-                            );
                         } catch (error) {
-                          if (context.mounted)
+                          if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
                                 content: Text(
@@ -524,6 +731,7 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
                                 ),
                               ),
                             );
+                          }
                         }
                       },
                 child: const Text('Criar reserva'),
@@ -533,6 +741,92 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
         },
       ),
     );
+    if (createdReservationId != null && mounted) {
+      await _showPaymentDialog(createdReservationId!);
+    }
+  }
+
+  Future<void> _showPaymentDialog(String reservationId) async {
+    String method = 'pix';
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: const Text('Garantir reserva'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Escolha como deseja pagar a reserva. O pagamento será confirmado antes da retirada.',
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                value: method,
+                decoration: const InputDecoration(
+                  labelText: 'Forma de pagamento',
+                ),
+                items: const [
+                  DropdownMenuItem(
+                    value: 'pix',
+                    child: Text('PIX (simulação)'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'credit_card',
+                    child: Text('Cartão de crédito (simulação)'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'debit_card',
+                    child: Text('Cartão de débito (simulação)'),
+                  ),
+                ],
+                onChanged: (value) => setState(() => method = value ?? 'pix'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Pagar depois'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, method),
+              child: const Text('Pagar agora'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (selected == null || !mounted) return;
+    try {
+      final token = (await LocalStorageService().getTokens())['access'];
+      if (token == null) throw Exception('Sessão expirada.');
+      final result = await _service.payReservation(
+        reservationId: reservationId,
+        token: token,
+        method: selected,
+      );
+      if (!mounted) return;
+      final waiting =
+          result['payment_status']?.toString() == 'reservation_fee_paid';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            waiting
+                ? 'Taxa paga. A locadora precisa confirmar a reserva.'
+                : 'Pagamento aprovado e reserva confirmada.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Reserva criada, mas o pagamento não foi concluído: $error',
+            ),
+          ),
+        );
+    }
   }
 
   String _date(DateTime value) =>
@@ -541,27 +835,57 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
   String _dateTime(DateTime date, TimeOfDay? time) =>
       '${_date(date)} ${time?.format(context) ?? '--:--'}';
 
-  Widget _vehicleCard(BuildContext context, Map<String, dynamic> vehicle) {
+  Widget _vehicleCard(
+    BuildContext context,
+    Map<String, dynamic> vehicle, {
+    VoidCallback? onReserve,
+  }) {
     final photos = (vehicle['photo_urls'] as List<dynamic>?) ?? const [];
     return Card(
-      child: ListTile(
-        leading: photos.isNotEmpty
-            ? Image.network(
-                photos.first.toString(),
-                width: 64,
-                height: 52,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) =>
-                    const Icon(Icons.directions_car_outlined, size: 36),
-              )
-            : const Icon(Icons.directions_car_outlined, size: 36),
-        title: Text('${vehicle['brand'] ?? ''} ${vehicle['model'] ?? ''}'),
-        subtitle: Text(
-          '${vehicle['vehicle_type'] ?? 'car'} • ${vehicle['year'] ?? ''}',
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: Row(
+          children: [
+            SizedBox(width: 110, height: 76, child: _photoCarousel(photos)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${vehicle['brand'] ?? ''} ${vehicle['model'] ?? ''}',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  Text(
+                    '${vehicle['vehicle_type'] ?? 'car'} • ${vehicle['year'] ?? ''}',
+                  ),
+                  Text(
+                    'R\$ ${(vehicle['price_per_day'] as num?)?.toStringAsFixed(2) ?? '0,00'} / dia',
+                  ),
+                ],
+              ),
+            ),
+            if (onReserve != null)
+              FilledButton(onPressed: onReserve, child: const Text('Reservar')),
+          ],
         ),
-        trailing: Text(
-          'R\$ ${(vehicle['price_per_day'] as num?)?.toStringAsFixed(2) ?? '0,00'}',
-        ),
+      ),
+    );
+  }
+
+  Widget _photoCarousel(List<dynamic> photos) {
+    if (photos.isEmpty)
+      return const DecoratedBox(
+        decoration: BoxDecoration(color: Color(0xFFEAF2FF)),
+        child: Icon(Icons.directions_car_filled, size: 38),
+      );
+    return PageView.builder(
+      itemCount: photos.length,
+      itemBuilder: (_, index) => Image.network(
+        photos[index].toString(),
+        fit: BoxFit.contain,
+        errorBuilder: (_, __, ___) =>
+            const Icon(Icons.directions_car_filled, size: 38),
       ),
     );
   }
@@ -570,9 +894,10 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
     BuildContext context,
     Map<String, dynamic> group,
     _RentalPageData data,
+    List<Map<String, dynamic>> visibleVehicles,
   ) {
     final groupId = group['id']?.toString();
-    final vehicles = data.vehicles
+    final vehicles = visibleVehicles
         .where((item) => item['group_id']?.toString() == groupId)
         .toList();
     if (vehicles.isEmpty) return const SizedBox.shrink();
@@ -626,21 +951,23 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
               'A partir de R\$ ${price?.toStringAsFixed(2) ?? '0,00'} / dia',
               style: const TextStyle(fontWeight: FontWeight.w700),
             ),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                Expanded(
-                  child: FilledButton(
-                    onPressed: () =>
-                        _showReservationDialog(data, initialVehicle: first),
-                    child: const Text('Reservar agora'),
-                  ),
-                ),
                 TextButton(
                   onPressed: () => _showGroupDetails(context, group, first),
-                  child: const Text('Mostrar detalhes'),
+                  child: const Text('Mostrar detalhes do grupo'),
                 ),
               ],
             ),
+            for (final vehicle in vehicles)
+              _vehicleCard(
+                context,
+                vehicle,
+                onReserve: () =>
+                    _showReservationDialog(data, initialVehicle: vehicle),
+              ),
             const Text(
               '* Modelo sujeito à disponibilidade da agência.',
               style: TextStyle(fontSize: 11, color: Colors.black54),
@@ -686,12 +1013,14 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
 
 class _RentalPageData {
   final List<Map<String, dynamic>> vehicles;
-  final List<Map<String, dynamic>> plans;
   final List<Map<String, dynamic>> groups;
+  final List<Map<String, dynamic>> plans;
+  final List<Map<String, dynamic>> items;
 
   const _RentalPageData({
     required this.vehicles,
-    required this.plans,
     this.groups = const [],
+    this.plans = const [],
+    this.items = const [],
   });
 }

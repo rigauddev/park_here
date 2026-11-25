@@ -1,0 +1,491 @@
+from datetime import date, datetime, timedelta, timezone
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import and_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import get_db
+from app.core.dependencies import get_current_user
+from app.modules.parkings.models import Parking
+from app.modules.users.models.user_model import User
+from app.modules.users.models.user_model_role_enum import UserRoleEnum
+from .models import SportsField, SportsFieldReservation, SportsFieldReview
+
+router = APIRouter(prefix="/sports", tags=["Sports fields"])
+
+
+class FieldInput(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    field_type: str = Field(default="society", min_length=2, max_length=40)
+    description: str | None = Field(default=None, max_length=1000)
+    capacity: int = Field(default=10, ge=1, le=500)
+    price_per_hour: float = Field(default=0, ge=0)
+    is_active: bool = True
+    is_blocked: bool = False
+
+    @field_validator("name", "field_type", "description", mode="before")
+    @classmethod
+    def strip_text(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class SportsReservationInput(BaseModel):
+    field_id: str
+    starts_at: datetime
+    ends_at: datetime
+    notes: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("ends_at")
+    @classmethod
+    def valid_end(cls, value, info):
+        starts = info.data.get("starts_at")
+        if starts and value <= starts:
+            raise ValueError("O horário final deve ser posterior ao inicial")
+        if starts and value - starts > timedelta(hours=24):
+            raise ValueError("A reserva não pode ultrapassar 24 horas")
+        return value
+
+
+class SportsRecurringReservationInput(SportsReservationInput):
+    recurrence_until: date
+
+    @field_validator("recurrence_until")
+    @classmethod
+    def valid_until(cls, value, info):
+        starts = info.data.get("starts_at")
+        if starts and value <= starts.date():
+            raise ValueError("A data final deve ser posterior à primeira ocorrência")
+        if starts and value > starts.date() + timedelta(days=366):
+            raise ValueError("A recorrência pode ter no máximo 12 meses")
+        return value
+
+
+class SportsPaymentInput(BaseModel):
+    method: str = Field(default="pix", pattern="^(pix|credit_card|debit_card|cash)$")
+
+
+class SportsReviewInput(BaseModel):
+    service_rating: int = Field(ge=1, le=5)
+    space_rating: int = Field(ge=1, le=5)
+    comment: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("comment", mode="before")
+    @classmethod
+    def strip_comment(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+def _payload(field: SportsField) -> dict:
+    return {
+        "id": field.id,
+        "parking_id": field.parking_id,
+        "name": field.name,
+        "field_type": field.field_type,
+        "description": field.description,
+        "capacity": field.capacity,
+        "price_per_hour": field.price_per_hour,
+        "is_active": field.is_active,
+        "is_blocked": field.is_blocked,
+    }
+
+
+def _reservation_payload(row: SportsFieldReservation, review: SportsFieldReview | None = None) -> dict:
+    return {
+        "id": row.id,
+        "field_id": row.field_id,
+        "starts_at": row.starts_at.isoformat(),
+        "ends_at": row.ends_at.isoformat(),
+        "status": row.status,
+        "payment_status": row.payment_status,
+        "payment_method": row.payment_method,
+        "total_amount": row.total_amount,
+        "checked_in_at": row.checked_in_at.isoformat() if row.checked_in_at else None,
+        "checked_out_at": row.checked_out_at.isoformat() if row.checked_out_at else None,
+        "recurrence_group_id": row.recurrence_group_id,
+        "recurrence_until": row.recurrence_until.isoformat() if row.recurrence_until else None,
+        "review": {
+            "service_rating": review.service_rating,
+            "space_rating": review.space_rating,
+            "comment": review.comment,
+        } if review else None,
+    }
+
+
+async def _unit(db: AsyncSession, unit_id: str, user: User | None = None) -> Parking:
+    query = select(Parking).where(Parking.id == unit_id, Parking.is_active.is_(True))
+    if user is not None and user.role != UserRoleEnum.CUSTOMER:
+        query = query.where(Parking.tenant_id == user.tenant_id)
+    unit = await db.scalar(query)
+    if unit is None:
+        raise HTTPException(status_code=404, detail="Unidade esportiva não encontrada")
+    return unit
+
+
+def _partner(user: User) -> None:
+    if user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.PARKING_ADMIN, UserRoleEnum.OPERATOR}:
+        raise HTTPException(status_code=403, detail="Acesso restrito à equipe do parceiro")
+
+
+@router.get("/units/{unit_id}/fields/public")
+async def public_fields(unit_id: str, db: AsyncSession = Depends(get_db)):
+    unit = await _unit(db, unit_id)
+    rows = await db.scalars(select(SportsField).where(
+        SportsField.parking_id == unit.id,
+        SportsField.is_active.is_(True),
+    ).order_by(SportsField.name))
+    return {"unit": {"id": unit.id, "name": unit.name, "city": unit.city}, "fields": [_payload(row) for row in rows.all()]}
+
+
+@router.get("/units/{unit_id}/fields")
+async def list_fields(unit_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    _partner(current_user)
+    unit = await _unit(db, unit_id, current_user)
+    rows = await db.scalars(select(SportsField).where(SportsField.parking_id == unit.id).order_by(SportsField.name))
+    return [_payload(row) for row in rows.all()]
+
+
+@router.get("/units/{unit_id}/calendar/public")
+async def public_calendar(unit_id: str, day: date = Query(...), db: AsyncSession = Depends(get_db)):
+    """Disponibilidade pública para o cliente escolher somente horários livres."""
+    unit = await _unit(db, unit_id)
+    start = datetime.combine(day, datetime.min.time()).replace(tzinfo=timezone.utc)
+    end = start + timedelta(days=1)
+    rows = await db.scalars(select(SportsFieldReservation).where(
+        SportsFieldReservation.parking_id == unit.id,
+        SportsFieldReservation.starts_at < end,
+        SportsFieldReservation.ends_at > start,
+        SportsFieldReservation.status.in_(["pending", "confirmed", "checked_in"]),
+    ).order_by(SportsFieldReservation.starts_at))
+    return [{
+        "field_id": row.field_id,
+        "starts_at": row.starts_at.isoformat(),
+        "ends_at": row.ends_at.isoformat(),
+        "status": row.status,
+    } for row in rows.all()]
+
+
+@router.post("/units/{unit_id}/fields", status_code=201)
+async def create_field(unit_id: str, data: FieldInput, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    _partner(current_user)
+    unit = await _unit(db, unit_id, current_user)
+    if current_user.role == UserRoleEnum.OPERATOR:
+        raise HTTPException(status_code=403, detail="Somente o gestor pode cadastrar campos")
+    row = SportsField(tenant_id=current_user.tenant_id, parking_id=unit.id, **data.model_dump())
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return _payload(row)
+
+
+@router.put("/units/{unit_id}/fields/{field_id}")
+async def update_field(unit_id: str, field_id: str, data: FieldInput, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    _partner(current_user)
+    await _unit(db, unit_id, current_user)
+    if current_user.role == UserRoleEnum.OPERATOR:
+        raise HTTPException(status_code=403, detail="Somente o gestor pode editar campos")
+    row = await db.scalar(select(SportsField).where(SportsField.id == field_id, SportsField.parking_id == unit_id, SportsField.tenant_id == current_user.tenant_id))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Campo não encontrado")
+    for key, value in data.model_dump().items():
+        setattr(row, key, value)
+    await db.commit()
+    await db.refresh(row)
+    return _payload(row)
+
+
+@router.get("/units/{unit_id}/calendar")
+async def calendar(unit_id: str, day: date = Query(...), db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    _partner(current_user)
+    await _unit(db, unit_id, current_user)
+    start = datetime.combine(day, datetime.min.time()).replace(tzinfo=timezone.utc)
+    end = start + timedelta(days=1)
+    rows = await db.scalars(select(SportsFieldReservation).where(
+        SportsFieldReservation.parking_id == unit_id,
+        SportsFieldReservation.starts_at < end,
+        SportsFieldReservation.ends_at > start,
+        SportsFieldReservation.status.in_(["pending", "confirmed", "checked_in"]),
+    ).order_by(SportsFieldReservation.starts_at))
+    return [{"id": row.id, "field_id": row.field_id, "starts_at": row.starts_at.isoformat(), "ends_at": row.ends_at.isoformat(), "status": row.status, "payment_status": row.payment_status, "payment_method": row.payment_method, "total_amount": row.total_amount, "checked_in_at": row.checked_in_at.isoformat() if row.checked_in_at else None, "checked_out_at": row.checked_out_at.isoformat() if row.checked_out_at else None, "recurrence_group_id": row.recurrence_group_id, "recurrence_until": row.recurrence_until.isoformat() if row.recurrence_until else None} for row in rows.all()]
+
+
+@router.post("/reservations", status_code=201)
+async def create_reservation(data: SportsReservationInput, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    if current_user.role not in {UserRoleEnum.CUSTOMER, UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.PARKING_ADMIN, UserRoleEnum.OPERATOR}:
+        raise HTTPException(status_code=403, detail="Usuário sem permissão para reservar")
+    if data.starts_at.tzinfo is None or data.ends_at.tzinfo is None:
+        raise HTTPException(status_code=422, detail="Informe data e hora com fuso")
+    field = await db.scalar(select(SportsField).where(SportsField.id == data.field_id, SportsField.is_active.is_(True)))
+    if field is None or field.is_blocked:
+        raise HTTPException(status_code=409, detail="Campo indisponível")
+    conflict = await db.scalar(select(SportsFieldReservation).where(
+        SportsFieldReservation.field_id == field.id,
+        SportsFieldReservation.status.in_(["pending", "confirmed", "checked_in"]),
+        SportsFieldReservation.starts_at < data.ends_at,
+        SportsFieldReservation.ends_at > data.starts_at,
+    ))
+    if conflict is not None:
+        raise HTTPException(status_code=409, detail="Horário já reservado")
+    hours = (data.ends_at - data.starts_at).total_seconds() / 3600
+    row = SportsFieldReservation(
+        tenant_id=field.tenant_id,
+        parking_id=field.parking_id,
+        field_id=field.id,
+        customer_user_id=current_user.id if current_user.role == UserRoleEnum.CUSTOMER else None,
+        created_by_id=current_user.id,
+        starts_at=data.starts_at,
+        ends_at=data.ends_at,
+        status="pending",
+        payment_status="pending",
+        total_amount=round(field.price_per_hour * hours, 2),
+        notes=data.notes,
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return {"id": row.id, "field_id": row.field_id, "starts_at": row.starts_at.isoformat(), "ends_at": row.ends_at.isoformat(), "status": row.status, "payment_status": row.payment_status, "payment_method": row.payment_method, "total_amount": row.total_amount}
+
+
+@router.post("/reservations/recurring", status_code=201)
+async def create_recurring_reservation(data: SportsRecurringReservationInput, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Cria ocorrências semanais pendentes; o gestor aprova antes da cobrança."""
+    if current_user.role not in {UserRoleEnum.CUSTOMER, UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.PARKING_ADMIN, UserRoleEnum.OPERATOR}:
+        raise HTTPException(status_code=403, detail="Usuário sem permissão para reservar")
+    if data.starts_at.tzinfo is None or data.ends_at.tzinfo is None:
+        raise HTTPException(status_code=422, detail="Informe data e hora com fuso")
+    field = await db.scalar(select(SportsField).where(SportsField.id == data.field_id, SportsField.is_active.is_(True)))
+    if field is None or field.is_blocked:
+        raise HTTPException(status_code=409, detail="Campo indisponível")
+    group_id = str(uuid4())
+    occurrences = []
+    current_start = data.starts_at
+    current_end = data.ends_at
+    while current_start.date() <= data.recurrence_until:
+        conflict = await db.scalar(select(SportsFieldReservation).where(
+            SportsFieldReservation.field_id == field.id,
+            SportsFieldReservation.status.in_(["pending", "confirmed", "checked_in"]),
+            SportsFieldReservation.starts_at < current_end,
+            SportsFieldReservation.ends_at > current_start,
+        ))
+        if conflict is not None:
+            raise HTTPException(status_code=409, detail=f"Horário indisponível em {current_start.date().isoformat()}")
+        hours = (current_end - current_start).total_seconds() / 3600
+        occurrences.append(SportsFieldReservation(
+            tenant_id=field.tenant_id, parking_id=field.parking_id, field_id=field.id,
+            customer_user_id=current_user.id if current_user.role == UserRoleEnum.CUSTOMER else None,
+            created_by_id=current_user.id, starts_at=current_start, ends_at=current_end,
+            status="pending", payment_status="pending", total_amount=round(field.price_per_hour * hours, 2),
+            recurrence_group_id=group_id, recurrence_until=datetime.combine(data.recurrence_until, datetime.min.time(), tzinfo=data.starts_at.tzinfo),
+        ))
+        current_start += timedelta(days=7)
+        current_end += timedelta(days=7)
+    db.add_all(occurrences)
+    await db.commit()
+    return {"recurrence_group_id": group_id, "occurrences": len(occurrences), "status": "pending_approval", "payment_status": "scheduled", "message": "Solicitação recorrente enviada para aprovação do gestor."}
+
+
+@router.get("/reservations/me")
+async def my_reservations(db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    rows = await db.scalars(select(SportsFieldReservation).where(SportsFieldReservation.customer_user_id == current_user.id).order_by(SportsFieldReservation.starts_at.desc()))
+    result = []
+    for row in rows.all():
+        review = await db.scalar(select(SportsFieldReview).where(SportsFieldReview.reservation_id == row.id))
+        result.append(_reservation_payload(row, review))
+    return result
+
+
+@router.post("/reservations/{reservation_id}/review", status_code=201)
+async def review_reservation(
+    reservation_id: str,
+    data: SportsReviewInput,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    row = await db.scalar(select(SportsFieldReservation).where(
+        SportsFieldReservation.id == reservation_id,
+        SportsFieldReservation.customer_user_id == current_user.id,
+    ))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Reserva de campo não encontrada")
+    if row.status != "completed":
+        raise HTTPException(status_code=409, detail="A avaliação fica disponível após o checkout")
+    existing = await db.scalar(select(SportsFieldReview).where(SportsFieldReview.reservation_id == row.id))
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="Esta reserva já foi avaliada")
+    review = SportsFieldReview(
+        tenant_id=row.tenant_id,
+        reservation_id=row.id,
+        customer_user_id=current_user.id,
+        service_rating=data.service_rating,
+        space_rating=data.space_rating,
+        comment=data.comment,
+    )
+    db.add(review)
+    await db.commit()
+    await db.refresh(review)
+    return {
+        "id": review.id,
+        "reservation_id": review.reservation_id,
+        "service_rating": review.service_rating,
+        "space_rating": review.space_rating,
+        "comment": review.comment,
+    }
+
+
+@router.post("/reservations/{reservation_id}/approve")
+async def approve_reservation(
+    reservation_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _partner(current_user)
+    if current_user.role == UserRoleEnum.OPERATOR:
+        raise HTTPException(status_code=403, detail="Somente o gestor pode aprovar recorrências")
+    row = await db.scalar(select(SportsFieldReservation).where(
+        SportsFieldReservation.id == reservation_id,
+        SportsFieldReservation.tenant_id == current_user.tenant_id,
+    ))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Reserva de campo não encontrada")
+    group_id = row.recurrence_group_id
+    query = select(SportsFieldReservation).where(
+        SportsFieldReservation.tenant_id == current_user.tenant_id,
+        SportsFieldReservation.recurrence_group_id == group_id,
+    ) if group_id else select(SportsFieldReservation).where(SportsFieldReservation.id == row.id)
+    rows = (await db.scalars(query)).all()
+    for reservation in rows:
+        reservation.status = "confirmed"
+    await db.commit()
+    return {"reservation_id": row.id, "recurrence_group_id": group_id, "approved_occurrences": len(rows), "status": "confirmed"}
+
+
+@router.post("/reservations/{reservation_id}/cancel")
+async def cancel_reservation(reservation_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    row = await db.scalar(select(SportsFieldReservation).where(SportsFieldReservation.id == reservation_id))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Reserva não encontrada")
+    allowed = row.customer_user_id == current_user.id or (current_user.role in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.PARKING_ADMIN, UserRoleEnum.OPERATOR} and row.tenant_id == current_user.tenant_id)
+    if not allowed:
+        raise HTTPException(status_code=403, detail="Reserva fora do escopo do usuário")
+    if row.status in {"checked_in", "completed", "cancelled"}:
+        raise HTTPException(status_code=409, detail="Reserva não pode ser cancelada neste status")
+    row.status = "cancelled"
+    if row.payment_status != "paid":
+        row.payment_status = "cancelled"
+    await db.commit()
+    return {"id": row.id, "status": row.status, "payment_status": row.payment_status}
+
+
+@router.post("/reservations/{reservation_id}/pay")
+async def pay_reservation(
+    reservation_id: str,
+    data: SportsPaymentInput,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Mock payment used for homologation; Mercado Pago remains a later adapter."""
+    row = await db.scalar(select(SportsFieldReservation).where(SportsFieldReservation.id == reservation_id))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Reserva não encontrada")
+    partner_role = current_user.role in {
+        UserRoleEnum.PARTNER_MANAGER,
+        UserRoleEnum.PARKING_ADMIN,
+        UserRoleEnum.OPERATOR,
+    }
+    allowed = row.customer_user_id == current_user.id or (
+        partner_role and row.tenant_id == current_user.tenant_id
+    )
+    if not allowed:
+        raise HTTPException(status_code=403, detail="Reserva fora do escopo do usuário")
+    if row.status in {"cancelled", "completed", "checked_in"}:
+        raise HTTPException(status_code=409, detail="Reserva não aceita pagamento neste status")
+    if row.payment_status == "paid":
+        return {
+            "id": row.id,
+            "status": row.status,
+            "payment_status": row.payment_status,
+            "payment_method": row.payment_method,
+            "total_amount": row.total_amount,
+        }
+    row.payment_status = "paid"
+    row.status = "confirmed"
+    row.payment_method = data.method
+    await db.commit()
+    return {
+        "id": row.id,
+        "status": row.status,
+        "payment_status": row.payment_status,
+        "payment_method": data.method,
+        "total_amount": row.total_amount,
+    }
+
+
+async def _reservation_for_operation(
+    reservation_id: str,
+    db: AsyncSession,
+    current_user: User,
+) -> SportsFieldReservation:
+    row = await db.scalar(select(SportsFieldReservation).where(
+        SportsFieldReservation.id == reservation_id,
+    ))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Reserva não encontrada")
+    partner_role = current_user.role in {
+        UserRoleEnum.PARTNER_MANAGER,
+        UserRoleEnum.PARKING_ADMIN,
+        UserRoleEnum.OPERATOR,
+    }
+    owns_reservation = (
+        current_user.role == UserRoleEnum.CUSTOMER
+        and row.customer_user_id == current_user.id
+    )
+    if not owns_reservation and not partner_role:
+        raise HTTPException(status_code=403, detail="Acesso restrito à reserva")
+    if partner_role and row.tenant_id != current_user.tenant_id:
+        raise HTTPException(status_code=403, detail="Reserva fora do escopo da unidade")
+    return row
+
+
+@router.post("/reservations/{reservation_id}/checkin")
+async def checkin_reservation(
+    reservation_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Simple confirmation for field arrival; no photos or vehicle inspection."""
+    row = await _reservation_for_operation(reservation_id, db, current_user)
+    if row.status not in {"pending", "confirmed"}:
+        raise HTTPException(status_code=409, detail="A reserva não está disponível para check-in")
+    row.status = "checked_in"
+    row.checked_in_at = datetime.now(timezone.utc)
+    row.checked_in_by_id = current_user.id
+    await db.commit()
+    return {
+        "id": row.id,
+        "status": row.status,
+        "checked_in_at": row.checked_in_at.isoformat(),
+        "checked_in_by_id": row.checked_in_by_id,
+    }
+
+
+@router.post("/reservations/{reservation_id}/checkout")
+async def checkout_reservation(
+    reservation_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Simple confirmation for field departure; no photos or inspection."""
+    row = await _reservation_for_operation(reservation_id, db, current_user)
+    if row.status != "checked_in":
+        raise HTTPException(status_code=409, detail="O check-in precisa ser realizado antes do checkout")
+    row.status = "completed"
+    row.checked_out_at = datetime.now(timezone.utc)
+    row.checked_out_by_id = current_user.id
+    await db.commit()
+    return {
+        "id": row.id,
+        "status": row.status,
+        "checked_out_at": row.checked_out_at.isoformat(),
+        "checked_out_by_id": row.checked_out_by_id,
+    }

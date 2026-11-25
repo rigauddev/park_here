@@ -9,7 +9,12 @@ class ParkingConvenienceProduct(BaseModel):
 
     __tablename__ = "parking_convenience_products"
 
-    parking_id = Column(String(36), ForeignKey("parkings.id"), nullable=False)
+    # Legacy parking_id remains for backward compatibility. New service
+    # modules use service_type + service_unit_id so catalogs do not depend on
+    # the parking aggregate.
+    parking_id = Column(String(36), ForeignKey("parkings.id"), nullable=True)
+    service_type = Column(String(40), nullable=False, default="parking", index=True)
+    service_unit_id = Column(String(36), nullable=True, index=True)
     category_id = Column(String(36), ForeignKey("parking_convenience_categories.id"), nullable=True)
     category = Column(String(80), nullable=False)
     subcategory = Column(String(80), nullable=True)
@@ -27,14 +32,20 @@ class ParkingConvenienceSettings(BaseModel):
 
     __tablename__ = "parking_convenience_settings"
 
-    parking_id = Column(
-        String(36), ForeignKey("parkings.id"), nullable=False, unique=True, index=True
-    )
+    parking_id = Column(String(36), ForeignKey("parkings.id"), nullable=True, unique=True, index=True)
+    service_type = Column(String(40), nullable=False, default="parking", index=True)
+    service_unit_id = Column(String(36), nullable=True, unique=True, index=True)
     menu_enabled = Column(Boolean, nullable=False, default=False)
     cover_charge_enabled = Column(Boolean, nullable=False, default=False)
+    cover_charge_required = Column(Boolean, nullable=False, default=False)
     cover_charge = Column(Float, nullable=False, default=0)
     waiter_service_enabled = Column(Boolean, nullable=False, default=False)
+    waiter_service_required = Column(Boolean, nullable=False, default=False)
     waiter_service_percent = Column(Float, nullable=False, default=10)
+    waiter_pix_key = Column(String(120), nullable=True)
+    tips_enabled = Column(Boolean, nullable=False, default=False)
+    tip_food_enabled = Column(Boolean, nullable=False, default=True)
+    tip_service_enabled = Column(Boolean, nullable=False, default=True)
 
 
 class ParkingConvenienceCategory(BaseModel):
@@ -55,7 +66,9 @@ class ParkingConvenienceSale(BaseModel):
     __tablename__ = "parking_convenience_sales"
 
     tenant_id = Column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
-    parking_id = Column(String(36), ForeignKey("parkings.id"), nullable=False, index=True)
+    parking_id = Column(String(36), ForeignKey("parkings.id"), nullable=True, index=True)
+    service_type = Column(String(40), nullable=False, default="parking", index=True)
+    service_unit_id = Column(String(36), nullable=True, index=True)
     operator_id = Column(String(36), ForeignKey("users.id"), nullable=False)
     payment_method = Column(String(20), nullable=False, default="cash")
     total_amount = Column(Float, nullable=False, default=0)
@@ -92,7 +105,9 @@ class ParkingConvenienceOrder(BaseModel):
     __tablename__ = "parking_convenience_orders"
 
     tenant_id = Column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
-    parking_id = Column(String(36), ForeignKey("parkings.id"), nullable=False, index=True)
+    parking_id = Column(String(36), ForeignKey("parkings.id"), nullable=True, index=True)
+    service_type = Column(String(40), nullable=False, default="parking", index=True)
+    service_unit_id = Column(String(36), nullable=True, index=True)
     operator_id = Column(String(36), ForeignKey("users.id"), nullable=False)
     customer_user_id = Column(String(36), ForeignKey("users.id"), nullable=True, index=True)
     customer_name = Column(String(160), nullable=True)
@@ -100,13 +115,28 @@ class ParkingConvenienceOrder(BaseModel):
     customer_phone = Column(String(30), nullable=True)
     status = Column(String(20), nullable=False, default="open")
     payment_method = Column(String(20), nullable=True)
+    payment_location = Column(String(20), nullable=True, default="cashier")
     subtotal = Column(Float, nullable=False, default=0)
     cover_amount = Column(Float, nullable=False, default=0)
     waiter_service_amount = Column(Float, nullable=False, default=0)
+    cover_selected = Column(Boolean, nullable=False, default=False)
+    waiter_service_selected = Column(Boolean, nullable=False, default=False)
+    tip_amount = Column(Float, nullable=False, default=0)
+    tip_food_amount = Column(Float, nullable=False, default=0)
+    tip_service_amount = Column(Float, nullable=False, default=0)
+    tip_reason = Column(String(120), nullable=True)
+    tip_split_mode = Column(String(20), nullable=True)
     total_amount = Column(Float, nullable=False, default=0)
     cash_received = Column(Float, nullable=True)
     change_amount = Column(Float, nullable=False, default=0)
     paid_at = Column(DateTime, nullable=True)
+    closed_at = Column(DateTime, nullable=True)
+    closed_by_id = Column(String(36), ForeignKey("users.id"), nullable=True)
+    closure_source = Column(String(20), nullable=True)
+    whatsapp_sent_at = Column(DateTime, nullable=True)
+    tip_food_rating = Column(Integer, nullable=True)
+    tip_service_rating = Column(Integer, nullable=True)
+    tip_space_rating = Column(Integer, nullable=True)
 
     items = relationship("ParkingConvenienceOrderItem", back_populates="order", cascade="all, delete-orphan")
 

@@ -15,6 +15,7 @@ from app.modules.partners.operator_assignment_models import OperatorWorkShift
 from app.modules.platform_fees.feature_catalog import feature_by_key
 from app.modules.platform_fees.models import PartnerFeatureEntitlement
 from app.modules.reservations.models import Reservation
+from app.modules.tourism.models import TourismOffer, TourismReservation, TourismUnit
 from app.modules.users.models.user_model import User
 from app.modules.users.models.user_model_role_enum import UserRoleEnum
 
@@ -61,7 +62,7 @@ async def partner_dashboard(
     start: date | None = Query(default=None, description="First day, YYYY-MM-DD"),
     end: date | None = Query(default=None, description="Last day, YYYY-MM-DD"),
     parking_id: str | None = None,
-    service_type: str | None = Query(default=None, pattern="^(parking|guide|hotel|all)$"),
+    service_type: str | None = Query(default=None, pattern="^(parking|guide|tourism|vehicle_rental|sports_field|hotel|all)$"),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -94,6 +95,8 @@ async def partner_dashboard(
     if parking_id:
         parking_query = parking_query.where(Parking.id == parking_id)
     parkings = list((await db.scalars(parking_query)).all())
+    if service_type in {"tourism", "vehicle_rental", "sports_field"}:
+        parkings = []
     allowed_ids = {parking.id for parking in parkings}
     convenience_rows = list((await db.scalars(
         select(ParkingConvenienceProduct).where(
@@ -143,9 +146,19 @@ async def partner_dashboard(
     service_breakdown: dict[str, dict[str, float | int]] = {
         "parking": {"reservations": 0, "revenue": 0.0},
         "guide": {"reservations": 0, "revenue": 0.0},
+        "tourism": {"reservations": 0, "revenue": 0.0},
+        "vehicle_rental": {"reservations": 0, "revenue": 0.0},
+        "sports_field": {"reservations": 0, "revenue": 0.0},
         "hotel": {"reservations": 0, "revenue": 0.0},
     }
     city_counts: dict[str, int] = defaultdict(int)
+    tourism_insights = {
+        "pre_reservations": 0,
+        "confirmed_paid": 0,
+        "cancellations": 0,
+        "withdrawals": 0,
+        "by_offer": {},
+    }
     extra_services: dict[str, dict[str, str | float | int]] = {}
     for parking in parkings:
         service_rows = list((await db.scalars(select(ParkingService).where(
@@ -199,6 +212,64 @@ async def partner_dashboard(
         monthly[month_key]["reservations"] += 1
         monthly[month_key]["revenue"] += paid_amount
 
+    # Tourism reservations use their own service table. Keep them in this
+    # aggregate response so the same dashboard works for every partner type.
+    if service_type in (None, "all", "tourism"):
+        tourism_units = list((await db.scalars(select(TourismUnit).where(
+            TourismUnit.tenant_id == current_user.tenant_id,
+            TourismUnit.is_active.is_(True),
+        ).order_by(TourismUnit.created_at.asc()))).all())
+        tourism_by_id = {}
+        for index, unit in enumerate(tourism_units):
+            key = f"tourism:{unit.id}"
+            tourism_by_id[unit.id] = key
+            by_unit[key] = {
+                "id": unit.id,
+                "name": unit.name,
+                "city": unit.city,
+                "unit_type": "matriz" if index == 0 else "filial",
+                "is_active": bool(unit.is_active),
+                "available_spots": None,
+                "total_spots": None,
+                "reservations": 0,
+                "paid_revenue": 0.0,
+                "average_ticket": 0.0,
+            }
+        tourism_query = (
+            select(TourismReservation, TourismOffer, User)
+            .join(TourismOffer, TourismOffer.id == TourismReservation.offer_id)
+            .outerjoin(User, User.id == TourismReservation.customer_user_id)
+            .where(
+                TourismReservation.tenant_id == current_user.tenant_id,
+                TourismReservation.scheduled_date >= first_day,
+                TourismReservation.scheduled_date <= last_day,
+            )
+        )
+        for reservation, offer, customer in (await db.execute(tourism_query)).all():
+            key = tourism_by_id.get(reservation.unit_id)
+            if key is None:
+                continue
+            amount = float(reservation.agreed_amount or 0) if reservation.payment_status == "paid" else 0.0
+            unit = by_unit[key]
+            unit["reservations"] += 1
+            unit["paid_revenue"] += amount
+            service_breakdown["tourism"]["reservations"] += 1
+            service_breakdown["tourism"]["revenue"] += amount
+            if reservation.status in {"pending_whatsapp", "pending_payment", "waitlist"}:
+                tourism_insights["pre_reservations"] += 1
+            if reservation.status == "confirmed" and reservation.payment_status == "paid":
+                tourism_insights["confirmed_paid"] += 1
+            if reservation.status in {"cancelled", "expired"}:
+                tourism_insights["cancellations"] += 1
+            offer_counts = tourism_insights["by_offer"]
+            offer_key = offer.name
+            offer_counts[offer_key] = int(offer_counts.get(offer_key, 0)) + 1
+            if customer and getattr(customer, "city", None):
+                city_counts[customer.city] += 1
+            month_key = reservation.created_at.strftime("%Y-%m")
+            monthly[month_key]["reservations"] += 1
+            monthly[month_key]["revenue"] += amount
+
     for unit in by_unit.values():
         if unit["reservations"]:
             unit["average_ticket"] = round(
@@ -244,6 +315,7 @@ async def partner_dashboard(
         },
         "units": list(by_unit.values()),
         "service_breakdown": service_breakdown,
+        "tourism_insights": tourism_insights,
         "additional_services": list(extra_services.values()),
         "convenience": {
             "products": len(convenience_rows),

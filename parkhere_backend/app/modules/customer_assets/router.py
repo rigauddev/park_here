@@ -11,8 +11,179 @@ from app.modules.customer_assets.models import Vehicle, WalletPaymentMethod
 from app.modules.reservations.models import Reservation
 from app.modules.users.models.user_model import User
 from app.modules.users.models.user_model_role_enum import UserRoleEnum
+from app.modules.parkings.convenience_models import ParkingConvenienceOrder, ParkingConvenienceOrderItem
+from app.modules.parkings.convenience_models import ParkingConvenienceSettings
+from app.modules.parkings.convenience_router import ConvenienceOrderPaymentInput
 
 router = APIRouter(prefix="/customer-assets", tags=["Customer assets"])
+
+
+@router.get("/convenience-orders")
+async def list_customer_convenience_orders(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Shows the customer's own tabs without exposing operator or tenant data."""
+    _require_customer(current_user)
+    orders = (await db.scalars(
+        select(ParkingConvenienceOrder)
+        .where(ParkingConvenienceOrder.customer_user_id == current_user.id)
+        .order_by(ParkingConvenienceOrder.created_at.desc())
+        .limit(50)
+    )).all()
+    response = []
+    for order in orders:
+        items = (await db.scalars(select(ParkingConvenienceOrderItem).where(
+            ParkingConvenienceOrderItem.order_id == order.id,
+        ))).all()
+        response.append({
+            "id": order.id,
+            "parking_id": order.parking_id,
+            "status": order.status,
+            "subtotal": order.subtotal,
+            "cover_amount": order.cover_amount,
+            "waiter_service_amount": order.waiter_service_amount,
+            "tip_amount": order.tip_amount,
+            "tip_food_amount": order.tip_food_amount,
+            "tip_service_amount": order.tip_service_amount,
+            "tip_reason": order.tip_reason,
+            "tip_food_rating": order.tip_food_rating,
+            "tip_service_rating": order.tip_service_rating,
+            "tip_space_rating": order.tip_space_rating,
+            "total_amount": order.total_amount,
+            "payment_method": order.payment_method,
+            "payment_location": order.payment_location,
+            "cash_received": order.cash_received,
+            "change_amount": order.change_amount,
+            "created_at": order.created_at.isoformat() if order.created_at else None,
+            "paid_at": order.paid_at.isoformat() if order.paid_at else None,
+            "closed_at": order.closed_at.isoformat() if order.closed_at else None,
+            "closure_source": order.closure_source,
+            "items": [
+                {"product_id": item.product_id, "quantity": item.quantity,
+                 "unit_price": item.unit_price, "total_price": item.total_price}
+                for item in items
+            ],
+        })
+    return response
+
+
+@router.post("/convenience-orders/{order_id}/pay")
+async def pay_customer_convenience_order(
+    order_id: str,
+    data: ConvenienceOrderPaymentInput,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Allows the customer to request table payment or close at the cashier."""
+    _require_customer(current_user)
+    order = await db.scalar(select(ParkingConvenienceOrder).where(
+        ParkingConvenienceOrder.id == order_id,
+        ParkingConvenienceOrder.customer_user_id == current_user.id,
+    ))
+    if order is None:
+        raise HTTPException(status_code=404, detail="Comanda não encontrada")
+    if order.status != "closed":
+        raise HTTPException(status_code=409, detail="Feche a comanda antes de registrar o pagamento")
+    settings = await db.scalar(select(ParkingConvenienceSettings).where(
+        ParkingConvenienceSettings.service_type == order.service_type,
+        ParkingConvenienceSettings.service_unit_id == order.service_unit_id,
+    ))
+    include_cover = bool(data.include_cover or (settings and settings.cover_charge_required))
+    include_waiter = bool(data.include_waiter_service or (settings and settings.waiter_service_required))
+    if include_cover and (not settings or not settings.cover_charge_enabled):
+        raise HTTPException(status_code=422, detail="Couvert não está habilitado nesta unidade")
+    if include_waiter and (not settings or not settings.waiter_service_enabled):
+        raise HTTPException(status_code=422, detail="Taxa de serviço não está habilitada nesta unidade")
+    if data.tip_amount > 0 and (not settings or not settings.tips_enabled):
+        raise HTTPException(status_code=422, detail="Gorjeta não está habilitada nesta unidade")
+    if round(data.tip_food_amount + data.tip_service_amount, 2) != round(data.tip_amount, 2):
+        raise HTTPException(status_code=422, detail="Divisão da gorjeta inválida")
+    cover = settings.cover_charge if include_cover and settings else 0
+    waiter = round(order.subtotal * settings.waiter_service_percent / 100, 2) if include_waiter and settings else 0
+    order.cover_selected = include_cover
+    order.waiter_service_selected = include_waiter
+    order.cover_amount = round(cover, 2)
+    order.waiter_service_amount = round(waiter, 2)
+    order.tip_amount = round(data.tip_amount, 2)
+    order.tip_food_amount = round(data.tip_food_amount, 2)
+    order.tip_service_amount = round(data.tip_service_amount, 2)
+    order.tip_reason = data.tip_reason.strip() if data.tip_reason else None
+    order.tip_food_rating = data.tip_food_rating
+    order.tip_service_rating = data.tip_service_rating
+    order.tip_space_rating = data.tip_space_rating
+    order.total_amount = round(order.subtotal + cover + waiter + order.tip_amount, 2)
+    if data.payment_location == "cashier" and data.payment_method == "cash" and (data.cash_received is None or data.cash_received < order.total_amount):
+        raise HTTPException(status_code=422, detail="Informe dinheiro recebido suficiente para a comanda")
+    order.payment_location = data.payment_location
+    order.payment_method = data.payment_method
+    order.cash_received = data.cash_received
+    order.change_amount = round((data.cash_received or 0) - order.total_amount, 2) if data.payment_method == "cash" else 0
+    if data.payment_location == "cashier":
+        order.status = "paid"
+        order.paid_at = datetime.utcnow()
+    await db.commit()
+    await db.refresh(order)
+    items = (await db.scalars(select(ParkingConvenienceOrderItem).where(ParkingConvenienceOrderItem.order_id == order.id))).all()
+    return {
+        "id": order.id,
+        "status": order.status,
+        "payment_method": order.payment_method,
+        "payment_location": order.payment_location,
+        "total_amount": order.total_amount,
+        "change_amount": order.change_amount,
+        "items": [{"product_id": item.product_id, "quantity": item.quantity, "unit_price": item.unit_price, "total_price": item.total_price} for item in items],
+    }
+
+
+@router.post("/convenience-orders/{order_id}/close")
+async def close_customer_convenience_order(
+    order_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_customer(current_user)
+    order = await db.scalar(select(ParkingConvenienceOrder).where(
+        ParkingConvenienceOrder.id == order_id,
+        ParkingConvenienceOrder.customer_user_id == current_user.id,
+    ))
+    if order is None:
+        raise HTTPException(status_code=404, detail="Comanda não encontrada")
+    if order.status == "closed":
+        return {"id": order.id, "status": order.status}
+    if order.status != "open":
+        raise HTTPException(status_code=409, detail="Somente comandas abertas podem ser fechadas")
+    order.status = "closed"
+    order.closed_at = datetime.utcnow()
+    order.closed_by_id = current_user.id
+    order.closure_source = "customer"
+    await db.commit()
+    return {"id": order.id, "status": order.status, "closed_at": order.closed_at.isoformat()}
+
+
+@router.post("/convenience-orders/{order_id}/claim")
+async def claim_customer_convenience_order(
+    order_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Associates a guest tab after the customer completes registration."""
+    _require_customer(current_user)
+    order = await db.scalar(select(ParkingConvenienceOrder).where(
+        ParkingConvenienceOrder.id == order_id,
+        ParkingConvenienceOrder.customer_user_id.is_(None),
+    ))
+    if order is None:
+        raise HTTPException(status_code=404, detail="Comanda disponível para associação não encontrada")
+    phone_match = bool(current_user.phone and order.customer_phone and
+                       "".join(ch for ch in current_user.phone if ch.isdigit()) == "".join(ch for ch in order.customer_phone if ch.isdigit()))
+    cpf_match = bool(current_user.cpf and order.customer_cpf and
+                     "".join(ch for ch in current_user.cpf if ch.isdigit()) == "".join(ch for ch in order.customer_cpf if ch.isdigit()))
+    if not (phone_match or cpf_match):
+        raise HTTPException(status_code=403, detail="Os dados da conta não conferem com a comanda")
+    order.customer_user_id = current_user.id
+    await db.commit()
+    return {"id": order.id, "customer_user_id": current_user.id, "status": order.status}
 
 
 class VehicleRequest(BaseModel):

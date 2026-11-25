@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, ForeignKey, String, Text
+from sqlalchemy import Boolean, Column, Float, ForeignKey, String, Text
 from sqlalchemy.orm import relationship
 
 from app.db.base import BaseModel
@@ -11,6 +11,7 @@ class RentalItem(BaseModel):
     name = Column(String(100), nullable=False)
     category = Column(String(40), nullable=False, default="accessory")
     description = Column(Text, nullable=True)
+    price_per_day = Column(Float, nullable=False, default=0)
     is_active = Column(Boolean, nullable=False, default=True)
 
     company = relationship("RentalCompany")

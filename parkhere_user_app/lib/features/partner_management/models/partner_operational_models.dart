@@ -250,6 +250,7 @@ class PartnerParkingLayout {
 class PartnerReservationSummary {
   final String id;
   final String parkingName;
+  final String serviceType;
   final String customerName;
   final String? vehiclePlate;
   final String? vehicleLabel;
@@ -275,6 +276,7 @@ class PartnerReservationSummary {
   const PartnerReservationSummary({
     required this.id,
     required this.parkingName,
+    this.serviceType = 'parking',
     required this.customerName,
     required this.vehiclePlate,
     required this.vehicleLabel,
@@ -302,6 +304,7 @@ class PartnerReservationSummary {
     return PartnerReservationSummary(
       id: json['id'] as String,
       parkingName: json['parking_name'] as String,
+      serviceType: json['service_type'] as String? ?? 'parking',
       customerName: json['customer_name'] as String,
       vehiclePlate: json['vehicle_plate'] as String?,
       vehicleLabel: json['vehicle_label'] as String?,

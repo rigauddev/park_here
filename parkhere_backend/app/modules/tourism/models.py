@@ -1,0 +1,125 @@
+import json
+from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integer, String, Text
+from app.db.base import BaseModel
+
+
+class TourismUnit(BaseModel):
+    __tablename__ = "tourism_units"
+    tenant_id = Column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    parent_unit_id = Column(String(36), nullable=True, index=True)
+    unit_kind = Column(String(20), nullable=False, default="branch")
+    name = Column(String(160), nullable=False)
+    responsible_name = Column(String(160), nullable=True)
+    document_type = Column(String(10), nullable=True)
+    document_number = Column(String(20), nullable=True)
+    address = Column(String(240), nullable=True)
+    street = Column(String(160), nullable=True)
+    number = Column(String(20), nullable=True)
+    neighborhood = Column(String(120), nullable=True)
+    postal_code = Column(String(12), nullable=True)
+    description = Column(Text, nullable=True)
+    city = Column(String(120), nullable=True, index=True)
+    latitude = Column(Float, nullable=True)
+    longitude = Column(Float, nullable=True)
+    whatsapp_phone = Column(String(30), nullable=True)
+    logo_url = Column(String(500), nullable=True)
+    operating_hours = Column(Text, nullable=True)
+    is_active = Column(Boolean, nullable=False, default=True)
+    accepts_affiliates = Column(Boolean, nullable=False, default=False)
+    affiliate_commission_type = Column(String(20), nullable=False, default="percentage")
+    affiliate_commission_value = Column(Float, nullable=False, default=0)
+    operator_commission_type = Column(String(20), nullable=False, default="percentage")
+    operator_commission_value = Column(Float, nullable=False, default=0)
+
+
+class TourismOffer(BaseModel):
+    __tablename__ = "tourism_offers"
+    unit_id = Column(String(36), ForeignKey("tourism_units.id"), nullable=False, index=True)
+    name = Column(String(160), nullable=False)
+    offer_type = Column(String(40), nullable=False, default="passeio")
+    description = Column(Text, nullable=True)
+    price = Column(Float, nullable=False, default=0)
+    duration_minutes = Column(Integer, nullable=True)
+    capacity_per_day = Column(Integer, nullable=False, default=1)
+    photos = Column(Text, nullable=True)
+    questionnaire = Column(Text, nullable=True)
+    fleet_id = Column(String(36), ForeignKey("tourism_fleet.id"), nullable=True, index=True)
+    fuel_liters_per_trip = Column(Float, nullable=True)
+    crew_capacity = Column(Integer, nullable=True)
+    is_active = Column(Boolean, nullable=False, default=True)
+
+
+class TourismReservation(BaseModel):
+    __tablename__ = "tourism_reservations"
+    tenant_id = Column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    unit_id = Column(String(36), ForeignKey("tourism_units.id"), nullable=False, index=True)
+    offer_id = Column(String(36), ForeignKey("tourism_offers.id"), nullable=False, index=True)
+    customer_user_id = Column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    scheduled_date = Column(Date, nullable=False, index=True)
+    party_size = Column(Integer, nullable=False, default=1)
+    answers = Column(Text, nullable=True)
+    agreed_amount = Column(Float, nullable=False, default=0)
+    payment_mode = Column(String(24), nullable=True)
+    payment_status = Column(String(24), nullable=False, default="pending")
+    status = Column(String(30), nullable=False, default="pending_whatsapp")
+    whatsapp_sent_at = Column(DateTime(timezone=True), nullable=True)
+    confirmed_at = Column(DateTime(timezone=True), nullable=True)
+    confirmed_by_id = Column(String(36), ForeignKey("users.id"), nullable=True)
+    # Número curto para comunicação com o cliente; o UUID continua sendo a chave interna.
+    reservation_number = Column(String(20), nullable=True, unique=True, index=True)
+    fleet_id = Column(String(36), ForeignKey("tourism_fleet.id"), nullable=True, index=True)
+    fuel_liters_used = Column(Float, nullable=True)
+    checkin_at = Column(DateTime(timezone=True), nullable=True)
+    checkin_by_id = Column(String(36), ForeignKey("users.id"), nullable=True)
+    affiliate_code = Column(String(40), nullable=True, index=True)
+    affiliate_commission_amount = Column(Float, nullable=False, default=0)
+    operator_commission_amount = Column(Float, nullable=False, default=0)
+
+    @property
+    def answers_dict(self):
+        try:
+            return json.loads(self.answers or "{}")
+        except json.JSONDecodeError:
+            return {}
+
+
+class TourismFleetItem(BaseModel):
+    __tablename__ = "tourism_fleet"
+    tenant_id = Column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    unit_id = Column(String(36), ForeignKey("tourism_units.id"), nullable=False, index=True)
+    transport_mode = Column(String(20), nullable=False, default="aquatic")
+    category = Column(String(40), nullable=False, default="boat")
+    name = Column(String(160), nullable=False)
+    serial_number = Column(String(80), nullable=True)
+    registration_number = Column(String(80), nullable=True)
+    passenger_capacity = Column(Integer, nullable=False, default=1)
+    crew_capacity = Column(Integer, nullable=False, default=1)
+    fuel_capacity_liters = Column(Float, nullable=True)
+    engine_brand = Column(String(80), nullable=True)
+    engine_model = Column(String(80), nullable=True)
+    manual_url = Column(String(500), nullable=True)
+    document_url = Column(String(500), nullable=True)
+    is_active = Column(Boolean, nullable=False, default=True)
+
+
+class TourismInventoryItem(BaseModel):
+    __tablename__ = "tourism_inventory_items"
+    tenant_id = Column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    unit_id = Column(String(36), ForeignKey("tourism_units.id"), nullable=False, index=True)
+    name = Column(String(120), nullable=False)
+    unit = Column(String(20), nullable=False, default="litro")
+    quantity = Column(Float, nullable=False, default=0)
+    minimum_quantity = Column(Float, nullable=False, default=0)
+    is_active = Column(Boolean, nullable=False, default=True)
+
+
+class TourismFuelLog(BaseModel):
+    __tablename__ = "tourism_fuel_logs"
+    tenant_id = Column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    unit_id = Column(String(36), ForeignKey("tourism_units.id"), nullable=False, index=True)
+    fleet_id = Column(String(36), ForeignKey("tourism_fleet.id"), nullable=False, index=True)
+    reservation_id = Column(String(36), ForeignKey("tourism_reservations.id"), nullable=True, index=True)
+    liters = Column(Float, nullable=False)
+    cost = Column(Float, nullable=True)
+    recorded_by_id = Column(String(36), ForeignKey("users.id"), nullable=False)
+    notes = Column(Text, nullable=True)

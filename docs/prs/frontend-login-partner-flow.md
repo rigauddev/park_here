@@ -46,4 +46,3 @@ git add parkhere_user_app/lib/features/auth/pages/login_page.dart \
 git commit -m "feat(frontend): redesign login and partner registration"
 git push -u origin feature/frontend-login-partner-flow
 ```
-

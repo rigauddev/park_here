@@ -19,6 +19,7 @@ class Parking(BaseModel):
     lng = Column(Float, nullable=False)
     rating = Column(Float, default=5.0)
     arrival_tolerance_minutes = Column(Integer, nullable=False, default=5)
+    checkin_geolocation_required = Column(Boolean, nullable=False, default=True, server_default="1")
     total_spots = Column(Integer, nullable=False, default=0)
     available_spots = Column(Integer, nullable=False, default=0)
     covered_spots = Column(Integer, nullable=False, default=0)

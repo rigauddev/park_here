@@ -8,6 +8,8 @@ PARTNER_SERVICE_TYPES = {
     'parking',
     'vehicle_rental',
     'tour_guide',
+    'sports_field',
+    'tourism_company',
 }
 
 

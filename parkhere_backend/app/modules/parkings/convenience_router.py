@@ -50,6 +50,8 @@ def _payload(item: ParkingConvenienceProduct) -> dict:
     return {
         "id": item.id,
         "parking_id": item.parking_id,
+        "service_type": item.service_type,
+        "service_unit_id": item.service_unit_id or item.parking_id,
         "category": item.category,
         "category_id": item.category_id,
         "subcategory": item.subcategory,
@@ -70,9 +72,15 @@ class ConvenienceCategoryInput(BaseModel):
 class ConvenienceSettingsInput(BaseModel):
     menu_enabled: bool = False
     cover_charge_enabled: bool = False
+    cover_charge_required: bool = False
     cover_charge: float = Field(default=0, ge=0, allow_inf_nan=False)
     waiter_service_enabled: bool = False
+    waiter_service_required: bool = False
     waiter_service_percent: float = Field(default=10, ge=0, le=100, allow_inf_nan=False)
+    waiter_pix_key: str | None = Field(default=None, max_length=120)
+    tips_enabled: bool = False
+    tip_food_enabled: bool = True
+    tip_service_enabled: bool = True
 
 
 class SaleItemInput(BaseModel):
@@ -98,7 +106,17 @@ class ConvenienceOrderInput(BaseModel):
 
 class ConvenienceOrderPaymentInput(BaseModel):
     payment_method: str = "cash"
+    payment_location: str = Field(default="cashier", pattern=r"^(cashier|table)$")
     cash_received: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    include_cover: bool = False
+    include_waiter_service: bool = False
+    tip_amount: float = Field(default=0, ge=0, allow_inf_nan=False)
+    tip_food_amount: float = Field(default=0, ge=0, allow_inf_nan=False)
+    tip_service_amount: float = Field(default=0, ge=0, allow_inf_nan=False)
+    tip_reason: str | None = Field(default=None, max_length=120)
+    tip_food_rating: int | None = Field(default=None, ge=1, le=5)
+    tip_service_rating: int | None = Field(default=None, ge=1, le=5)
+    tip_space_rating: int | None = Field(default=None, ge=1, le=5)
 
 
 class CancelSaleInput(BaseModel):
@@ -203,9 +221,15 @@ async def get_convenience_menu_settings(
             "parking_id": parking_id,
             "menu_enabled": False,
             "cover_charge_enabled": False,
+            "cover_charge_required": False,
             "cover_charge": 0,
             "waiter_service_enabled": False,
+            "waiter_service_required": False,
             "waiter_service_percent": 10,
+            "waiter_pix_key": None,
+            "tips_enabled": False,
+            "tip_food_enabled": True,
+            "tip_service_enabled": True,
         }
     return _settings_payload(row)
 
@@ -225,7 +249,9 @@ async def update_convenience_menu_settings(
         )
     )
     if row is None:
-        row = ParkingConvenienceSettings(parking_id=parking_id)
+        row = ParkingConvenienceSettings(
+            parking_id=parking_id, service_type="parking", service_unit_id=parking_id
+        )
         db.add(row)
     for field, value in data.model_dump().items():
         setattr(row, field, value)
@@ -268,11 +294,19 @@ async def public_convenience_menu(
 def _settings_payload(row: ParkingConvenienceSettings) -> dict:
     return {
         "parking_id": row.parking_id,
+        "service_type": row.service_type,
+        "service_unit_id": row.service_unit_id or row.parking_id,
         "menu_enabled": row.menu_enabled,
         "cover_charge_enabled": row.cover_charge_enabled,
+        "cover_charge_required": row.cover_charge_required,
         "cover_charge": row.cover_charge,
         "waiter_service_enabled": row.waiter_service_enabled,
+        "waiter_service_required": row.waiter_service_required,
         "waiter_service_percent": row.waiter_service_percent,
+        "waiter_pix_key": row.waiter_pix_key,
+        "tips_enabled": row.tips_enabled,
+        "tip_food_enabled": row.tip_food_enabled,
+        "tip_service_enabled": row.tip_service_enabled,
     }
 
 
@@ -353,7 +387,7 @@ async def create_convenience_sale(
     change = round((cash_received or 0) - total, 2) if data.payment_method == "cash" else 0
     sale = ParkingConvenienceSale(
         tenant_id=current_user.tenant_id,
-        parking_id=parking_id,
+        parking_id=parking_id, service_type="parking", service_unit_id=parking_id,
         operator_id=current_user.id,
         payment_method=data.payment_method,
         total_amount=round(total, 2),
@@ -438,14 +472,13 @@ async def create_convenience_order(
     settings = await db.scalar(select(ParkingConvenienceSettings).where(
         ParkingConvenienceSettings.parking_id == parking_id,
     ))
-    cover = settings.cover_charge if settings and settings.cover_charge_enabled else 0
-    waiter = (
-        round(subtotal * settings.waiter_service_percent / 100, 2)
-        if settings and settings.waiter_service_enabled else 0
-    )
+    # Optional charges are selected only at closing. Required charges are
+    # applied automatically by the payment endpoint, not when opening.
+    cover = 0.0
+    waiter = 0.0
     order = ParkingConvenienceOrder(
         tenant_id=current_user.tenant_id,
-        parking_id=parking_id,
+        parking_id=parking_id, service_type="parking", service_unit_id=parking_id,
         operator_id=current_user.id,
         customer_user_id=data.customer_user_id,
         customer_name=data.customer_name.strip() if data.customer_name else None,
@@ -455,6 +488,8 @@ async def create_convenience_order(
         cover_amount=round(cover, 2),
         waiter_service_amount=round(waiter, 2),
         total_amount=round(subtotal + cover + waiter, 2),
+        cover_selected=False,
+        waiter_service_selected=False,
     )
     db.add(order)
     await db.flush()
@@ -479,7 +514,7 @@ async def list_convenience_orders(
     query = select(ParkingConvenienceOrder).where(
         ParkingConvenienceOrder.parking_id == parking_id,
     ).order_by(ParkingConvenienceOrder.created_at.desc())
-    if status in {"open", "paid", "cancelled"}:
+    if status in {"open", "closed", "paid", "cancelled"}:
         query = query.where(ParkingConvenienceOrder.status == status)
     orders = await db.scalars(query.limit(100))
     return [await _order_payload(db, order) for order in orders.all()]
@@ -502,8 +537,8 @@ async def pay_convenience_order(
     ))
     if order is None:
         raise HTTPException(status_code=404, detail="Comanda não encontrada")
-    if order.status != "open":
-        raise HTTPException(status_code=409, detail="Comanda já encerrada")
+    if order.status != "closed":
+        raise HTTPException(status_code=409, detail="Feche a comanda antes de registrar o pagamento")
     if data.payment_method not in {"cash", "pix", "credit_card", "debit_card"}:
         raise HTTPException(status_code=422, detail="Forma de pagamento inválida")
     items = (await db.scalars(select(ParkingConvenienceOrderItem).where(
@@ -515,15 +550,52 @@ async def pay_convenience_order(
         ParkingConvenienceProduct.is_active.is_(True),
     ))).all()
     by_id = {product.id: product for product in products}
+    settings = await db.scalar(select(ParkingConvenienceSettings).where(
+        ParkingConvenienceSettings.parking_id == parking_id,
+    ))
+    include_cover = bool(data.include_cover or (settings and settings.cover_charge_required))
+    include_waiter = bool(data.include_waiter_service or (settings and settings.waiter_service_required))
+    if include_cover and (not settings or not settings.cover_charge_enabled):
+        raise HTTPException(status_code=422, detail="Couvert não está habilitado nesta unidade")
+    if include_waiter and (not settings or not settings.waiter_service_enabled):
+        raise HTTPException(status_code=422, detail="Taxa de serviço não está habilitada nesta unidade")
+    if data.tip_amount > 0 and (not settings or not settings.tips_enabled):
+        raise HTTPException(status_code=422, detail="Gorjeta não está habilitada nesta unidade")
+    if data.tip_food_amount > 0 and (not settings or not settings.tip_food_enabled):
+        raise HTTPException(status_code=422, detail="Gorjeta de cozinha não está habilitada")
+    if data.tip_service_amount > 0 and (not settings or not settings.tip_service_enabled):
+        raise HTTPException(status_code=422, detail="Gorjeta de atendimento não está habilitada")
+    if round(data.tip_food_amount + data.tip_service_amount, 2) != round(data.tip_amount, 2):
+        raise HTTPException(status_code=422, detail="Divisão da gorjeta inválida")
     for item in items:
         product = by_id.get(item.product_id)
         if product is None:
             raise HTTPException(status_code=404, detail="Produto da comanda indisponível")
         if product.stock_quantity is not None and product.stock_quantity < item.quantity:
             raise HTTPException(status_code=409, detail=f"Estoque insuficiente para {product.name}")
+    cover_amount = settings.cover_charge if include_cover and settings else 0.0
+    waiter_amount = round(order.subtotal * settings.waiter_service_percent / 100, 2) if include_waiter and settings else 0.0
+    order.cover_selected = include_cover
+    order.waiter_service_selected = include_waiter
+    order.cover_amount = round(cover_amount, 2)
+    order.waiter_service_amount = round(waiter_amount, 2)
+    order.tip_amount = round(data.tip_amount, 2)
+    order.tip_food_amount = round(data.tip_food_amount, 2)
+    order.tip_service_amount = round(data.tip_service_amount, 2)
+    order.tip_reason = data.tip_reason.strip() if data.tip_reason else None
+    order.tip_food_rating = data.tip_food_rating
+    order.tip_service_rating = data.tip_service_rating
+    order.tip_space_rating = data.tip_space_rating
+    order.tip_split_mode = (
+        "waiter" if order.tip_service_amount > 0 and order.tip_food_amount == 0
+        else "company" if order.tip_food_amount > 0 and order.tip_service_amount == 0
+        else "split" if order.tip_amount > 0 else None
+    )
+    order.total_amount = round(order.subtotal + cover_amount + waiter_amount + order.tip_amount, 2)
     if data.payment_method == "cash" and (data.cash_received is None or data.cash_received < order.total_amount):
         raise HTTPException(status_code=422, detail="Informe dinheiro recebido suficiente para a comanda")
     order.payment_method = data.payment_method
+    order.payment_location = data.payment_location
     order.cash_received = data.cash_received
     order.change_amount = round((data.cash_received or 0) - order.total_amount, 2) if data.payment_method == "cash" else 0
     order.status = "paid"
@@ -537,6 +609,62 @@ async def pay_convenience_order(
     return await _order_payload(db, order)
 
 
+@router.post("/{parking_id}/convenience-orders/{order_id}/close")
+async def close_convenience_order(
+    parking_id: str,
+    order_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _unit(db, parking_id, current_user)
+    await _ensure_access(db, current_user)
+    _require_operator_permission(current_user, "convenience.sell")
+    order = await db.scalar(select(ParkingConvenienceOrder).where(
+        ParkingConvenienceOrder.id == order_id,
+        ParkingConvenienceOrder.parking_id == parking_id,
+    ))
+    if order is None:
+        raise HTTPException(status_code=404, detail="Comanda não encontrada")
+    if order.status == "closed":
+        return await _order_payload(db, order)
+    if order.status != "open":
+        raise HTTPException(status_code=409, detail="Somente comandas abertas podem ser fechadas")
+    order.status = "closed"
+    order.closed_at = datetime.utcnow()
+    order.closed_by_id = current_user.id
+    order.closure_source = "operator"
+    await db.commit()
+    await db.refresh(order)
+    return await _order_payload(db, order)
+
+
+@router.post("/{parking_id}/convenience-orders/{order_id}/whatsapp-link")
+async def convenience_order_whatsapp_link(
+    parking_id: str,
+    order_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _unit(db, parking_id, current_user)
+    await _ensure_access(db, current_user)
+    _require_operator_permission(current_user, "convenience.view")
+    order = await db.scalar(select(ParkingConvenienceOrder).where(
+        ParkingConvenienceOrder.id == order_id,
+        ParkingConvenienceOrder.parking_id == parking_id,
+    ))
+    if order is None:
+        raise HTTPException(status_code=404, detail="Comanda não encontrada")
+    if not order.customer_phone:
+        raise HTTPException(status_code=422, detail="Cadastre o telefone do cliente para enviar a comanda")
+    import urllib.parse
+    phone = "".join(ch for ch in order.customer_phone if ch.isdigit())
+    web_link = f"https://app.servicehub.com/comandas/{order.id}"
+    message = f"Sua comanda ServiceHub está disponível. Cadastre-se para acompanhar e pagar: {web_link}\nAndroid: https://play.google.com/store/apps/details?id=br.servicehub.app\niPhone: https://apps.apple.com/app/servicehub"
+    order.whatsapp_sent_at = datetime.utcnow()
+    await db.commit()
+    return {"order_id": order.id, "phone": phone, "web_link": web_link, "message": message, "whatsapp_url": f"https://wa.me/{phone}?text={urllib.parse.quote(message)}"}
+
+
 async def _order_payload(db: AsyncSession, order: ParkingConvenienceOrder) -> dict:
     items = await db.scalars(select(ParkingConvenienceOrderItem).where(
         ParkingConvenienceOrderItem.order_id == order.id,
@@ -544,6 +672,8 @@ async def _order_payload(db: AsyncSession, order: ParkingConvenienceOrder) -> di
     return {
         "id": order.id,
         "parking_id": order.parking_id,
+        "service_type": order.service_type,
+        "service_unit_id": order.service_unit_id or order.parking_id,
         "customer_user_id": order.customer_user_id,
         "customer_name": order.customer_name,
         "customer_cpf": order.customer_cpf,
@@ -553,10 +683,24 @@ async def _order_payload(db: AsyncSession, order: ParkingConvenienceOrder) -> di
         "subtotal": order.subtotal,
         "cover_amount": order.cover_amount,
         "waiter_service_amount": order.waiter_service_amount,
+        "cover_selected": order.cover_selected,
+        "waiter_service_selected": order.waiter_service_selected,
+        "tip_amount": order.tip_amount,
+        "tip_food_amount": order.tip_food_amount,
+        "tip_service_amount": order.tip_service_amount,
+        "tip_reason": order.tip_reason,
+        "tip_food_rating": order.tip_food_rating,
+        "tip_service_rating": order.tip_service_rating,
+        "tip_space_rating": order.tip_space_rating,
+        "tip_split_mode": order.tip_split_mode,
         "total_amount": order.total_amount,
         "cash_received": order.cash_received,
         "change_amount": order.change_amount,
         "created_at": order.created_at.isoformat() if order.created_at else None,
+        "closed_at": order.closed_at.isoformat() if order.closed_at else None,
+        "closed_by_id": order.closed_by_id,
+        "closure_source": order.closure_source,
+        "whatsapp_sent_at": order.whatsapp_sent_at.isoformat() if order.whatsapp_sent_at else None,
         "paid_at": order.paid_at.isoformat() if order.paid_at else None,
         "items": [
             {
@@ -702,7 +846,10 @@ async def create_convenience(
 ):
     await _unit(db, parking_id, current_user)
     await _ensure_access(db, current_user, mutate=True, operator_permission="convenience.edit")
-    item = ParkingConvenienceProduct(parking_id=parking_id, **data.model_dump())
+    item = ParkingConvenienceProduct(
+        parking_id=parking_id, service_type="parking", service_unit_id=parking_id,
+        **data.model_dump()
+    )
     db.add(item)
     await db.commit()
     await db.refresh(item)

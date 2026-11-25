@@ -14,6 +14,8 @@ import '../models/partner_profile_model.dart';
 import '../providers/partner_profile_provider.dart';
 import 'partner_feature_access_page.dart';
 import 'parking_convenience_page.dart';
+import '../pages/guide_services_page.dart';
+import 'service_module_wizard_page.dart';
 
 class CepInputFormatter extends TextInputFormatter {
   @override
@@ -70,7 +72,7 @@ class ParkingManagementPage extends ConsumerWidget {
             }
             return;
           }
-          _openForm(context, partner: partner);
+          _selectServiceToCreate(context, partner);
         },
         icon: const Icon(Icons.add),
         label: const Text('Novo'),
@@ -104,6 +106,79 @@ class ParkingManagementPage extends ConsumerWidget {
         },
       ),
     );
+  }
+
+  Future<void> _selectServiceToCreate(
+    BuildContext context,
+    PartnerProfileModel? partner,
+  ) async {
+    final type = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(
+              title: Text('Adicionar serviço'),
+              subtitle: Text(
+                'Escolha o módulo que será cadastrado nesta conta.',
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.local_parking_outlined),
+              title: const Text('Estacionamento'),
+              onTap: () => Navigator.pop(context, 'parking'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.directions_car_outlined),
+              title: const Text('Locação de veículos'),
+              onTap: () => Navigator.pop(context, 'rental'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.tour_outlined),
+              title: const Text('Serviços turísticos'),
+              onTap: () => Navigator.pop(context, 'tourism'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.flag_outlined),
+              title: const Text('Guia / afiliado'),
+              onTap: () => Navigator.pop(context, 'guide'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!context.mounted || type == null) return;
+    switch (type) {
+      case 'parking':
+        _openForm(context, partner: partner);
+        return;
+      case 'rental':
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) =>
+                const ServiceModuleWizardPage(serviceType: 'rental'),
+          ),
+        );
+        return;
+      case 'tourism':
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) =>
+                const ServiceModuleWizardPage(serviceType: 'tourism'),
+          ),
+        );
+        return;
+      case 'guide':
+        await Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const GuideServicesPage()),
+        );
+        return;
+    }
   }
 
   Future<void> _openConveniences(
@@ -437,6 +512,7 @@ class _ParkingManagementFormPageState
   final serviceDescriptionController = TextEditingController();
 
   bool has24hGate = false;
+  bool checkinGeolocationRequired = true;
   String workRegime = 'commercial';
   bool hasSecuritySystem = false;
   bool wantsAutomaticAccess = false;
@@ -518,6 +594,7 @@ class _ParkingManagementFormPageState
       if (_countFor(type) > 0) enabledSpecialTypes.add(type);
     }
     has24hGate = parking.has24hGate;
+    checkinGeolocationRequired = parking.checkinGeolocationRequired;
     workRegime = parking.workRegime;
     operatingHours
       ..clear()
@@ -705,6 +782,16 @@ class _ParkingManagementFormPageState
                 readOnly: true,
               ),
               _field(arrivalToleranceController, 'Tolerância de chegada (min)'),
+              SwitchListTile(
+                value: checkinGeolocationRequired,
+                onChanged: (value) =>
+                    setState(() => checkinGeolocationRequired = value),
+                title: const Text('Exigir localização no check-in'),
+                subtitle: const Text(
+                  'Quando desativado, o cliente poderá fazer check-in sem validar o raio do estacionamento.',
+                ),
+                contentPadding: EdgeInsets.zero,
+              ),
               Row(
                 children: [
                   Expanded(child: _field(coveredController, 'Cobertas')),
@@ -1221,6 +1308,7 @@ class _ParkingManagementFormPageState
       lng: _double(lngController, 'Longitude'),
       totalSpots: total,
       arrivalToleranceMinutes: arrivalTolerance,
+      checkinGeolocationRequired: checkinGeolocationRequired,
       availableSpots: available,
       coveredSpots: covered,
       uncoveredSpots: uncovered,

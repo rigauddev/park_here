@@ -13,9 +13,13 @@ from app.modules.payments.router import router as payments_router
 from app.modules.platform_fees.router import router as platform_fees_router
 from app.modules.dashboard.router import router as dashboard_router
 from app.modules.parkings.convenience_router import router as convenience_router
+from app.modules.parkings.service_convenience_router import router as service_convenience_router
 from app.modules.reservations.router import router as reservations_router
 from app.modules.users.user_router import router as user_router
 from app.modules.rentals.router import router as rentals_router
+from app.modules.sports_fields.router import router as sports_fields_router
+from app.modules.tourism.router import router as tourism_router
+from app.modules.car_wash.router import router as car_wash_router
 
 app = FastAPI(
     title="ServiceHub SaaS API",
@@ -62,7 +66,11 @@ app.include_router(payments_router)
 app.include_router(platform_fees_router)
 app.include_router(dashboard_router)
 app.include_router(convenience_router)
+app.include_router(service_convenience_router)
 app.include_router(rentals_router)
+app.include_router(sports_fields_router)
+app.include_router(tourism_router)
+app.include_router(car_wash_router)
 
 
 @app.get("/health")

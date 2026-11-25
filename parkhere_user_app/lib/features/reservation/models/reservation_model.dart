@@ -265,6 +265,8 @@ class ReservationModel {
       transportPrice: 0,
       hasCoveredArea: false,
       hasVipSpots: false,
+      checkinGeolocationRequired:
+          json['parking_checkin_geolocation_required'] as bool? ?? true,
     );
     final created =
         DateTime.tryParse(json['created_at'] as String? ?? '') ??

@@ -1,5 +1,10 @@
 # Contratos De API
 
+Reservas turísticas retornam `passengers` com CPF e `payment_status` (`paid`,
+`partial` ou `pending`). O pagamento em `POST /tourism/reservations/{id}/pay`
+aceita `{ "payment_mode": "full" | "partial" }`; o estado também é refletido
+na reserva e na lista de passageiros para a operação do passeio.
+
 Este arquivo registra os payloads que o app Flutter espera do backend. Sempre que endpoint, schema ou campo mudar, atualizar aqui junto com o codigo.
 
 ## Dashboard agregado do parceiro
@@ -232,6 +237,16 @@ estornar; o app nunca libera uma reserva apenas porque retornou da maquininha.
   contém id, nome, tipo, matriz/filial e unidade-pai; para operadores ele é
   filtrado pelos turnos ativos do dia. Isso permite montar o menu operacional
   por serviço sem criar um menu ou tenant separado para locação.
+- O campo `service_units` também inclui unidades `tourism_company` (passeios)
+  quando o parceiro possui esse módulo. A conveniência usa a unidade genérica
+  nesses módulos; a rota legada de estacionamento não é chamada para eles.
+- `POST /rentals/checkin` é exclusivo da equipe da locadora e exige quilometragem
+  e exatamente cinco fotos de vistoria (lateral esquerda, lateral direita,
+  frente, fundo e painel interno). O checkout também é restrito à equipe.
+- Manutenções de veículos com custo geram automaticamente uma saída no livro
+  financeiro com `service_type=vehicle_rental` e `service_unit_id` da locadora;
+  o registro detalhado da manutenção continua sendo a fonte de peças, revisão
+  e evidências.
 - Rotas de estacionamento, serviços, equipe, afiliações, mapa, reservas e
   Financeiro Pro verificam entitlements no backend. Reservas também atendem o
   caixa básico, que permanece incluído.
@@ -434,6 +449,9 @@ Regras:
 - O mapa operacional usa essas quantidades para classificar as vagas; nao deve criar tipos especiais por regra fixa do numero da vaga.
 - `city` e obrigatorio para busca multi-cidade.
 - `arrival_tolerance_minutes` define por quanto tempo a vaga fica bloqueada apos a previsao de chegada.
+- `checkin_geolocation_required` controla a exigência de GPS no check-in do
+  cliente. O padrão é `true`; quando o gestor desativa, o cliente ainda deve
+  concluir fotos e demais etapas, mas não precisa estar dentro do raio de 70 m.
 
 ## Mapa Operacional Do Parceiro
 
@@ -582,8 +600,10 @@ Regras:
 No check-in do cliente, `POST /reservations/{reservation_id}/checkin` recebe
 `latitude` e `longitude` atuais na query. O servidor valida distância máxima de
 70 metros do estacionamento e grava o horário e o usuário autenticado que
-realizou a ação. Gestores e operadores continuam autorizados para a portaria do
-próprio tenant.
+realizou a ação. Cada unidade possui `checkin_geolocation_required` (padrão
+`true`), configurável pelo gestor. Quando estiver `false`, o cliente mantém as
+demais etapas do check-in, mas não é bloqueado pela distância; gestores e
+operadores continuam autorizados para a portaria do próprio tenant.
 
 Na etapa de escolha do plano, o cliente pode consultar
 `GET /parkings/{parking_id}/guides` e enviar opcionalmente o `guide_user_id` como
@@ -954,7 +974,46 @@ Clientes antigos que não enviam o campo continuam sendo tratados como `car`.
 de checkout, os dois campos são obrigatórios e a API exige distância máxima de
 70 metros do estacionamento. Reservas diárias, semanais e mensais não usam
 essa validação no pagamento do check-in.
-# Conveniências da unidade de estacionamento
+# Conveniências por unidade de serviço
+
+O catálogo de conveniência é um módulo pago por unidade física. Além do
+estacionamento, ele pode ser habilitado para `vehicle_rental` (locadora) e
+`sports_field` (campos/quadras). O serviço `tour_guide`/afiliados não possui
+catálogo de conveniência. Os endpoints legados de estacionamento continuam
+válidos para compatibilidade; os endpoints genéricos usam `service_type` e
+`service_unit_id`.
+
+Endpoints genéricos:
+
+- `GET|POST /partners/service-convenience/{service_type}/{service_unit_id}/conveniences`
+- `PUT /partners/service-convenience/{service_type}/{service_unit_id}/conveniences/{product_id}`
+- `GET|POST /partners/service-convenience/{service_type}/{service_unit_id}/convenience-categories`
+- `GET|PUT /partners/service-convenience/{service_type}/{service_unit_id}/convenience-menu/settings`
+- `GET /partners/service-convenience/public-menu/{service_type}/{service_unit_id}` (público)
+- `POST|GET /partners/service-convenience/{service_type}/{service_unit_id}/convenience-orders`
+- `POST /partners/service-convenience/{service_type}/{service_unit_id}/convenience-orders/{order_id}/close`
+- `POST /partners/service-convenience/{service_type}/{service_unit_id}/convenience-orders/{order_id}/pay`
+- `POST /partners/service-convenience/{service_type}/{service_unit_id}/convenience-orders/{order_id}/whatsapp-link`
+- `POST|GET /partners/service-convenience/{service_type}/{service_unit_id}/convenience-sales`
+- `POST /partners/service-convenience/{service_type}/{service_unit_id}/convenience-sales/{sale_id}/cancel`
+
+`service_type` aceito: `parking`, `vehicle_rental`, `sports_field`. O campo
+`parking_id` permanece opcional no payload para compatibilidade; novos módulos
+devem preencher `service_unit_id`.
+
+## Campos e quadras: disponibilidade e recorrência
+
+- `GET /sports/units/{unit_id}/calendar/public?day=YYYY-MM-DD` retorna os
+  horários já ocupados sem exigir login, para a tela de reserva filtrar somente
+  horários disponíveis antes do pagamento.
+- `POST /sports/reservations/recurring` recebe `field_id`, `starts_at`,
+  `ends_at` e `recurrence_until` (máximo de 12 meses). O sistema valida cada
+  ocorrência semanal contra conflitos e cria todas como `pending`, com
+  `payment_status=scheduled`.
+- `POST /sports/reservations/{reservation_id}/approve` é restrito ao gestor e
+  aprova todas as ocorrências do mesmo grupo. A cobrança só deve ser iniciada
+  após a aprovação; a rotina de confirmação 24 horas antes permanece no fluxo
+  de notificações/cobrança.
 
 Gestores de uma unidade podem cadastrar produtos vendidos no local, separados
 dos serviços extras da reserva:
@@ -1015,9 +1074,10 @@ Pro em `POST /checkout/preferences` e retorna `checkout_url`/`provider` sem
 expor o token ao aplicativo. A confirmação do pagamento real não é aceita pelo
 botão do app: `POST /payments/webhooks/mercado-pago` consulta o pagamento na API
 do Mercado Pago e só então atualiza a transação e a reserva. Em produção,
-configure `MERCADO_PAGO_WEBHOOK_SECRET` e o proxy para encaminhar o segredo no
-header `X-Webhook-Secret`. OAuth do parceiro e split Marketplace ficam para a
-segunda etapa; até lá o snapshot de split permanece no banco para conciliação.
+configure `MERCADO_PAGO_WEBHOOK_SECRET`. O endpoint valida os headers oficiais
+`x-signature` e `x-request-id` com HMAC-SHA256 antes de consultar o pagamento.
+OAuth do parceiro e split Marketplace ficam para a segunda etapa; até lá o
+snapshot de split permanece no banco para conciliação.
 
 ### Checkout operacional
 
@@ -1135,8 +1195,10 @@ Request:
 
 `method` aceita `pix`, `credit_card` e `debit_card`; `purpose` aceita
 `reservation` e `checkout_excess`. O endpoint nunca recebe número do cartão ou
-CVV. O app deve tokenizar os dados com o SDK do Mercado Pago e enviar o token
-somente na etapa de pagamento do SDK.
+CVV. A conta do cliente precisa ter e-mail válido. O backend cria a Order em
+modo manual com `total_amount`, `items`, `payer.email`, `processing_mode` e
+idempotência. O app deve tokenizar os dados com o SDK do Mercado Pago e enviar
+o token somente na etapa de pagamento do SDK.
 
 Response:
 
@@ -1169,8 +1231,10 @@ e credenciais apenas no backend.
 - Query obrigatória: `start_date` e `end_date` em ISO-8601.
 - Query opcional: `group_id` para filtrar a categoria comercial.
 - Retorna somente veículos ativos sem reserva sobreposta no período, respeitando
-  reservas pendentes/em andamento e categorias bloqueadas. A tela do cliente
-  deve consultar este endpoint depois que o período for escolhido.
+  reservas pendentes/em andamento e categorias bloqueadas. O endpoint também
+  aplica uma janela operacional de 3 horas entre a devolução de uma reserva e
+  a próxima retirada, destinada à vistoria e limpeza do veículo. A tela do
+  cliente deve consultar este endpoint depois que o período for escolhido.
 
 ### 2. `GET /partners/financial/cost-centers`
 - Retorna lista de centros de custo ativos do parceiro (com auto-seeding de centros padrão caso ainda não existam: Operacional, Administrativo, Manutenção, etc.).
@@ -1244,6 +1308,16 @@ e credenciais apenas no backend.
 
 # Locação de veículos (ServiceHub)
 
+## Comandas do cliente
+
+`GET /customer-assets/convenience-orders` lista as comandas vinculadas ao
+cliente, incluindo unidade, itens, status, forma e local de pagamento.
+`POST /customer-assets/convenience-orders/{order_id}/pay` recebe
+`payment_location` (`cashier` ou `table`) e `payment_method`. No caixa, a
+comanda é finalizada; na mesa, permanece aberta com `payment_location=table`
+para que o garçom conclua o recebimento no PDV. O cliente só pode acessar as
+próprias comandas.
+
 `GET /rentals/companies` lista empresas ativas. Clientes veem as empresas
 publicadas; parceiros veem apenas as unidades do próprio tenant.
 
@@ -1262,6 +1336,14 @@ das taxas no backend. A taxa do cliente entra no total pago; a taxa do parceiro
 é retida no repasse. `GET
 /rentals/reservations` retorna as reservas do cliente autenticado ou do tenant
 do parceiro.
+
+`POST /rentals/reservations/{reservation_id}/pay` exige o aceite do contrato
+feito por `POST /rentals/reservations/{reservation_id}/contract/accept`.
+Sem esse aceite, a API retorna `409` e não altera o status de pagamento.
+Após o pagamento da taxa de reserva, a equipe da locadora pode confirmar o
+agendamento com `POST /rentals/reservations/{reservation_id}/confirm`.
+Esse endpoint é restrito a gestor/operador do tenant, exige
+`payment_status=reservation_fee_paid` e altera o status para `confirmed`.
 
 `POST /rentals/checkin` recebe `reservation_id`, quilometragem, fotos, itens e
 observações e move `pending` para `checked_in`. `POST /rentals/checkout` exige
@@ -1353,6 +1435,11 @@ Blocos operacionais adicionais:
 
 - `GET /rentals/companies/{company_id}/items` e `POST /rentals/items` mantêm
   o catálogo de itens opcionais da locadora (cadeirinha, tanque, acessórios).
+  O cadastro aceita `price_per_day`; quando o cliente seleciona itens, a API
+  soma o valor por diária ao total e grava `items_snapshot` dentro de `extras`.
+- `PATCH /rentals/items/{item_id}/active?active=true|false` permite ao gestor
+  ativar ou suspender um acessório sem apagar o histórico; clientes recebem
+  apenas itens ativos.
 - `GET /rentals/reservations/{reservation_id}/contract` cria/retorna o termo
   versionado da reserva; `POST .../contract/accept` registra aceite do
   cliente ou do parceiro. O PDF será gerado em etapa posterior, sem expor
@@ -1379,15 +1466,17 @@ um serviço local, o app consulta o catálogo público de municípios do IBGE
 
 `GET /parkings/services/map?city=&service_type=` retorna o índice público de
 unidades disponíveis para o mapa. `service_type` aceita `parking`,
-`vehicle_rental` e `tour_guide`; omitido, retorna todos os tipos cadastrados
-na cidade. Cada item contém `id`, `name`, `city`, `lat`, `lng`,
-`service_type`, `available_count` e `is_open`. O mapa mantém os detalhes e a
-reserva de estacionamento no endpoint existente; locadoras e guias são
-encaminhados aos módulos próprios.
+`vehicle_rental`, `sports_field`, `tour_guide` e `tourism_company`; omitido, retorna todos os
+tipos cadastrados na cidade. Cada item contém `id`, `name`, `city`, `lat`,
+`lng`, `service_type`, `available_count`, `is_open`, `rating`,
+`established_year`, `operating_hours` e `description`. Ao tocar no marcador,
+o app mostra um resumo do parceiro e direciona para a página pública de
+serviços do parceiro; a reserva só começa a partir dessa página.
 
 Quando `city` não é informado, a consulta aceita `latitude`, `longitude` e
 `radius_km` (padrão de 10 km, máximo de 100 km) para descoberta por proximidade.
-No app, a localização do usuário é a primeira fonte; a busca manual por cidade
+No app, o usuário pode escolher um raio de 5, 10, 25 ou 50 km no filtro de
+serviços; a localização do usuário é a primeira fonte; a busca manual por cidade
 substitui esse filtro e aceita municípios sem estacionamento, incluindo
 locadoras e guias.
 
@@ -1404,9 +1493,14 @@ Payload:
 {
   "menu_enabled": true,
   "cover_charge_enabled": false,
+  "cover_charge_required": false,
   "cover_charge": 0,
   "waiter_service_enabled": true,
-  "waiter_service_percent": 10
+  "waiter_service_required": false,
+  "waiter_service_percent": 10,
+  "tips_enabled": true,
+  "tip_food_enabled": true,
+  "tip_service_enabled": true
 }
 ```
 
@@ -1427,16 +1521,270 @@ na gestão aponta para esse endereço.
 
 - `POST /partners/parking-management/{parking_id}/convenience-orders` cria uma
   comanda aberta com itens e cliente opcional (`customer_user_id` ou
-  `customer_name`/`customer_cpf`/`customer_phone`). Os valores de couvert e
-  serviço de garçom são calculados pela configuração da unidade.
+  `customer_name`/`customer_cpf`/`customer_phone`). Couvert, taxa de serviço e
+  gorjeta não são cobrados na abertura: são escolhidos no fechamento.
 - `GET /partners/parking-management/{parking_id}/convenience-orders?status=open`
-  lista comandas abertas, pagas ou canceladas.
+  lista comandas abertas, fechadas, pagas ou canceladas.
+- `POST /partners/parking-management/{parking_id}/convenience-orders/{id}/close`
+  fecha a comanda e registra quem realizou o fechamento. Depois desse estado
+  não são aceitos novos itens; o pagamento fica disponível no PDV.
+- `POST /partners/parking-management/{parking_id}/convenience-orders/{id}/whatsapp-link`
+  gera link web e URL `wa.me` para clientes sem conta.
 - `POST /partners/parking-management/{parking_id}/convenience-orders/{id}/pay`
-  encerra a comanda com `cash`, `pix`, `credit_card` ou `debit_card`; no
-  dinheiro, `cash_received` deve ser suficiente e `change_amount` é calculado
-  pela API.
+  registra o pagamento de uma comanda previamente fechada com `cash`, `pix`, `credit_card` ou `debit_card`. O payload
+  aceita `include_cover`, `include_waiter_service`, `tip_amount`,
+  `tip_food_amount` e `tip_service_amount`. A interface usa um seletor simples
+  para ativar a gorjeta, valor livre e avaliações. Cobranças marcadas
+  como obrigatórias pela gestão são aplicadas automaticamente; gorjeta de
+  atendimento exclusiva fica marcada como `tip_split_mode=waiter`, gorjeta de
+  cozinha como `company` e a combinação como `split`, para posterior split no
+  provedor de pagamentos. No dinheiro, `cash_received` deve ser suficiente e
+  `change_amount` é calculado pela API.
+- `GET /customer-assets/convenience-orders` lista somente as comandas vinculadas
+  ao cliente autenticado, com itens, taxas, gorjeta e forma de pagamento.
+- `POST /customer-assets/convenience-orders/{id}/close` permite ao cliente
+  encerrar sua própria comanda. A gorjeta só pode ser informada após esse
+  fechamento, com avaliações de comida, atendimento e espaço (1 a 5 estrelas).
+- `POST /customer-assets/convenience-orders/{id}/claim` associa uma comanda
+  criada para convidado ao usuário recém-cadastrado quando CPF ou telefone
+  conferirem.
+
+Estados da comanda: `open` (itens podem ser lançados), `closed` (fechada e
+aguardando pagamento), `paid` e `cancelled`. `closed_at`, `closed_by_id` e
+`closure_source` são persistidos para auditoria. O pagamento recalcula os
+totais no servidor e aceita `tip_food_rating`, `tip_service_rating` e
+`tip_space_rating`.
 
 O estoque só é baixado no pagamento da comanda. Operadores precisam de turno e
 permissão `convenience.sell`; gestores mantêm o controle de catálogo e
 configuração. A comanda não substitui a venda finalizada: ela representa o
 atendimento aberto e mantém o histórico do cliente.
+
+### Operação sem internet
+
+O PDV mantém uma fila local de comandas pendentes (sem guardar cartão, CVV ou
+credenciais de pagamento).
+Quando a conexão retorna, a fila deve ser sincronizada usando os mesmos
+endpoints, com um identificador local idempotente. O backend continua sendo a
+fonte de verdade: itens/estoque só são baixados após confirmação online.
+
+## Aluguel de campos esportivos
+
+Estacionamento, locação veicular e campos esportivos usam o mesmo contrato de
+conta parceira e de funcionalidades. A particularidade fica no inventário e
+na operação do serviço. Taxas de reserva e afiliações são aplicadas por
+`service_type`, com configuração global e override por parceiro.
+
+O módulo usa tabelas próprias (`sports_fields` e
+`sports_field_reservations`) e mantém a unidade/tenant como escopo:
+
+- `GET /sports/units/{unit_id}/fields/public` lista campos ativos para clientes;
+- `GET/POST /sports/units/{unit_id}/fields` lista/cria campos para a equipe do
+  parceiro; operadores não podem cadastrar ou editar preços;
+- `PUT /sports/units/{unit_id}/fields/{field_id}` edita nome, modalidade,
+  capacidade, preço e bloqueio;
+- `GET /sports/units/{unit_id}/calendar?day=YYYY-MM-DD` retorna as reservas do
+  dia para a operação;
+- `POST /sports/reservations` cria uma reserva com início/fim em UTC e calcula
+  o preço no servidor;
+- `GET /sports/reservations/me` lista as reservas do cliente;
+- `POST /sports/reservations/{id}/cancel` cancela uma reserva pendente ou
+  confirmada dentro do escopo permitido e marca o pagamento como `cancelled`
+  quando ainda não houve pagamento.
+- `POST /sports/reservations/{id}/checkin` confirma a chegada do cliente;
+- `POST /sports/reservations/{id}/checkout` confirma a saída e finaliza a
+  reserva.
+- `POST /sports/reservations/{id}/review` registra uma avaliação do atendimento
+  e do espaço (1 a 5 estrelas), disponível somente para o cliente dono da
+  reserva depois do checkout. A avaliação é única por reserva.
+- `POST /sports/reservations/{id}/pay` confirma um pagamento simulado para
+  homologação (`pix`, `credit_card`, `debit_card` ou `cash`), atualizando a
+  reserva para `confirmed` e registrando o método. A integração Mercado Pago
+  substituirá esse endpoint na próxima fase.
+
+Check-in e checkout de campos são confirmações simples, sem fotos ou vistoria.
+O cliente pode confirmar a própria reserva; gestor/administrador/operador do
+parceiro também pode operar reservas dentro do tenant da unidade. A sequência de status é `pending|confirmed` → `checked_in`
+→ `completed`; cada transição registra data/hora UTC e o usuário que realizou a
+ação (`checked_in_by_id`/`checked_out_by_id`).
+
+A API rejeita sobreposição de horários no mesmo campo, registra o status
+`pending` e deixa o pagamento preparado para a integração central. As telas
+Flutter `SportsFieldBookingPage` oferece o atalho para
+`SportsFieldReservationsPage`, onde o cliente consulta suas reservas e confirma
+chegada/saída. `SportsFieldOperationsPage` cobre o calendário operacional do
+parceiro.
+
+Tipos de espaço suportados no catálogo inicial: `society`, `football`,
+`futsal`, `basketball`, `volleyball`, `footvolley`, `beach_tennis` e `tennis`.
+O seed de homologação cria um parceiro esportivo em Valença/BA com um exemplo
+de cada modalidade, gestor, operador e escala para testes manuais.
+
+## Locação veicular — ciclo de reserva
+
+- `POST /rentals/reservations` recebe `company_id`, `vehicle_id`, `start_date`,
+  `end_date`, `protection_code` (`basic`, `intermediate` ou `premium`),
+  `payment_mode` (`full` ou `reservation_fee`) e `terms_accepted=true`.
+  O plano comercial é resolvido automaticamente pelo grupo do veículo; a
+  locadora configura as proteções em `protection_options`, com preço diário e
+  descrição. O valor da proteção é multiplicado pelas diárias e compõe o
+  total da reserva.
+- `POST /rentals/reservations/{id}/pay` confirma o pagamento de homologação
+  (`pix`, `credit_card`, `debit_card` ou `cash`) e registra o método. Com
+  `payment_mode=full`, o status muda para `confirmed` e o total fica retido
+  (`payment_hold_status=held`). Com `payment_mode=reservation_fee`, apenas a
+  taxa configurada pela locadora é paga (`reservation_fee_paid`), a reserva
+  permanece `pending` até a confirmação da equipe e o saldo é devido na
+  retirada.
+- `POST /rentals/reservations/{id}/cancel` cancela reservas pendentes ou
+  confirmadas e libera o veículo quando não houve check-in. O serviço registra
+  `cancelled_fee_amount`: antes de 72 horas da retirada não há taxa; dentro de
+  72 horas a taxa de reserva (quando existente) fica registrada para o fluxo
+  de estorno/análise;
+- `POST /rentals/reservations/{id}/confirm` permite ao operador confirmar uma
+  reserva cuja taxa de reserva foi paga, antes do check-in;
+- `POST /rentals/checkin` só aceita reservas `confirmed` com pagamento integral
+  ou taxa de reserva paga; ao confirmar a retirada, o valor retido é liberado
+  para o parceiro (`payment_hold_status=released`);
+- `POST /rentals/checkout` finaliza reservas em `checked_in` e devolve o veículo
+  à frota disponível.
+
+O pagamento acima é apenas para homologação. A integração Mercado Pago deverá
+substituí-lo sem alterar o contrato da tela.
+
+## Serviços turísticos
+
+- `GET /tourism/units?city=` lista serviços turísticos ativos, opcionalmente
+  filtrados por cidade.
+- O tipo `tourism_company` é exibido ao cliente como **Agência de turismo**.
+  Uma unidade pode publicar passeios náuticos, terrestres, aéreos e passagens;
+  cada oferta mantém sua capacidade, fotos, questionário e disponibilidade.
+- `GET /parkings/services/map` retorna `partner_id` em cada marcador. O app
+  usa esse identificador para abrir a página consolidada e exibir todos os
+  serviços do mesmo parceiro, mesmo quando são módulos diferentes.
+- Os marcadores turísticos usam `latitude`/`longitude` da unidade para
+  participar da busca por raio, além da busca por cidade.
+- `POST /tourism/units` cria a unidade do parceiro com os dados comuns do
+  cadastro (`name`, `responsible_name`, `document_type`, `document_number`,
+  `address`, `street`, `number`, `neighborhood`, `postal_code`, `city`,
+  `latitude`, `longitude`, `description`, `whatsapp_phone`, `logo_url`,
+  `accepts_affiliates`, `operating_hours` e `parent_unit_id`). A configuração específica do módulo começa depois
+  desse cadastro.
+- `GET /tourism/units/{unit_id}/offers` lista passeios ativos.
+- `GET /tourism/offers/{offer_id}/availability?month=MM&year=AAAA` retorna a
+  capacidade restante por data; datas com valor `0` devem ser exibidas como
+  fechadas e oferecer entrada na lista de espera.
+- `POST /tourism/offers` cria uma oferta com `name`, `description`, `price`,
+  `duration_minutes`, `capacity_per_day`, `photos` e `questionnaire`.
+- `POST /tourism/reservations` recebe `offer_id`, `scheduled_date`,
+  `party_size`, `answers`, `passengers` e `booking_mode` (`agent`, `pay` ou
+  `waitlist`). Operadores/gestores também podem informar `customer_user_id`.
+  `agent` cria `pending_whatsapp`; `pay` cria `pending_payment` com o valor
+  integral calculado e retorna opções de PIX (QR de homologação) e link de
+  cartão; `waitlist` cria a solicitação em fila mesmo quando a capacidade está
+  esgotada. O retorno inclui a mensagem e `whatsapp_url`.
+- `GET /tourism/reservations` lista as solicitações do cliente ou, para o
+  parceiro, as solicitações do tenant em ordem mais recente.
+- `POST /tourism/reservations/{id}/confirm` recebe `amount` e
+  `payment_mode` (`full` ou `partial`), passando a reserva para
+  `pending_payment`.
+- `POST /tourism/reservations/{id}/pay` registra o pagamento de homologação e
+  conclui a reserva. A integração Mercado Pago deverá manter esses estados.
+
+## Departamento pessoal (RH)
+
+- `GET /partners/hr/vacation-plans` lista planos de férias do tenant; operador
+  vê apenas os próprios planos.
+- `POST /partners/hr/vacation-plans` recebe `operator_id`, `start_date`,
+  `end_date` e `notes`. Apenas gestor cria planos e períodos sobrepostos são
+  rejeitados.
+- `GET /partners/hr/attendance?operator_id=` lista registros de ponto. O
+  filtro de outro operador exige perfil gestor.
+- `POST /partners/hr/attendance` registra `checkin` ou `checkout` com
+  `service_type`, `service_unit_id`, latitude/longitude e horário oficial de
+  Brasília. O registro é vinculado ao operador e ao tenant.
+
+Lançamentos do livro caixa (`/partners/financial/entries`) aceitam também
+`account_name`, identificando a conta de origem ou destino (Caixa principal,
+Banco, Pix etc.). O campo retorna nas consultas e no lançamento criado.
+Também aceitam `service_type` e `service_unit_id`, separando lançamentos de
+locadora, quadras e demais módulos sem reutilizar `parking_id`.
+
+Locadoras e serviços turísticos aceitam `operating_hours` (objeto por dia da
+semana) no cadastro. O campo é persistido como JSON para manter o mesmo
+contrato de funcionamento usado pelo estacionamento.
+
+## Seed de homologação
+
+O seed atual cria clientes sem reservas para que os cenários sejam executados
+manualmente: `cliente@parkhere.test`, `cliente2@servicehub.test` e
+`cliente3@servicehub.test`, todos com senha `123456`, veículo e cartão de
+teste mascarado. Também cria parceiros aprovados dos módulos de estacionamento,
+locação, campos/quadras, serviços turísticos e guias, com unidades principais
+no endereço de Valença informado na homologação. Reservas não são criadas pelo
+seed; cada reserva deve ser criada durante o teste.
+### Turismo — número curto de reserva
+
+`POST /tourism/reservations` retorna `reservation_number` (formato `SH-XXXXXXXX`) para comunicação e QR Code. O UUID `id` permanece interno. A mensagem de WhatsApp usa nome do cliente, passeio, data, quantidade e esse número curto; nunca expõe o UUID.
+
+Gestores e operadores do parceiro também podem criar a reserva informando
+`customer_user_id`; clientes continuam criando para a própria conta.
+
+Operadores podem ser autorizados em qualquer módulo pelo gestor usando
+`GET/PUT /partners/operators/{operator_id}/service-units`. O payload usa
+`service_type` e `service_unit_id`; assim unidades de turismo, locação e
+outros módulos não dependem da tabela legada de estacionamentos.
+
+### Central de reservas
+
+`GET /reservations/central?page=1&page_size=5|15|30&service_type=...` agrega
+reservas de estacionamento, locação, campos/quadras e turismo, ordenadas pelas
+mais recentes. O retorno contém `items`, `page`, `page_size` e `total`, sempre
+limitado ao cliente autenticado.
+
+### Frota e inventário de turismo
+
+- `GET /tourism/units/{unit_id}/fleet` lista embarcações/veículos ativos da
+  unidade, incluindo capacidade de passageiros, tripulação e tanque em litros.
+- `POST /tourism/fleet` (gestor) cadastra um item da frota. O campo
+  `fuel_capacity_liters` limita os abastecimentos posteriores.
+- `GET /tourism/units/{unit_id}/inventory` lista o estoque operacional (por
+  exemplo, gasolina) e `POST /tourism/inventory` cadastra itens, unidade de
+  medida, quantidade e estoque mínimo.
+- `POST /tourism/fleet/{fleet_id}/fuel` registra abastecimento e baixa o item
+  de combustível correspondente no estoque. O sistema rejeita quantidade
+  acima da capacidade do tanque ou do estoque disponível.
+- `POST /tourism/reservations/{id}/checkin` (operador/gestor) confirma o
+  embarque e recebe `fuel_liters_used`; o registro fica vinculado à reserva e
+  à frota para conferência operacional.
+
+As ofertas podem informar `fleet_id`, `fuel_liters_per_trip` e
+`crew_capacity`. A disponibilidade diária continua sendo calculada pela
+`capacity_per_day` da oferta e exibida no calendário do cliente.
+
+`PUT /tourism/units/{unit_id}/commissions` configura aceite de afiliados e
+comissões de afiliado e operador, cada uma como porcentagem ou valor fixo.
+`GET /tourism/commissions/report` apresenta totais destinados à empresa,
+operadores e afiliados para reservas confirmadas.
+
+`GET /tourism/offers/{offer_id}/affiliate-link?affiliate_code=LP001` gera um
+link compartilhável da oferta preservando o código do afiliado. A resposta
+inclui `link`, `message` e `whatsapp_url`; o código também segue no texto da
+indicação e deve ser persistido na reserva quando o cliente concluir a compra.
+
+`GET /partners/financial-summary` também retorna o bloco `tourism`, com
+reservas pagas, pré-reservas, cancelamentos, faturamento, comissões de
+afiliados/operadores e receita líquida do módulo turístico.
+
+### Serviço de lava-jato
+
+- `GET /car-wash/units?city=` lista unidades ativas para a cidade selecionada.
+- `GET /car-wash/units/{unit_id}/services` lista serviços e preços por porte
+  (`small`, `medium`, `large`, `truck`).
+- `POST /car-wash/units` e `POST /car-wash/services` são operações do gestor;
+  a unidade usa o cadastro comum, horário de funcionamento e permissões dos
+  demais módulos. Não há planos de estacionamento: cada serviço define preço
+  por tipo de veículo e duração opcional.
+# Escalas de unidades turísticas
+
+`POST /partners/shifts` e `POST /partners/shifts/suggest` aceitam `service_type: "tourism_company"` (ou `tourism`), `tourism_unit_id` e não exigem `parking_id`. A unidade deve pertencer ao tenant do gestor e o operador deve estar associado a ela em `operator_service_assignments`. A resposta de escala inclui `tourism_unit_id`, preservando `parking_id` para o módulo de estacionamento e `rental_company_id` para locação.

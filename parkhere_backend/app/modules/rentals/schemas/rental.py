@@ -8,12 +8,16 @@ class RentalCompanyCreate(BaseModel):
     parent_unit_id: str | None = None
     parent_service_type: str | None = Field(default=None, max_length=40)
     name: str = Field(min_length=2, max_length=120)
+    responsible_name: str | None = Field(default=None, max_length=160)
+    document_type: str | None = Field(default=None, pattern=r"^(cpf|cnpj)$")
+    document_number: str | None = Field(default=None, max_length=20)
     address: str | None = Field(default=None, max_length=200)
     city: str | None = Field(default=None, max_length=120)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
     cnpj: str | None = Field(default=None, max_length=20)
     logo_file_url: str | None = Field(default=None, max_length=500)
+    operating_hours: dict[str, Any] = Field(default_factory=dict)
 
 class RentalCompanyOut(RentalCompanyCreate):
     model_config = ConfigDict(from_attributes=True)
@@ -22,6 +26,18 @@ class RentalCompanyOut(RentalCompanyCreate):
     is_active: bool
     service_type: str
     unit_kind: str
+
+    @field_validator("operating_hours", mode="before")
+    @classmethod
+    def normalize_operating_hours(cls, value):
+        if value in (None, ""):
+            return {}
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except json.JSONDecodeError:
+                return {}
+        return value if isinstance(value, dict) else {}
 
 class VehicleCreate(BaseModel):
     company_id: str
@@ -124,12 +140,26 @@ class RentalPlanCreate(BaseModel):
     deposit_amount: float = Field(default=0, ge=0)
     included_items: list[str] = Field(default_factory=list, max_length=30)
     mileage_limit_per_day: int | None = Field(default=None, ge=0)
+    protection_options: list[dict[str, Any]] = Field(default_factory=list, max_length=5)
+    reservation_fee_percent: float = Field(default=0, ge=0, le=100)
 
 
 class RentalPlanOut(RentalPlanCreate):
     model_config = ConfigDict(from_attributes=True)
     id: str
     is_active: bool
+
+    @field_validator("protection_options", mode="before")
+    @classmethod
+    def normalize_protection_options(cls, value):
+        if value in (None, ""):
+            return []
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except json.JSONDecodeError:
+                return []
+        return value if isinstance(value, list) else []
 
 class ReservationCreate(BaseModel):
     company_id: str
@@ -139,6 +169,9 @@ class ReservationCreate(BaseModel):
     end_date: datetime
     extras: dict[str, Any] | None = None
     km_start: int | None = Field(default=None, ge=0)
+    protection_code: str = Field(default="basic", pattern=r"^(basic|intermediate|premium)$")
+    payment_mode: str = Field(default="full", pattern=r"^(full|reservation_fee)$")
+    terms_accepted: bool = False
 
     @field_validator("end_date")
     @classmethod
@@ -155,6 +188,8 @@ class ReservationOut(BaseModel):
     user_id: str
     company_id: str
     vehicle_id: str
+    vehicle_name: str | None = None
+    company_name: str | None = None
     plan_id: str | None = None
     start_date: datetime
     end_date: datetime
@@ -167,9 +202,18 @@ class ReservationOut(BaseModel):
     platform_fee_snapshot: list[dict[str, Any]] = Field(default_factory=list)
     status: str
     payment_status: str = "pending"
+    payment_method: str | None = None
     extras: dict[str, Any] | None = None
     km_start: int | None = None
     km_end: int | None = None
+    protection_code: str = "basic"
+    protection_price_per_day: float = 0
+    payment_mode: str = "full"
+    reservation_fee_amount: float = 0
+    balance_due_amount: float = 0
+    payment_hold_status: str = "pending"
+    reservation_fee_status: str = "pending"
+    cancelled_fee_amount: float = 0
     created_at: datetime
     updated_at: datetime
 
@@ -196,6 +240,11 @@ class ReservationOut(BaseModel):
             except json.JSONDecodeError:
                 return None
         return value if isinstance(value, dict) else None
+
+
+class RentalPaymentInput(BaseModel):
+    method: str = Field(default="pix", pattern=r"^(pix|credit_card|debit_card|cash)$")
+    payment_mode: str | None = Field(default=None, pattern=r"^(full|reservation_fee)$")
 
 class CheckinCreate(BaseModel):
     reservation_id: str
@@ -247,6 +296,7 @@ class RentalItemCreate(BaseModel):
     name: str = Field(min_length=2, max_length=100)
     category: str = Field(default="accessory", min_length=2, max_length=40)
     description: str | None = Field(default=None, max_length=2000)
+    price_per_day: float = Field(default=0, ge=0)
 
 
 class RentalItemOut(RentalItemCreate):

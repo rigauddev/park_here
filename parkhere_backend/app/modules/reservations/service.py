@@ -316,6 +316,12 @@ class ReservationService:
         _ensure_reservation_access(current_user, reservation, parking)
 
         if current_user.role == UserRoleEnum.CUSTOMER:
+            geolocation_required = getattr(parking, "checkin_geolocation_required", True)
+            if not geolocation_required:
+                # The server deliberately does not use a customer-provided
+                # coordinate when the partner disabled the requirement.
+                latitude = parking.lat
+                longitude = parking.lng
             if latitude is None or longitude is None:
                 raise HTTPException(
                     status_code=422,
@@ -505,6 +511,9 @@ async def _get_reservation_with_parking(
     reservation.parking_lat = parking.lat
     reservation.parking_lng = parking.lng
     reservation.parking_city = parking.city
+    reservation.parking_checkin_geolocation_required = getattr(
+        parking, "checkin_geolocation_required", True
+    )
     return reservation, parking
 
 

@@ -76,6 +76,10 @@ async def list_items(company_id: str, db: AsyncSession = Depends(get_db), curren
 async def create_item(data: RentalItemCreate, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     return await RentalService.create_item(db, data, current_user)
 
+@router.patch("/items/{item_id}/active", response_model=RentalItemOut)
+async def set_item_active(item_id: str, active: bool = Query(True), db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    return await RentalService.set_item_active(db, item_id, active, current_user)
+
 @router.get("/vehicles/{vehicle_id}/maintenance", response_model=list[MaintenanceOut])
 async def list_maintenance(vehicle_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     return await RentalService.list_maintenance(db, vehicle_id, current_user)
@@ -150,6 +154,18 @@ async def list_reservations(db: AsyncSession = Depends(get_db), current_user: Us
 @router.get("/reservations/{reservation_id}", response_model=ReservationOut)
 async def get_reservation(reservation_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     return await RentalService.get_reservation(db, reservation_id, current_user)
+
+@router.post("/reservations/{reservation_id}/pay", response_model=ReservationOut)
+async def pay_reservation(reservation_id: str, data: RentalPaymentInput, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    return await RentalService.pay_reservation(db, reservation_id, data.method, current_user, data.payment_mode)
+
+@router.post("/reservations/{reservation_id}/confirm", response_model=ReservationOut)
+async def confirm_reservation(reservation_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    return await RentalService.confirm_reservation(db, reservation_id, current_user)
+
+@router.post("/reservations/{reservation_id}/cancel", response_model=ReservationOut)
+async def cancel_reservation(reservation_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    return await RentalService.cancel_reservation(db, reservation_id, current_user)
 
 @router.post("/checkin", status_code=201)
 async def checkin(data: CheckinCreate, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):

@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/services/local_storage_service.dart';
 import '../services/rental_service.dart';
+import 'rental_reservations_page.dart';
 
 /// Modelos mais comuns para acelerar o cadastro. O catálogo remoto continua
 /// disponível pelo botão de busca e pode complementar esta lista.
@@ -72,6 +73,8 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
       _service.vehicles(companyId, _token!),
       _service.groups(companyId, _token!),
       _service.reservations(_token!),
+      _service.plans(companyId, _token!),
+      _service.items(companyId, _token!),
     ]);
     final vehicles = results[0] as List<Map<String, dynamic>>;
     final maintenanceRecords = <Map<String, dynamic>>[];
@@ -115,7 +118,379 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
           .where((item) => item['company_id'] == companyId)
           .toList(),
       maintenance: maintenanceRecords,
+      plans: results[3] as List<Map<String, dynamic>>,
+      items: results[4] as List<Map<String, dynamic>>,
     );
+  }
+
+  Future<void> _createGroup() async {
+    if (_selected == null || _token == null) return;
+    final name = TextEditingController();
+    final description = TextEditingController();
+    final price = TextEditingController();
+    String type = 'car';
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: const Text('Nova categoria de veículos'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: name,
+                  decoration: const InputDecoration(labelText: 'Nome do grupo'),
+                ),
+                DropdownButtonFormField<String>(
+                  initialValue: type,
+                  decoration: const InputDecoration(labelText: 'Tipo'),
+                  items: const [
+                    DropdownMenuItem(value: 'car', child: Text('Carro')),
+                    DropdownMenuItem(value: 'motorcycle', child: Text('Moto')),
+                    DropdownMenuItem(
+                      value: 'bicycle',
+                      child: Text('Bicicleta'),
+                    ),
+                  ],
+                  onChanged: (value) => setState(() => type = value ?? 'car'),
+                ),
+                TextField(
+                  controller: price,
+                  decoration: const InputDecoration(
+                    labelText: 'Preço sugerido por dia',
+                  ),
+                  keyboardType: TextInputType.number,
+                ),
+                TextField(
+                  controller: description,
+                  decoration: const InputDecoration(
+                    labelText: 'Descrição do grupo',
+                  ),
+                  maxLines: 3,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Salvar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result != true || name.text.trim().isEmpty) return;
+    try {
+      await _service.createGroup(
+        companyId: _selected!['id'].toString(),
+        token: _token!,
+        name: name.text,
+        vehicleType: type,
+        description: description.text,
+        suggestedPricePerDay: double.tryParse(price.text.replaceAll(',', '.')),
+      );
+      if (mounted) {
+        _message('Categoria cadastrada.');
+        setState(() => _future = _load());
+      }
+    } catch (error) {
+      if (mounted) _message('Não foi possível cadastrar categoria: $error');
+    }
+  }
+
+  Future<void> _createItem() async {
+    if (_selected == null || _token == null) return;
+    final name = TextEditingController();
+    final description = TextEditingController();
+    final price = TextEditingController(text: '0');
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Novo acessório'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: name,
+              decoration: const InputDecoration(labelText: 'Nome'),
+            ),
+            TextField(
+              controller: price,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: const InputDecoration(
+                labelText: 'Valor por diária (R\$)',
+              ),
+            ),
+            TextField(
+              controller: description,
+              decoration: const InputDecoration(labelText: 'Descrição'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Salvar'),
+          ),
+        ],
+      ),
+    );
+    if (result != true || name.text.trim().isEmpty) return;
+    try {
+      await _service.createItem(
+        companyId: _selected!['id'].toString(),
+        token: _token!,
+        name: name.text,
+        description: description.text,
+        pricePerDay: double.tryParse(price.text.replaceAll(',', '.')) ?? 0,
+      );
+      if (mounted) {
+        _message('Acessório cadastrado e disponível para reservas.');
+        setState(() => _future = _load());
+      }
+    } catch (error) {
+      if (mounted) _message('Não foi possível cadastrar acessório: $error');
+    }
+  }
+
+  Future<void> _manageItems(List<Map<String, dynamic>> items) async {
+    if (_token == null) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Acessórios disponíveis'),
+        content: SizedBox(
+          width: 440,
+          child: items.isEmpty
+              ? const Text('Nenhum acessório cadastrado.')
+              : ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final item in items)
+                      SwitchListTile(
+                        title: Text(item['name']?.toString() ?? 'Acessório'),
+                        subtitle: Text(
+                          item['description']?.toString() ??
+                              'Disponível para a reserva',
+                        ),
+                        value: item['is_active'] != false,
+                        onChanged: (active) async {
+                          try {
+                            await _service.setItemActive(
+                              itemId: item['id'].toString(),
+                              token: _token!,
+                              active: active,
+                            );
+                            if (dialogContext.mounted)
+                              Navigator.pop(dialogContext);
+                            if (mounted) setState(() => _future = _load());
+                          } catch (error) {
+                            if (mounted)
+                              _message(
+                                'Não foi possível atualizar o acessório: $error',
+                              );
+                          }
+                        },
+                      ),
+                  ],
+                ),
+        ),
+        actions: [
+          FilledButton.icon(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              _createItem();
+            },
+            icon: const Icon(Icons.add),
+            label: const Text('Novo acessório'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Fechar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _createPlan(List<Map<String, dynamic>> groups) async {
+    if (_selected == null || _token == null) return;
+    final name = TextEditingController();
+    final price = TextEditingController();
+    final reservationFee = TextEditingController(text: '0');
+    final basic = TextEditingController(text: '0');
+    final intermediate = TextEditingController(text: '0');
+    final premium = TextEditingController(text: '0');
+    final description = TextEditingController();
+    String? groupId;
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: const Text('Novo plano e tarifas'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: name,
+                  decoration: const InputDecoration(labelText: 'Nome do plano'),
+                ),
+                TextField(
+                  controller: price,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(labelText: 'Diária (R\$)'),
+                ),
+                TextField(
+                  controller: reservationFee,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Taxa de reserva (%)',
+                  ),
+                ),
+                DropdownButtonFormField<String>(
+                  initialValue: groupId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Grupo (opcional)',
+                  ),
+                  items: [
+                    const DropdownMenuItem<String>(
+                      value: null,
+                      child: Text('Todos os grupos'),
+                    ),
+                    for (final group in groups)
+                      DropdownMenuItem<String>(
+                        value: group['id']?.toString(),
+                        child: Text(
+                          group['name']?.toString() ?? 'Grupo',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (value) => setState(() => groupId = value),
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Proteções por diária',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+                TextField(
+                  controller: basic,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Básica (obrigatória)',
+                  ),
+                ),
+                TextField(
+                  controller: intermediate,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(labelText: 'Intermediária'),
+                ),
+                TextField(
+                  controller: premium,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(labelText: 'Premium'),
+                ),
+                TextField(
+                  controller: description,
+                  maxLines: 2,
+                  decoration: const InputDecoration(labelText: 'Descrição'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Salvar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result != true || name.text.trim().isEmpty) return;
+    final priceValue = double.tryParse(price.text.replaceAll(',', '.'));
+    if (priceValue == null || priceValue <= 0) {
+      if (mounted) _message('Informe uma diária maior que zero.');
+      return;
+    }
+    try {
+      await _service.createPlan(
+        companyId: _selected!['id'].toString(),
+        token: _token!,
+        name: name.text.trim(),
+        groupId: groupId,
+        pricePerDay: priceValue,
+        reservationFeePercent:
+            double.tryParse(reservationFee.text.replaceAll(',', '.')) ?? 0,
+        description: description.text.trim(),
+        protectionOptions: [
+          {
+            'code': 'basic',
+            'name': 'Proteção básica',
+            'description': 'Cobertura obrigatória',
+            'price_per_day':
+                double.tryParse(basic.text.replaceAll(',', '.')) ?? 0,
+            'mandatory': true,
+          },
+          if ((double.tryParse(intermediate.text.replaceAll(',', '.')) ?? 0) >
+              0)
+            {
+              'code': 'intermediate',
+              'name': 'Proteção intermediária',
+              'description': 'Cobertura ampliada',
+              'price_per_day':
+                  double.tryParse(intermediate.text.replaceAll(',', '.')) ?? 0,
+              'mandatory': false,
+            },
+          if ((double.tryParse(premium.text.replaceAll(',', '.')) ?? 0) > 0)
+            {
+              'code': 'premium',
+              'name': 'Proteção premium',
+              'description': 'Cobertura completa',
+              'price_per_day':
+                  double.tryParse(premium.text.replaceAll(',', '.')) ?? 0,
+              'mandatory': false,
+            },
+        ],
+      );
+      if (mounted) {
+        _message('Plano cadastrado.');
+        setState(() => _future = _load());
+      }
+    } catch (error) {
+      if (mounted) _message('Não foi possível cadastrar o plano: $error');
+    }
   }
 
   Future<void> _createCompany() async {
@@ -127,6 +502,9 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
         name: result.name,
         address: result.address,
         cnpj: result.cnpj,
+        responsibleName: result.responsibleName,
+        documentType: result.documentType,
+        documentNumber: result.documentNumber,
       );
       if (result.logoName != null && result.logoBytes != null) {
         await _service.uploadCompanyLogo(
@@ -258,6 +636,16 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
           widget.managementMode ? 'Gestão da frota' : 'Operação da frota',
         ),
         actions: [
+          if (widget.managementMode)
+            IconButton(
+              tooltip: 'Reservas e operação',
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const RentalReservationsPage(),
+                ),
+              ),
+              icon: const Icon(Icons.assignment_outlined),
+            ),
           IconButton(
             onPressed: () => setState(() => _future = _load()),
             icon: const Icon(Icons.refresh),
@@ -354,6 +742,7 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
                   SizedBox(
                     width: compact ? constraints.maxWidth : 300,
                     child: DropdownButtonFormField<String>(
+                      isExpanded: true,
                       initialValue: _selected?['id'] as String?,
                       decoration: const InputDecoration(
                         labelText: 'Unidade',
@@ -363,7 +752,11 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
                         for (final item in data.companies)
                           DropdownMenuItem(
                             value: item['id'] as String,
-                            child: Text(item['name'] as String? ?? 'Locadora'),
+                            child: Text(
+                              item['name'] as String? ?? 'Locadora',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                       ],
                       onChanged: (id) {
@@ -484,7 +877,19 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
                     OutlinedButton.icon(
                       onPressed: () => _manageGroups(data.groups),
                       icon: const Icon(Icons.block_outlined),
-                      label: const Text('Bloquear categoria'),
+                      label: const Text('Categorias'),
+                    ),
+                  if (!widget.operatorMode)
+                    OutlinedButton.icon(
+                      onPressed: () => _createPlan(data.groups),
+                      icon: const Icon(Icons.sell_outlined),
+                      label: Text('Planos e tarifas (${data.plans.length})'),
+                    ),
+                  if (!widget.operatorMode)
+                    OutlinedButton.icon(
+                      onPressed: () => _manageItems(data.items),
+                      icon: const Icon(Icons.extension_outlined),
+                      label: Text('Acessórios (${data.items.length})'),
                     ),
                   if (!widget.operatorMode)
                     FilledButton.icon(
@@ -581,12 +986,6 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
                   ),
                 const SizedBox(height: 18),
               ],
-              if (!widget.operatorMode)
-                OutlinedButton.icon(
-                  onPressed: _createCompany,
-                  icon: const Icon(Icons.add_business),
-                  label: const Text('Adicionar serviço'),
-                ),
             ],
           ),
         );
@@ -1070,8 +1469,8 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
   );
 
   Future<void> _manageGroups(List<Map<String, dynamic>> groups) async {
-    if (groups.isEmpty || _token == null) {
-      _message('Cadastre uma categoria antes de bloquear a frota.');
+    if (_token == null) {
+      _message('Sessão expirada.');
       return;
     }
     await showDialog<void>(
@@ -1112,6 +1511,14 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
           ),
         ),
         actions: [
+          FilledButton.icon(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              _createGroup();
+            },
+            icon: const Icon(Icons.add),
+            label: const Text('Nova categoria'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('Fechar'),
@@ -1123,6 +1530,7 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
 
   Future<_CompanyForm?> _showCompanyDialog() async {
     final name = TextEditingController();
+    final responsible = TextEditingController();
     final address = TextEditingController();
     final cnpj = TextEditingController();
     String? logoName;
@@ -1142,6 +1550,12 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
               TextField(
                 controller: address,
                 decoration: const InputDecoration(labelText: 'Endereço'),
+              ),
+              TextField(
+                controller: responsible,
+                decoration: const InputDecoration(
+                  labelText: 'Nome do responsável',
+                ),
               ),
               TextField(
                 controller: cnpj,
@@ -1186,6 +1600,11 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
                   _CompanyForm(
                     name.text,
                     address.text,
+                    cnpj.text,
+                    responsible.text,
+                    cnpj.text.replaceAll(RegExp(r'\D'), '').length > 11
+                        ? 'cnpj'
+                        : 'cpf',
                     cnpj.text,
                     logoName,
                     logoBytes,
@@ -1762,12 +2181,16 @@ class _RentalDashboardData {
   final List<Map<String, dynamic>> companies;
   final List<Map<String, dynamic>> vehicles;
   final List<Map<String, dynamic>> groups;
+  final List<Map<String, dynamic>> plans;
+  final List<Map<String, dynamic>> items;
   final List<Map<String, dynamic>> reservations;
   final List<Map<String, dynamic>> maintenance;
   const _RentalDashboardData({
     required this.companies,
     this.vehicles = const [],
     this.groups = const [],
+    this.plans = const [],
+    this.items = const [],
     this.reservations = const [],
     this.maintenance = const [],
   });
@@ -1957,13 +2380,21 @@ class _StatusChip extends StatelessWidget {
 }
 
 class _CompanyForm {
-  final String name, address, cnpj;
+  final String name,
+      address,
+      cnpj,
+      responsibleName,
+      documentType,
+      documentNumber;
   final String? logoName;
   final List<int>? logoBytes;
   const _CompanyForm(
     this.name,
     this.address,
     this.cnpj,
+    this.responsibleName,
+    this.documentType,
+    this.documentNumber,
     this.logoName,
     this.logoBytes,
   );

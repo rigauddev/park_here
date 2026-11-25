@@ -3,8 +3,9 @@ import json
 import os
 from pathlib import Path
 from uuid import uuid4
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from math import ceil
+from zoneinfo import ZoneInfo
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 from sqlalchemy import select, and_, or_
@@ -19,6 +20,7 @@ from ..models import (
 from app.modules.parkings.models import Parking
 from app.modules.partners.models import PartnerProfile
 from app.modules.platform_fees.service import PlatformFeeService
+from app.modules.partners.financial_models import FinancialEntry
 
 class RentalService:
     DEFAULT_TERMS = (
@@ -148,9 +150,10 @@ class RentalService:
     @staticmethod
     async def list_items(db: AsyncSession, company_id: str, current_user: User):
         company = await RentalService.company(db, company_id, current_user)
-        result = await db.scalars(select(RentalItem).where(
-            RentalItem.company_id == company.id, RentalItem.is_active.is_(True)
-        ).order_by(RentalItem.name))
+        stmt = select(RentalItem).where(RentalItem.company_id == company.id)
+        if current_user.role == UserRoleEnum.CUSTOMER:
+            stmt = stmt.where(RentalItem.is_active.is_(True))
+        result = await db.scalars(stmt.order_by(RentalItem.name))
         return result.all()
 
     @staticmethod
@@ -160,7 +163,19 @@ class RentalService:
             raise HTTPException(status_code=403, detail="Sem permissão para cadastrar itens")
         await RentalService.ensure_approved_partner(db, current_user)
         row = RentalItem(**data.model_dump())
-        db.add(row); await db.commit(); await db.refresh(row); return row
+        db.add(row)
+        await db.commit(); await db.refresh(row); return row
+
+    @staticmethod
+    async def set_item_active(db: AsyncSession, item_id: str, active: bool, current_user: User):
+        item = await db.scalar(select(RentalItem).where(RentalItem.id == item_id))
+        if item is None:
+            raise HTTPException(status_code=404, detail='Acessório não encontrado')
+        company = await RentalService.company(db, item.company_id, current_user)
+        if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN} or company.tenant_id != current_user.tenant_id:
+            raise HTTPException(status_code=403, detail='Sem permissão para alterar acessórios')
+        item.is_active = active
+        await db.commit(); await db.refresh(item); return item
 
     @staticmethod
     async def get_contract(db: AsyncSession, reservation_id: str, current_user: User):
@@ -328,7 +343,27 @@ class RentalService:
         if payload.get('odometer') is not None:
             vehicle.current_odometer = max(vehicle.current_odometer or 0, payload['odometer'])
             vehicle.last_service_odometer = payload['odometer']
-        db.add(row); await db.commit(); await db.refresh(row); return row
+        db.add(row)
+        # A completed maintenance is an operational expense of the rental
+        # service. Keep the detailed maintenance record as the source of truth
+        # and mirror its monetary value in the shared financial ledger.
+        if payload.get('cost') and payload['cost'] > 0:
+            db.add(FinancialEntry(
+                tenant_id=company.tenant_id,
+                service_type='vehicle_rental',
+                service_unit_id=company.id,
+                created_by_id=current_user.id,
+                created_by_name=current_user.name,
+                entry_type='expense',
+                category='maintenance',
+                description=f"Manutenção {payload['maintenance_type']} · veículo {vehicle.plate or vehicle.id}",
+                amount=round(float(payload['cost']), 2),
+                payment_method='cash',
+                entry_date=payload['performed_at'],
+                status='completed',
+                notes=payload.get('description') or payload.get('incident'),
+            ))
+        await db.commit(); await db.refresh(row); return row
 
     @staticmethod
     async def upload_maintenance_photo(db, maintenance_id, file, current_user: User):
@@ -410,8 +445,6 @@ class RentalService:
         current vehicle status, so future reservations are respected while
         completed/cancelled records do not block the inventory.
         """
-        if end_date <= start_date:
-            raise HTTPException(status_code=422, detail="O período da reserva é inválido")
         company = await RentalService.company(db, company_id, current_user)
         stmt = select(RentalVehicle).where(
             RentalVehicle.company_id == company.id,
@@ -420,13 +453,43 @@ class RentalService:
         )
         if group_id:
             stmt = stmt.where(RentalVehicle.group_id == group_id)
-        reserved = select(RentalReservation.vehicle_id).where(
+        reserved = select(
+            RentalReservation.vehicle_id,
+            RentalReservation.start_date,
+            RentalReservation.end_date,
+        ).where(
             RentalReservation.company_id == company.id,
             RentalReservation.status.not_in(("cancelled", "completed")),
-            RentalReservation.start_date < end_date,
-            RentalReservation.end_date > start_date,
         )
-        stmt = stmt.where(~RentalVehicle.id.in_(reserved))
+        # A vehicle needs a three-hour turnaround window after each return.
+        # Keep this calculation in the service instead of relying on a
+        # database-specific DATE_ADD expression, so MySQL and test SQLite
+        # behave identically.
+        def _aware(value: datetime) -> datetime:
+            """Normalize MySQL naive datetimes and API aware datetimes.
+
+            Older rental rows were stored without timezone information while
+            new requests arrive as UTC-aware values.  Comparing the two
+            directly raises ``can't compare offset-naive and offset-aware``
+            and made the availability screen fail.  Legacy values are stored
+            in the application timezone and are converted to UTC here.
+            """
+            if value.tzinfo is None:
+                return value.replace(tzinfo=ZoneInfo("America/Sao_Paulo")).astimezone(timezone.utc)
+            return value.astimezone(timezone.utc)
+
+        start_utc = _aware(start_date)
+        end_utc = _aware(end_date)
+        if end_utc <= start_utc:
+            raise HTTPException(status_code=422, detail="O período da reserva é inválido")
+        blocked_vehicle_ids = {
+            vehicle_id
+            for vehicle_id, existing_start, existing_end in (await db.execute(reserved)).all()
+            if _aware(existing_start) < end_utc + timedelta(hours=3)
+            and _aware(existing_end) + timedelta(hours=3) > start_utc
+        }
+        if blocked_vehicle_ids:
+            stmt = stmt.where(~RentalVehicle.id.in_(blocked_vehicle_ids))
         return (await db.scalars(stmt.order_by(RentalVehicle.created_at.desc()))).all()
 
     @staticmethod
@@ -453,7 +516,16 @@ class RentalService:
                 raise HTTPException(status_code=404, detail="Estacionamento matriz não encontrado")
         if data.parent_unit_id and not data.parent_service_type:
             raise HTTPException(status_code=422, detail="Informe o tipo do serviço matriz")
-        company = RentalCompany(tenant_id=current_user.tenant_id, **data.model_dump())
+        payload = data.model_dump()
+        # O primeiro serviço do tenant é a matriz; novas locadoras são filiais
+        # mesmo quando o módulo é diferente do serviço principal.
+        has_rental = bool(await db.scalar(select(RentalCompany.id).where(
+            RentalCompany.tenant_id == current_user.tenant_id,
+            RentalCompany.is_active.is_(True),
+        )))
+        payload['unit_kind'] = 'branch' if has_rental or data.parent_unit_id else 'matrix'
+        payload['operating_hours'] = json.dumps(payload.get('operating_hours') or {})
+        company = RentalCompany(tenant_id=current_user.tenant_id, **payload)
         db.add(company); await db.commit(); await db.refresh(company); return company
 
     @staticmethod
@@ -612,6 +684,8 @@ class RentalService:
     async def create_reservation(db, data, current_user):
         if current_user.role != UserRoleEnum.CUSTOMER:
             raise HTTPException(status_code=403, detail="Somente clientes podem reservar veículos")
+        if not data.terms_accepted:
+            raise HTTPException(status_code=422, detail="Aceite os termos da locação para continuar")
         company = await RentalService.company(db, data.company_id, current_user)
         vehicle = await db.scalar(select(RentalVehicle).where(
             RentalVehicle.id == data.vehicle_id, RentalVehicle.company_id == company.id,
@@ -636,9 +710,49 @@ class RentalService:
                 RentalVehicleGroup.is_blocked.is_(True),
             )):
                 raise HTTPException(status_code=409, detail="A categoria deste veículo está bloqueada")
+        else:
+            # The customer chooses the vehicle, not an internal commercial
+            # plan. Resolve the active plan automatically for pricing and
+            # protection options configured by the partner.
+            plan = await db.scalar(select(RentalPlan).where(
+                RentalPlan.company_id == company.id,
+                RentalPlan.is_active.is_(True),
+                or_(RentalPlan.group_id == vehicle.group_id, RentalPlan.group_id.is_(None)),
+            ).order_by(RentalPlan.group_id.desc(), RentalPlan.created_at.asc()))
         days = max(1, ceil((data.end_date - data.start_date).total_seconds() / 86400))
         daily_price = plan.price_per_day if plan else vehicle.price_per_day
-        base_amount = round(daily_price * days, 2)
+        protection_options = (plan.protection_options or []) if plan else []
+        if not protection_options:
+            protection_options = [{"code": "basic", "name": "Proteção básica", "description": "Cobertura obrigatória", "price_per_day": 0, "mandatory": True}]
+        selected = next((item for item in protection_options if item.get("code") == data.protection_code), None)
+        if selected is None:
+            raise HTTPException(status_code=422, detail="Proteção selecionada não está disponível para este veículo")
+        basic = next((item for item in protection_options if item.get("code") == "basic"), None)
+        if basic and basic.get("mandatory") and data.protection_code == "":
+            raise HTTPException(status_code=422, detail="A proteção básica é obrigatória")
+        protection_price = float(selected.get("price_per_day") or 0)
+        extras_payload = data.extras or {}
+        item_ids = extras_payload.get('item_ids', []) if isinstance(extras_payload, dict) else []
+        selected_items = []
+        if item_ids:
+            selected_items = list(await db.scalars(select(RentalItem).where(
+                RentalItem.company_id == company.id,
+                RentalItem.id.in_([str(item_id) for item_id in item_ids]),
+                RentalItem.is_active.is_(True),
+            )))
+            if len(selected_items) != len(set(str(item_id) for item_id in item_ids)):
+                raise HTTPException(status_code=422, detail='Um ou mais acessórios não estão disponíveis')
+        accessories_price = round(sum(float(item.price_per_day or 0) for item in selected_items), 2)
+        base_amount = round((daily_price + protection_price + accessories_price) * days, 2)
+        if selected_items:
+            extras_payload = {
+                **extras_payload,
+                'items_snapshot': [
+                    {'id': item.id, 'name': item.name, 'price_per_day': float(item.price_per_day or 0)}
+                    for item in selected_items
+                ],
+                'accessories_amount': round(accessories_price * days, 2),
+            }
         fee_lines = await PlatformFeeService.calculate_lines(
             db,
             {
@@ -657,15 +771,25 @@ class RentalService:
         ), 2)
         platform_fee = round(customer_fee + establishment_fee, 2)
         final_total = round(base_amount + customer_fee, 2)
+        reservation_fee_percent = float(plan.reservation_fee_percent or 0) if plan else 0
+        reservation_fee_amount = round(final_total * reservation_fee_percent / 100, 2)
+        balance_due_amount = round(final_total - reservation_fee_amount, 2)
         reservation = RentalReservation(tenant_id=company.tenant_id, user_id=current_user.id,
-            company_id=company.id, vehicle_id=vehicle.id, plan_id=data.plan_id,
+            company_id=company.id, vehicle_id=vehicle.id, plan_id=plan.id if plan else data.plan_id,
             start_date=data.start_date, end_date=data.end_date,
             total_price=final_total, base_amount=base_amount,
             customer_fee_amount=customer_fee,
             establishment_fee_amount=establishment_fee,
             platform_fee_amount=platform_fee, final_total=final_total,
             platform_fee_snapshot=json.dumps([line.to_dict() for line in fee_lines]),
-            status="pending", payment_status="pending", extras=json.dumps(data.extras or {}), km_start=data.km_start)
+            status="pending", payment_status="pending", extras=json.dumps(extras_payload), km_start=data.km_start,
+            protection_code=data.protection_code, protection_price_per_day=protection_price,
+            payment_mode=data.payment_mode, reservation_fee_amount=reservation_fee_amount,
+            balance_due_amount=balance_due_amount, payment_hold_status="pending",
+            reservation_fee_status="pending")
+        contract = RentalContract(reservation=reservation, terms_text=RentalService.DEFAULT_TERMS,
+                                  customer_accepted_at=datetime.now(timezone.utc), status="partially_accepted")
+        db.add(contract)
         vehicle.status = "reserved"; db.add(reservation); await db.commit(); await db.refresh(reservation); return reservation
 
     @staticmethod
@@ -677,7 +801,10 @@ class RentalService:
 
     @staticmethod
     async def list_reservations(db, current_user):
-        stmt = select(RentalReservation).order_by(RentalReservation.created_at.desc())
+        from sqlalchemy.orm import selectinload
+        stmt = (select(RentalReservation)
+                .options(selectinload(RentalReservation.vehicle), selectinload(RentalReservation.company))
+                .order_by(RentalReservation.created_at.desc()))
         if current_user.role == UserRoleEnum.CUSTOMER:
             stmt = stmt.where(RentalReservation.user_id == current_user.id)
         elif current_user.role != UserRoleEnum.SUPER_ADMIN:
@@ -685,14 +812,89 @@ class RentalService:
         return (await db.scalars(stmt)).all()
 
     @staticmethod
+    async def pay_reservation(db, reservation_id, method, current_user, payment_mode=None):
+        reservation = await RentalService.get_reservation(db, reservation_id, current_user)
+        if reservation.status in {"cancelled", "completed", "checked_in"}:
+            raise HTTPException(status_code=409, detail="Reserva não aceita pagamento neste status")
+        if reservation.payment_status == "paid":
+            return reservation
+        contract = await db.scalar(
+            select(RentalContract).where(RentalContract.reservation_id == reservation.id)
+        )
+        if contract is None or contract.customer_accepted_at is None:
+            raise HTTPException(
+                status_code=409,
+                detail="Aceite o contrato de locação antes de realizar o pagamento",
+            )
+        mode = payment_mode or reservation.payment_mode or "full"
+        if mode == "reservation_fee" and reservation.reservation_fee_amount <= 0:
+            raise HTTPException(status_code=422, detail="Esta locadora não configurou taxa de reserva")
+        reservation.payment_mode = mode
+        reservation.payment_status = "paid" if mode == "full" else "reservation_fee_paid"
+        reservation.payment_method = method
+        # Full payment confirms automatically. A reservation-fee payment is
+        # held until the locadora explicitly confirms the requested pickup.
+        reservation.status = "confirmed" if mode == "full" else "pending"
+        reservation.payment_hold_status = "held"
+        reservation.reservation_fee_status = "paid" if mode == "reservation_fee" else "not_applicable"
+        await db.commit()
+        await db.refresh(reservation)
+        return reservation
+
+    @staticmethod
+    async def confirm_reservation(db, reservation_id, current_user):
+        """Confirm a paid/held reservation from the partner operation queue."""
+        if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN}:
+            raise HTTPException(status_code=403, detail="Somente a equipe da locadora pode confirmar reservas")
+        reservation = await RentalService.get_reservation(db, reservation_id, current_user)
+        if reservation.status != "pending":
+            raise HTTPException(status_code=409, detail="A reserva não está aguardando confirmação")
+        if reservation.payment_status not in {"paid", "reservation_fee_paid"}:
+            raise HTTPException(status_code=409, detail="A reserva precisa ter pagamento ou taxa de reserva aprovada")
+        reservation.status = "confirmed"
+        reservation.payment_hold_status = "held"
+        await db.commit(); await db.refresh(reservation)
+        return reservation
+
+    @staticmethod
+    async def cancel_reservation(db, reservation_id, current_user):
+        reservation = await RentalService.get_reservation(db, reservation_id, current_user)
+        if reservation.status in {"checked_in", "completed", "cancelled"}:
+            raise HTTPException(status_code=409, detail="Reserva não pode ser cancelada neste status")
+        reservation.status = "cancelled"
+        # A cancellation fee is only applicable inside the 72-hour window
+        # before pickup. The amount remains a snapshot for the refund flow.
+        if reservation.payment_status in {"paid", "reservation_fee_paid"}:
+            pickup = reservation.start_date
+            if pickup.tzinfo is None:
+                pickup = pickup.replace(tzinfo=timezone.utc)
+            hours_until_pickup = (pickup - datetime.now(timezone.utc)).total_seconds() / 3600
+            reservation.cancelled_fee_amount = round(reservation.reservation_fee_amount if hours_until_pickup < 72 else 0, 2)
+        if reservation.payment_status != "paid":
+            reservation.payment_status = "cancelled"
+        vehicle = await db.scalar(select(RentalVehicle).where(RentalVehicle.id == reservation.vehicle_id).with_for_update())
+        if vehicle and vehicle.status == "reserved":
+            vehicle.status = "available"
+        await db.commit()
+        await db.refresh(reservation)
+        return reservation
+
+    @staticmethod
     async def checkin(db, data, current_user):
+        if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN}:
+            raise HTTPException(status_code=403, detail="O check-in da locação deve ser realizado pela equipe da locadora")
+        if len(data.photos) != 5:
+            raise HTTPException(status_code=422, detail="O check-in exige cinco fotos: laterais, frente, fundo e painel interno")
         reservation = await RentalService.get_reservation(db, data.reservation_id, current_user)
-        if reservation.status != "pending": raise HTTPException(status_code=409, detail="Reserva não está aguardando check-in")
+        if reservation.status != "confirmed" or reservation.payment_status not in {"paid", "reservation_fee_paid"}:
+            raise HTTPException(status_code=409, detail="A reserva precisa estar confirmada e paga antes do check-in")
         row = RentalCheckin(reservation_id=reservation.id, timestamp=datetime.now(timezone.utc), km=data.km, photos=data.photos, items=data.items, notes=data.notes)
-        reservation.status = "checked_in"; reservation.km_start = data.km or reservation.km_start; db.add(row); await db.commit(); await db.refresh(row); return row
+        reservation.status = "checked_in"; reservation.km_start = data.km or reservation.km_start; reservation.payment_hold_status = "released"; db.add(row); await db.commit(); await db.refresh(row); return row
 
     @staticmethod
     async def checkout(db, data, current_user):
+        if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN}:
+            raise HTTPException(status_code=403, detail="O checkout da locação deve ser realizado pela equipe da locadora")
         reservation = await RentalService.get_reservation(db, data.reservation_id, current_user)
         if reservation.status != "checked_in": raise HTTPException(status_code=409, detail="Check-in da locação ainda não foi realizado")
         row = RentalCheckout(reservation_id=reservation.id, timestamp=datetime.now(timezone.utc), km=data.km, photos=data.photos, items=data.items, notes=data.notes, damage_fine=data.damage_fine)

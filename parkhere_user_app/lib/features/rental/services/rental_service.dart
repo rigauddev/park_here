@@ -14,12 +14,23 @@ class RentalService {
     required String token,
     String? address,
     String? cnpj,
+    String? responsibleName,
+    String? documentType,
+    String? documentNumber,
     String? parentUnitId,
     String? parentServiceType,
   }) => _api.postAuthorized('/rentals/companies', {
     'name': name,
     if (address != null && address.trim().isNotEmpty) 'address': address.trim(),
     if (cnpj != null && cnpj.trim().isNotEmpty) 'cnpj': cnpj.trim(),
+    if (responsibleName != null && responsibleName.trim().isNotEmpty)
+      'responsible_name': responsibleName.trim(),
+    if (documentType != null &&
+        documentNumber != null &&
+        documentNumber.trim().isNotEmpty)
+      'document_type': documentType,
+    if (documentNumber != null && documentNumber.trim().isNotEmpty)
+      'document_number': documentNumber.trim(),
     if (parentUnitId != null) 'parent_unit_id': parentUnitId,
     if (parentServiceType != null) 'parent_service_type': parentServiceType,
   }, token);
@@ -74,6 +85,23 @@ class RentalService {
     return response.cast<Map<String, dynamic>>();
   }
 
+  Future<Map<String, dynamic>> createGroup({
+    required String companyId,
+    required String token,
+    required String name,
+    required String vehicleType,
+    String? description,
+    double? suggestedPricePerDay,
+  }) => _api.postAuthorized('/rentals/groups', {
+    'company_id': companyId,
+    'name': name,
+    'vehicle_type': vehicleType,
+    if (description != null && description.trim().isNotEmpty)
+      'description': description.trim(),
+    if (suggestedPricePerDay != null)
+      'suggested_price_per_day': suggestedPricePerDay,
+  }, token);
+
   Future<Map<String, dynamic>> setGroupBlocked({
     required String groupId,
     required String token,
@@ -110,6 +138,26 @@ class RentalService {
     );
     return response.cast<Map<String, dynamic>>();
   }
+
+  Future<Map<String, dynamic>> createPlan({
+    required String companyId,
+    required String token,
+    required String name,
+    required double pricePerDay,
+    String? groupId,
+    String? description,
+    double reservationFeePercent = 0,
+    List<Map<String, dynamic>> protectionOptions = const [],
+  }) => _api.postAuthorized('/rentals/plans', {
+    'company_id': companyId,
+    'name': name,
+    'price_per_day': pricePerDay,
+    if (groupId != null) 'group_id': groupId,
+    if (description != null && description.trim().isNotEmpty)
+      'description': description.trim(),
+    'reservation_fee_percent': reservationFeePercent,
+    'protection_options': protectionOptions,
+  }, token);
 
   Future<Map<String, dynamic>> createVehicle({
     required String companyId,
@@ -224,6 +272,9 @@ class RentalService {
     String? planId,
     Map<String, dynamic>? extras,
     int? kmStart,
+    String protectionCode = 'basic',
+    String paymentMode = 'full',
+    bool termsAccepted = false,
   }) {
     return _api.postAuthorized('/rentals/reservations', {
       'company_id': companyId,
@@ -233,6 +284,9 @@ class RentalService {
       'end_date': end.toUtc().toIso8601String(),
       if (extras != null) 'extras': extras,
       if (kmStart != null) 'km_start': kmStart,
+      'protection_code': protectionCode,
+      'payment_mode': paymentMode,
+      'terms_accepted': termsAccepted,
     }, token);
   }
 
@@ -311,6 +365,32 @@ class RentalService {
     return response.cast<Map<String, dynamic>>();
   }
 
+  Future<Map<String, dynamic>> createItem({
+    required String companyId,
+    required String token,
+    required String name,
+    String category = 'accessory',
+    String? description,
+    double pricePerDay = 0,
+  }) => _api.postAuthorized('/rentals/items', {
+    'company_id': companyId,
+    'name': name,
+    'category': category,
+    if (description != null && description.trim().isNotEmpty)
+      'description': description.trim(),
+    'price_per_day': pricePerDay,
+  }, token);
+
+  Future<Map<String, dynamic>> setItemActive({
+    required String itemId,
+    required String token,
+    required bool active,
+  }) => _api.patchAuthorized(
+    '/rentals/items/$itemId/active?active=$active',
+    const {},
+    token,
+  );
+
   Future<Map<String, dynamic>> contract(String reservationId, String token) =>
       _api.getAuthorizedMap(
         '/rentals/reservations/$reservationId/contract',
@@ -336,6 +416,34 @@ class RentalService {
     final response = await _api.getAuthorized('/rentals/reservations', token);
     return response.cast<Map<String, dynamic>>();
   }
+
+  Future<Map<String, dynamic>> payReservation({
+    required String reservationId,
+    required String token,
+    String method = 'pix',
+    String? paymentMode,
+  }) => _api.postAuthorized('/rentals/reservations/$reservationId/pay', {
+    'method': method,
+    if (paymentMode != null) 'payment_mode': paymentMode,
+  }, token);
+
+  Future<Map<String, dynamic>> confirmReservation({
+    required String reservationId,
+    required String token,
+  }) => _api.postAuthorized(
+    '/rentals/reservations/$reservationId/confirm',
+    {},
+    token,
+  );
+
+  Future<Map<String, dynamic>> cancelReservation({
+    required String reservationId,
+    required String token,
+  }) => _api.postAuthorized(
+    '/rentals/reservations/$reservationId/cancel',
+    {},
+    token,
+  );
 
   Future<Map<String, dynamic>> checkin({
     required String reservationId,

@@ -49,6 +49,8 @@ class PartnerServiceUnit {
     'parking' => 'Estacionamento',
     'vehicle_rental' => 'Locadora de veículos',
     'tour_guide' => 'Guia turístico',
+    'sports_field' => 'Campos esportivos',
+    'tourism_company' => 'Serviços turísticos',
     _ => serviceType,
   };
 }

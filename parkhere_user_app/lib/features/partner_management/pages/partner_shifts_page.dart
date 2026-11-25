@@ -10,6 +10,8 @@ import '../models/managed_parking_model.dart';
 import '../models/partner_operator_model.dart';
 import '../providers/partner_operators_provider.dart';
 import '../providers/partner_parking_provider.dart';
+import '../providers/partner_profile_provider.dart';
+import '../models/partner_profile_model.dart';
 
 class PartnerShiftsPage extends ConsumerStatefulWidget {
   const PartnerShiftsPage({super.key});
@@ -33,8 +35,73 @@ class _PartnerShiftsPageState extends ConsumerState<PartnerShiftsPage> {
   String? _operatorFilter;
   Future<List<PartnerOperatorModel>>? _eligibleOperatorsFuture;
   bool _weekView = false;
+  final Map<String, String> _unitServiceTypes = {};
 
   String _text(String pt, String en) => context.strings.isEnglish ? en : pt;
+  bool _isTourismUnit(String id) =>
+      _unitServiceTypes[id] == 'tourism_company' ||
+      _unitServiceTypes[id] == 'tourism';
+
+  DateTime _shiftDate(dynamic value) =>
+      DateTime.tryParse(value?.toString() ?? '')?.toLocal() ?? DateTime(1970);
+
+  ManagedParkingModel _tourismAsUnit(PartnerServiceUnit unit) =>
+      ManagedParkingModel.fromJson({
+        'id': unit.id,
+        'name': unit.name,
+        'address': '',
+        'city': '',
+        'lat': 0,
+        'lng': 0,
+        'total_spots': 0,
+        'available_spots': 0,
+        'covered_spots': 0,
+        'uncovered_spots': 0,
+        'vip_spots': 0,
+        'large_spots': 0,
+        'bus_spots': 0,
+        'pickup_spots': 0,
+        'has_vip_spots': false,
+        'has_24h_gate': false,
+        'has_security_system': false,
+        'wants_automatic_access': false,
+        'has_automatic_access': false,
+        'is_active': unit.isActive,
+        'uncovered_pricing': {
+          'first_hour_price': 0,
+          'additional_hour_price': 0,
+          'daily_price': 0,
+          'weekly_price': 0,
+          'monthly_price': 0,
+        },
+        'covered_pricing': {
+          'first_hour_price': 0,
+          'additional_hour_price': 0,
+          'daily_price': 0,
+          'weekly_price': 0,
+          'monthly_price': 0,
+        },
+        'services': [],
+      });
+
+  List<ManagedParkingModel> _scheduleUnits() {
+    final values = ref
+        .read(partnerParkingProvider)
+        .maybeWhen(
+          data: (value) => <ManagedParkingModel>[...value],
+          orElse: () => <ManagedParkingModel>[],
+        );
+    final profile = ref.read(partnerProfileProvider).asData?.value;
+    for (final unit in profile?.serviceUnits ?? const <PartnerServiceUnit>[]) {
+      if ((unit.serviceType == 'tourism_company' ||
+              unit.serviceType == 'tourism') &&
+          !values.any((item) => item.id == unit.id)) {
+        _unitServiceTypes[unit.id] = unit.serviceType;
+        values.add(_tourismAsUnit(unit));
+      }
+    }
+    return values;
+  }
 
   @override
   void initState() {
@@ -57,9 +124,63 @@ class _PartnerShiftsPageState extends ConsumerState<PartnerShiftsPage> {
           data: (value) => value,
           orElse: () => <ManagedParkingModel>[],
         );
+    final profile = ref.watch(partnerProfileProvider).asData?.value;
+    final tourismUnits =
+        profile?.serviceUnits
+            .where(
+              (unit) =>
+                  unit.serviceType == 'tourism_company' ||
+                  unit.serviceType == 'tourism',
+            )
+            .toList() ??
+        const [];
+    final scheduleParkings = <ManagedParkingModel>[...parkings];
+    for (final unit in tourismUnits) {
+      _unitServiceTypes[unit.id] = unit.serviceType;
+      if (scheduleParkings.any((item) => item.id == unit.id)) continue;
+      scheduleParkings.add(
+        ManagedParkingModel.fromJson({
+          'id': unit.id,
+          'name': unit.name,
+          'address': '',
+          'city': '',
+          'lat': 0,
+          'lng': 0,
+          'total_spots': 0,
+          'available_spots': 0,
+          'covered_spots': 0,
+          'uncovered_spots': 0,
+          'vip_spots': 0,
+          'large_spots': 0,
+          'bus_spots': 0,
+          'pickup_spots': 0,
+          'has_vip_spots': false,
+          'has_24h_gate': false,
+          'has_security_system': false,
+          'wants_automatic_access': false,
+          'has_automatic_access': false,
+          'is_active': unit.isActive,
+          'uncovered_pricing': {
+            'first_hour_price': 0,
+            'additional_hour_price': 0,
+            'daily_price': 0,
+            'weekly_price': 0,
+            'monthly_price': 0,
+          },
+          'covered_pricing': {
+            'first_hour_price': 0,
+            'additional_hour_price': 0,
+            'daily_price': 0,
+            'weekly_price': 0,
+            'monthly_price': 0,
+          },
+          'services': [],
+        }),
+      );
+    }
     final parkingColors = <String, Color>{
-      for (var index = 0; index < parkings.length; index++)
-        parkings[index].id!: _unitPalette[index % _unitPalette.length],
+      for (var index = 0; index < scheduleParkings.length; index++)
+        scheduleParkings[index].id!: _unitPalette[index % _unitPalette.length],
     };
 
     return Scaffold(
@@ -72,7 +193,7 @@ class _PartnerShiftsPageState extends ConsumerState<PartnerShiftsPage> {
         actions: [
           IconButton(
             tooltip: _text('Exportar escala em PDF', 'Export schedule as PDF'),
-            onPressed: () => _exportPdf(parkings, operators),
+            onPressed: () => _exportPdf(scheduleParkings, operators),
             icon: const Icon(Icons.picture_as_pdf_outlined),
           ),
           IconButton(
@@ -104,9 +225,7 @@ class _PartnerShiftsPageState extends ConsumerState<PartnerShiftsPage> {
               .toList();
           final dayShifts =
               allShifts.where((shift) {
-                final date = DateTime.parse(
-                  shift['starts_at'] as String,
-                ).toLocal();
+                final date = _shiftDate(shift['starts_at']);
                 return date.year == _selectedDay.year &&
                     date.month == _selectedDay.month &&
                     date.day == _selectedDay.day &&
@@ -115,9 +234,9 @@ class _PartnerShiftsPageState extends ConsumerState<PartnerShiftsPage> {
                     (_operatorFilter == null ||
                         shift['operator_id'] == _operatorFilter);
               }).toList()..sort(
-                (a, b) => (a['starts_at'] as String).compareTo(
-                  b['starts_at'] as String,
-                ),
+                (a, b) => _shiftDate(
+                  a['starts_at'],
+                ).compareTo(_shiftDate(b['starts_at'])),
               );
 
           return ListView(
@@ -132,14 +251,14 @@ class _PartnerShiftsPageState extends ConsumerState<PartnerShiftsPage> {
                 onDaySelected: (value) => setState(() => _selectedDay = value),
                 onPageChanged: (value) => setState(() => _selectedDay = value),
               ),
-              if (!isOperator && parkings.isNotEmpty)
+              if (!isOperator && scheduleParkings.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Wrap(
                     spacing: 8,
                     runSpacing: 6,
                     children: [
-                      for (final parking in parkings)
+                      for (final parking in scheduleParkings)
                         Chip(
                           avatar: CircleAvatar(
                             backgroundColor: parkingColors[parking.id],
@@ -157,7 +276,7 @@ class _PartnerShiftsPageState extends ConsumerState<PartnerShiftsPage> {
               if (!isOperator)
                 LayoutBuilder(
                   builder: (context, constraints) {
-                    final parking = _parkingDropdown(parkings);
+                    final parking = _parkingDropdown(scheduleParkings);
                     final operator = _operatorDropdown(operators);
                     if (constraints.maxWidth < 580) {
                       return Column(children: [parking, operator]);
@@ -182,7 +301,7 @@ class _PartnerShiftsPageState extends ConsumerState<PartnerShiftsPage> {
                   ),
                   if (!isOperator)
                     TextButton.icon(
-                      onPressed: () => _addShift(parkings, operators),
+                      onPressed: () => _addShift(scheduleParkings, operators),
                       icon: const Icon(Icons.add),
                       label: Text(_text('Adicionar turno', 'Add shift')),
                     ),
@@ -227,7 +346,7 @@ class _PartnerShiftsPageState extends ConsumerState<PartnerShiftsPage> {
                   _shiftCard(
                     shift,
                     operators,
-                    parkings,
+                    scheduleParkings,
                     parkingColors,
                     isOperator,
                   ),
@@ -332,20 +451,17 @@ class _PartnerShiftsPageState extends ConsumerState<PartnerShiftsPage> {
     final operator = operators
         .where((item) => item.id == shift['operator_id'])
         .firstOrNull;
-    final parking = parkings
-        .where((item) => item.id == shift['parking_id'])
-        .firstOrNull;
-    final startsAt = DateTime.parse(shift['starts_at'] as String).toLocal();
-    final endsAt = DateTime.parse(shift['ends_at'] as String).toLocal();
+    final unitId = shift['parking_id'] ?? shift['tourism_unit_id'];
+    final parking = parkings.where((item) => item.id == unitId).firstOrNull;
+    final startsAt = _shiftDate(shift['starts_at']);
+    final endsAt = _shiftDate(shift['ends_at']);
     return Card(
       child: ListTile(
         leading: CircleAvatar(
-          backgroundColor: parkingColors[shift['parking_id']]?.withValues(
-            alpha: .14,
-          ),
+          backgroundColor: parkingColors[unitId]?.withValues(alpha: .14),
           child: Icon(
             operator == null ? Icons.person_add_alt : Icons.person_outline,
-            color: parkingColors[shift['parking_id']],
+            color: parkingColors[unitId],
           ),
         ),
         title: Text(operator?.name ?? 'Turno sem operador'),
@@ -462,19 +578,24 @@ class _PartnerShiftsPageState extends ConsumerState<PartnerShiftsPage> {
           shifts
               .where(
                 (shift) =>
-                    (parkingId.isEmpty || shift['parking_id'] == parkingId) &&
+                    (parkingId.isEmpty ||
+                        shift['parking_id'] == parkingId ||
+                        shift['tourism_unit_id'] == parkingId) &&
                     (operatorId.isEmpty || shift['operator_id'] == operatorId),
               )
               .toList()
             ..sort(
-              (a, b) => (a['starts_at'] as String).compareTo(
-                b['starts_at'] as String,
-              ),
+              (a, b) => _shiftDate(
+                a['starts_at'],
+              ).compareTo(_shiftDate(b['starts_at'])),
             );
       final pdf = pw.Document();
       final parkingGroups = <String, List<Map<String, dynamic>>>{};
       for (final shift in selected) {
-        (parkingGroups[shift['parking_id'] as String] ??= []).add(shift);
+        final unitId =
+            (shift['parking_id'] ?? shift['tourism_unit_id'])?.toString() ??
+            'unknown';
+        (parkingGroups[unitId] ??= []).add(shift);
       }
       final blocks = <pw.Widget>[
         pw.Text(
@@ -502,11 +623,9 @@ class _PartnerShiftsPageState extends ConsumerState<PartnerShiftsPage> {
             data: [
               for (final shift in entry.value)
                 [
-                  _dateLabel(
-                    DateTime.parse(shift['starts_at'] as String).toLocal(),
-                  ),
-                  _time(DateTime.parse(shift['starts_at'] as String).toLocal()),
-                  _time(DateTime.parse(shift['ends_at'] as String).toLocal()),
+                  _dateLabel(_shiftDate(shift['starts_at'])),
+                  _time(_shiftDate(shift['starts_at'])),
+                  _time(_shiftDate(shift['ends_at'])),
                   operators
                           .where((item) => item.id == shift['operator_id'])
                           .firstOrNull
@@ -538,10 +657,22 @@ class _PartnerShiftsPageState extends ConsumerState<PartnerShiftsPage> {
   ) async {
     final eligible = <PartnerOperatorModel>[];
     for (final operator in operators.where((item) => item.isActive)) {
-      final parkingIds = await ref
-          .read(partnerOperatorsProvider.notifier)
-          .fetchOperatorParkings(operator.id);
-      if (parkingIds.contains(parkingId)) eligible.add(operator);
+      final serviceType = _unitServiceTypes[parkingId];
+      if (serviceType == 'tourism_company' || serviceType == 'tourism') {
+        final units = await ref
+            .read(partnerOperatorsProvider.notifier)
+            .fetchOperatorServiceUnits(operator.id);
+        if (units.any(
+          (item) => item['service_unit_id']?.toString() == parkingId,
+        )) {
+          eligible.add(operator);
+        }
+      } else {
+        final parkingIds = await ref
+            .read(partnerOperatorsProvider.notifier)
+            .fetchOperatorParkings(operator.id);
+        if (parkingIds.contains(parkingId)) eligible.add(operator);
+      }
     }
     return eligible;
   }
@@ -565,8 +696,8 @@ class _PartnerShiftsPageState extends ConsumerState<PartnerShiftsPage> {
     }
     if (!mounted) return;
     var operatorId = shift['operator_id'] as String?;
-    var startsAt = DateTime.parse(shift['starts_at'] as String).toLocal();
-    var endsAt = DateTime.parse(shift['ends_at'] as String).toLocal();
+    var startsAt = _shiftDate(shift['starts_at']);
+    var endsAt = _shiftDate(shift['ends_at']);
     var saving = false;
     await showDialog<void>(
       context: context,
@@ -753,18 +884,17 @@ class _PartnerShiftsPageState extends ConsumerState<PartnerShiftsPage> {
       final shifts = await _shiftsFuture;
       final dayShifts = shifts.where((shift) {
         if (shift['parking_id'] != parkingId) return false;
-        final start = DateTime.parse(shift['starts_at'] as String).toLocal();
+        final start = _shiftDate(shift['starts_at']);
         return start.year == startsAt.year &&
             start.month == startsAt.month &&
             start.day == startsAt.day;
       }).toList();
       if (dayShifts.isNotEmpty) {
         dayShifts.sort(
-          (a, b) => (a['ends_at'] as String).compareTo(b['ends_at'] as String),
+          (a, b) =>
+              _shiftDate(a['ends_at']).compareTo(_shiftDate(b['ends_at'])),
         );
-        final lastEnd = DateTime.parse(
-          dayShifts.last['ends_at'] as String,
-        ).toLocal();
+        final lastEnd = _shiftDate(dayShifts.last['ends_at']);
         if (lastEnd.isAfter(startsAt)) {
           startsAt = lastEnd;
           endsAt = startsAt.add(const Duration(hours: 8));
@@ -904,7 +1034,11 @@ class _PartnerShiftsPageState extends ConsumerState<PartnerShiftsPage> {
                       .read(partnerOperatorsProvider.notifier)
                       .createShift(
                         operatorId: operatorId[parkingId],
-                        parkingId: parkingId,
+                        parkingId: _isTourismUnit(parkingId) ? null : parkingId,
+                        serviceType: _unitServiceTypes[parkingId],
+                        tourismUnitId: _isTourismUnit(parkingId)
+                            ? parkingId
+                            : null,
                         startsAt: startsAt,
                         endsAt: endsAt,
                       );
@@ -964,12 +1098,14 @@ class _PartnerShiftsPageState extends ConsumerState<PartnerShiftsPage> {
   }
 
   Future<void> _wizard() async {
-    final parkings = ref
-        .read(partnerParkingProvider)
-        .maybeWhen(
-          data: (value) => value,
-          orElse: () => <ManagedParkingModel>[],
-        );
+    // O perfil é a fonte única das unidades de serviços não legadas
+    // (turismo, locação e esportes). Aguarde-o antes de validar a unidade;
+    // caso contrário a matriz turística pode parecer inexistente enquanto o
+    // provider ainda está carregando.
+    try {
+      await ref.read(partnerProfileProvider.future);
+    } catch (_) {}
+    final parkings = _scheduleUnits();
     final operators = ref
         .read(partnerOperatorsProvider)
         .maybeWhen(
@@ -1045,9 +1181,32 @@ class _PartnerShiftsPageState extends ConsumerState<PartnerShiftsPage> {
                                 final assigned = <String>{};
                                 try {
                                   for (final operator in operators) {
-                                    final unitIds = await ref
-                                        .read(partnerOperatorsProvider.notifier)
-                                        .fetchOperatorParkings(operator.id);
+                                    final unitIds =
+                                        _unitServiceTypes[parkingId] ==
+                                            'tourism_company'
+                                        ? (await ref
+                                                  .read(
+                                                    partnerOperatorsProvider
+                                                        .notifier,
+                                                  )
+                                                  .fetchOperatorServiceUnits(
+                                                    operator.id,
+                                                  ))
+                                              .map(
+                                                (item) =>
+                                                    item['service_unit_id']
+                                                        ?.toString(),
+                                              )
+                                              .whereType<String>()
+                                              .toList()
+                                        : await ref
+                                              .read(
+                                                partnerOperatorsProvider
+                                                    .notifier,
+                                              )
+                                              .fetchOperatorParkings(
+                                                operator.id,
+                                              );
                                     if (unitIds.contains(parkingId)) {
                                       assigned.add(operator.id);
                                     }
@@ -1317,7 +1476,9 @@ class _PartnerShiftsPageState extends ConsumerState<PartnerShiftsPage> {
       final suggestion = await ref
           .read(partnerOperatorsProvider.notifier)
           .suggestShifts(
-            parkingId: parkingId,
+            parkingId: _isTourismUnit(parkingId) ? null : parkingId,
+            tourismUnitId: _isTourismUnit(parkingId) ? parkingId : null,
+            serviceType: _unitServiceTypes[parkingId] ?? 'parking',
             operatorIds: operatorIds,
             startsOn: first,
             endsOn: last,
@@ -1346,9 +1507,11 @@ class _PartnerShiftsPageState extends ConsumerState<PartnerShiftsPage> {
             .read(partnerOperatorsProvider.notifier)
             .createShift(
               operatorId: shift['operator_id'] as String?,
-              parkingId: parkingId,
-              startsAt: DateTime.parse(shift['starts_at'] as String),
-              endsAt: DateTime.parse(shift['ends_at'] as String),
+              parkingId: _isTourismUnit(parkingId) ? null : parkingId,
+              serviceType: _unitServiceTypes[parkingId],
+              tourismUnitId: _isTourismUnit(parkingId) ? parkingId : null,
+              startsAt: _shiftDate(shift['starts_at']),
+              endsAt: _shiftDate(shift['ends_at']),
             );
       }
       if (!mounted) return;
@@ -1443,6 +1606,9 @@ class _ScheduleCalendar extends StatelessWidget {
   final ValueChanged<DateTime> onDaySelected;
   final ValueChanged<DateTime> onPageChanged;
 
+  DateTime _calendarShiftDate(dynamic value) =>
+      DateTime.tryParse(value?.toString() ?? '')?.toLocal() ?? DateTime(1970);
+
   @override
   Widget build(BuildContext context) {
     final isEnglish = context.strings.isEnglish;
@@ -1484,13 +1650,13 @@ class _ScheduleCalendar extends StatelessWidget {
     final dayCount = weekView ? 7 : 42;
     final colorScheme = Theme.of(context).colorScheme;
     int shiftCount(DateTime date) => shifts.where((shift) {
-      final starts = DateTime.parse(shift['starts_at'] as String).toLocal();
+      final starts = _calendarShiftDate(shift['starts_at']);
       return starts.year == date.year &&
           starts.month == date.month &&
           starts.day == date.day;
     }).length;
     int openCount(DateTime date) => shifts.where((shift) {
-      final starts = DateTime.parse(shift['starts_at'] as String).toLocal();
+      final starts = _calendarShiftDate(shift['starts_at']);
       return starts.year == date.year &&
           starts.month == date.month &&
           starts.day == date.day &&
@@ -1498,7 +1664,7 @@ class _ScheduleCalendar extends StatelessWidget {
     }).length;
     List<String> unitIds(DateTime date) => shifts
         .where((shift) {
-          final starts = DateTime.parse(shift['starts_at'] as String).toLocal();
+          final starts = _calendarShiftDate(shift['starts_at']);
           return starts.year == date.year &&
               starts.month == date.month &&
               starts.day == date.day;

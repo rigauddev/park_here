@@ -37,6 +37,7 @@ class PartnerOperatorsNotifier
     required String password,
     required bool acceptedTerms,
     required List<String> permissions,
+    bool requiresShift = true,
   }) async {
     final token = ref.read(authProvider).accessToken;
     if (token == null) throw Exception('Sessao expirada. Entre novamente.');
@@ -49,6 +50,7 @@ class PartnerOperatorsNotifier
       'password': password,
       'accepted_terms': acceptedTerms,
       'permissions': permissions,
+      'requires_shift': requiresShift,
     }, token);
 
     state = const AsyncLoading();
@@ -81,6 +83,21 @@ class PartnerOperatorsNotifier
     state = await AsyncValue.guard(fetch);
   }
 
+  Future<void> setShiftRequirement(
+    String operatorId,
+    bool requiresShift,
+  ) async {
+    final token = ref.read(authProvider).accessToken;
+    if (token == null) throw Exception('Sessão expirada.');
+    await _api.putAuthorized(
+      '/partners/operators/$operatorId/shift-requirement',
+      {'requires_shift': requiresShift},
+      token,
+    );
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(fetch);
+  }
+
   Future<List<String>> fetchOperatorParkings(String operatorId) async {
     final token = ref.read(authProvider).accessToken;
     if (token == null) throw Exception('Sessão expirada.');
@@ -91,9 +108,36 @@ class PartnerOperatorsNotifier
     return data.cast<String>();
   }
 
+  Future<List<Map<String, dynamic>>> fetchOperatorServiceUnits(
+    String operatorId,
+  ) async {
+    final token = ref.read(authProvider).accessToken;
+    if (token == null) throw Exception('Sessão expirada.');
+    final data = await _api.getAuthorized(
+      '/partners/operators/$operatorId/service-units',
+      token,
+    );
+    return data.cast<Map<String, dynamic>>();
+  }
+
+  Future<void> assignServiceUnits(
+    String operatorId,
+    List<Map<String, String>> units,
+  ) async {
+    final token = ref.read(authProvider).accessToken;
+    if (token == null) throw Exception('Sessão expirada.');
+    await _api.putAuthorized('/partners/operators/$operatorId/service-units', {
+      'service_units': units,
+    }, token);
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(fetch);
+  }
+
   Future<void> createShift({
     String? operatorId,
-    required String parkingId,
+    String? parkingId,
+    String? serviceType,
+    String? tourismUnitId,
     required DateTime startsAt,
     required DateTime endsAt,
   }) async {
@@ -101,14 +145,18 @@ class PartnerOperatorsNotifier
     if (token == null) throw Exception('Sessão expirada.');
     await _api.postAuthorized('/partners/shifts', {
       'operator_id': operatorId,
-      'parking_id': parkingId,
+      if (parkingId != null) 'parking_id': parkingId,
+      if (serviceType != null) 'service_type': serviceType,
+      if (tourismUnitId != null) 'tourism_unit_id': tourismUnitId,
       'starts_at': _localIso(startsAt),
       'ends_at': _localIso(endsAt),
     }, token);
   }
 
   Future<Map<String, dynamic>> suggestShifts({
-    required String parkingId,
+    String? parkingId,
+    String? tourismUnitId,
+    String serviceType = 'parking',
     required List<String> operatorIds,
     required DateTime startsOn,
     required DateTime endsOn,
@@ -120,7 +168,9 @@ class PartnerOperatorsNotifier
     final token = ref.read(authProvider).accessToken;
     if (token == null) throw Exception('Sessão expirada.');
     final response = await _api.postAuthorized('/partners/shifts/suggest', {
-      'parking_id': parkingId,
+      if (parkingId != null) 'parking_id': parkingId,
+      if (tourismUnitId != null) 'tourism_unit_id': tourismUnitId,
+      'service_type': serviceType,
       'operator_ids': operatorIds,
       'starts_on': _localIso(startsOn),
       'ends_on': _localIso(endsOn),

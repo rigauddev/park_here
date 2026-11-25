@@ -156,6 +156,10 @@ class _DashboardBody extends StatelessWidget {
     final monthly = _list('monthly');
     final cities = _list('customer_cities');
     final staffing = _list('staffing');
+    final tourismInsights = _map('tourism_insights');
+    final tourismOffers = tourismInsights['by_offer'] is Map
+        ? Map<String, dynamic>.from(tourismInsights['by_offer'] as Map)
+        : const <String, dynamic>{};
     final width = MediaQuery.sizeOf(context).width;
     final columns = width >= 1100
         ? 4
@@ -286,16 +290,56 @@ class _DashboardBody extends StatelessWidget {
                       ),
               ),
               _Panel(
-                title: isEnglish
-                    ? 'Parking extra services'
-                    : 'Serviços extras do estacionamento',
+                title: serviceType == 'tourism'
+                    ? (isEnglish
+                          ? 'Tourism offers'
+                          : 'Passeios mais solicitados')
+                    : (isEnglish
+                          ? 'Service extras'
+                          : 'Serviços extras do serviço'),
                 icon: Icons.widgets_rounded,
-                child: _AdditionalServices(
-                  items: services,
-                  money: _money,
-                  isEnglish: isEnglish,
-                ),
+                child: serviceType == 'tourism'
+                    ? Column(
+                        children: tourismOffers.entries
+                            .toList()
+                            .map(
+                              (entry) => ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(entry.key),
+                                trailing: Text('${entry.value} reservas'),
+                              ),
+                            )
+                            .toList(),
+                      )
+                    : _AdditionalServices(
+                        items: services,
+                        money: _money,
+                        isEnglish: isEnglish,
+                      ),
               ),
+              if (serviceType == 'tourism')
+                _Panel(
+                  title: isEnglish
+                      ? 'Tourism funnel'
+                      : 'Funil de reservas turísticas',
+                  icon: Icons.filter_alt_outlined,
+                  child: Column(
+                    children: [
+                      _MetricRow(
+                        'Pré-reservas',
+                        '${tourismInsights['pre_reservations'] ?? 0}',
+                      ),
+                      _MetricRow(
+                        'Reservas pagas',
+                        '${tourismInsights['confirmed_paid'] ?? 0}',
+                      ),
+                      _MetricRow(
+                        'Cancelamentos/desistências',
+                        '${tourismInsights['cancellations'] ?? 0}',
+                      ),
+                    ],
+                  ),
+                ),
               _Panel(
                 title: isEnglish ? 'Convenience products' : 'Conveniências',
                 icon: Icons.shopping_bag_outlined,
@@ -499,6 +543,22 @@ class _FilterBar extends StatelessWidget {
                   DropdownMenuItem(
                     value: 'guide',
                     child: Text(isEnglish ? 'Guide' : 'Guia turístico'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'tourism',
+                    child: Text(isEnglish ? 'Tourism' : 'Agência de turismo'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'vehicle_rental',
+                    child: Text(
+                      isEnglish ? 'Vehicle rental' : 'Locação de veículos',
+                    ),
+                  ),
+                  DropdownMenuItem(
+                    value: 'sports_field',
+                    child: Text(
+                      isEnglish ? 'Sports fields' : 'Campos e quadras',
+                    ),
                   ),
                   DropdownMenuItem(
                     value: 'hotel',
@@ -1018,6 +1078,19 @@ class _ErrorState extends StatelessWidget {
         ],
       ),
     ),
+  );
+}
+
+class _MetricRow extends StatelessWidget {
+  final String label;
+  final String value;
+  const _MetricRow(this.label, this.value);
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    title: Text(label),
+    trailing: Text(value, style: const TextStyle(fontWeight: FontWeight.w800)),
   );
 }
 

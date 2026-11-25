@@ -4,10 +4,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../models/partner_profile_model.dart';
+import '../models/managed_parking_model.dart';
 import '../models/partner_operational_models.dart';
 import '../providers/partner_operations_provider.dart';
 import '../providers/partner_profile_provider.dart';
 import '../providers/partner_parking_provider.dart';
+
+String _serviceLabel(String value) => switch (value) {
+  'parking' => 'Estacionamento',
+  'vehicle_rental' => 'Locação de veículos',
+  'sports_field' => 'Campos e quadras',
+  'tourism_company' => 'Serviços turísticos',
+  'tour_guide' => 'Guia turístico',
+  _ => value,
+};
 
 class PartnerFinancialPage extends ConsumerWidget {
   const PartnerFinancialPage({super.key});
@@ -46,7 +56,7 @@ class PartnerFinancialPage extends ConsumerWidget {
           if (!partner.hasFeature('financial_management')) {
             return _LockedFeature(partner: partner, isEnglish: isEnglish);
           }
-          return const _FinancialDashboardView();
+          return _FinancialDashboardView(serviceTypes: partner.serviceTypes);
         },
       ),
     );
@@ -123,7 +133,8 @@ class _LockedFeature extends StatelessWidget {
 }
 
 class _FinancialDashboardView extends ConsumerStatefulWidget {
-  const _FinancialDashboardView();
+  final List<String> serviceTypes;
+  const _FinancialDashboardView({required this.serviceTypes});
 
   @override
   ConsumerState<_FinancialDashboardView> createState() =>
@@ -262,7 +273,12 @@ class _FinancialDashboardViewState
     final reservationsAsync = ref.watch(partnerFinancialReportProvider);
     final entriesAsync = ref.watch(partnerFinancialEntriesProvider(params));
     final costCentersAsync = ref.watch(partnerCostCentersProvider);
-    final parkingsAsync = ref.watch(partnerParkingProvider);
+    // Finance is shared by every service.  Only query the legacy parking
+    // endpoint when this partner actually owns a parking unit; rental,
+    // tourism and sports partners use the generic service filters instead.
+    final parkingsAsync = widget.serviceTypes.contains('parking')
+        ? ref.watch(partnerParkingProvider)
+        : const AsyncData<List<ManagedParkingModel>>([]);
 
     return Column(
       children: [
@@ -340,19 +356,16 @@ class _FinancialDashboardViewState
                   border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.category_outlined),
                 ),
-                items: const [
-                  DropdownMenuItem<String?>(
+                items: [
+                  const DropdownMenuItem<String?>(
                     value: null,
                     child: Text('Todos os serviços'),
                   ),
-                  DropdownMenuItem<String?>(
-                    value: 'parking',
-                    child: Text('Estacionamento'),
-                  ),
-                  DropdownMenuItem<String?>(
-                    value: 'vehicle_rental',
-                    child: Text('Locação de veículos'),
-                  ),
+                  for (final serviceType in widget.serviceTypes)
+                    DropdownMenuItem<String?>(
+                      value: serviceType,
+                      child: Text(_serviceLabel(serviceType)),
+                    ),
                 ],
                 onChanged: (value) =>
                     setState(() => _selectedServiceType = value),
@@ -390,14 +403,22 @@ class _FinancialDashboardViewState
           unselectedLabelColor: AppTheme.textMuted,
           indicatorColor: Theme.of(context).primaryColor,
           isScrollable: true,
-          tabs: const [
-            Tab(icon: Icon(Icons.dashboard_outlined), text: 'Consolidado'),
-            Tab(
-              icon: Icon(Icons.local_parking_outlined),
-              text: 'Estacionamento',
+          tabs: [
+            const Tab(
+              icon: Icon(Icons.dashboard_outlined),
+              text: 'Consolidado',
             ),
-            Tab(icon: Icon(Icons.storefront_outlined), text: 'Conveniência'),
             Tab(
+              icon: const Icon(Icons.category_outlined),
+              text: widget.serviceTypes.length == 1
+                  ? _serviceLabel(widget.serviceTypes.first)
+                  : 'Serviços',
+            ),
+            const Tab(
+              icon: Icon(Icons.storefront_outlined),
+              text: 'Conveniência',
+            ),
+            const Tab(
               icon: Icon(Icons.account_balance_wallet_outlined),
               text: 'Lançamentos & Custos',
             ),
@@ -441,6 +462,7 @@ class _FinancialDashboardViewState
     final consolidated = summary['consolidated'] as Map<String, dynamic>? ?? {};
     final parking = summary['parking'] as Map<String, dynamic>? ?? {};
     final convenience = summary['convenience'] as Map<String, dynamic>? ?? {};
+    final tourism = summary['tourism'] as Map<String, dynamic>? ?? {};
 
     final totalGross = (consolidated['total_gross_revenue'] as num? ?? 0)
         .toDouble();
@@ -454,6 +476,7 @@ class _FinancialDashboardViewState
 
     final parkingGross = (parking['gross_revenue'] as num? ?? 0).toDouble();
     final convGross = (convenience['gross_revenue'] as num? ?? 0).toDouble();
+    final tourismGross = (tourism['gross_revenue'] as num? ?? 0).toDouble();
 
     return RefreshIndicator(
       onRefresh: () async {
@@ -470,9 +493,9 @@ class _FinancialDashboardViewState
             ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 4),
-          const Text(
-            'Resultados combinados de estacionamento e loja de conveniência.',
-            style: TextStyle(color: AppTheme.textMuted),
+          Text(
+            'Resultados por serviço ativo: ${widget.serviceTypes.map(_serviceLabel).join(', ')}.',
+            style: const TextStyle(color: AppTheme.textMuted),
           ),
           const SizedBox(height: 16),
 
@@ -573,13 +596,14 @@ class _FinancialDashboardViewState
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                   ),
                   const SizedBox(height: 16),
-                  _breakdownRow(
-                    label: 'Estacionamento (Reservas & Vagas)',
-                    amount: parkingGross,
-                    total: totalGross,
-                    color: Colors.indigo,
-                    icon: Icons.local_parking,
-                  ),
+                  if (widget.serviceTypes.contains('parking'))
+                    _breakdownRow(
+                      label: 'Estacionamento (Reservas & Vagas)',
+                      amount: parkingGross,
+                      total: totalGross,
+                      color: Colors.indigo,
+                      icon: Icons.local_parking,
+                    ),
                   const SizedBox(height: 12),
                   _breakdownRow(
                     label: 'Conveniência & Loja (PDV)',
@@ -588,6 +612,17 @@ class _FinancialDashboardViewState
                     color: Colors.teal,
                     icon: Icons.storefront,
                   ),
+                  if (tourismGross > 0 ||
+                      widget.serviceTypes.contains('tourism_company')) ...[
+                    const SizedBox(height: 12),
+                    _breakdownRow(
+                      label: 'Turismo (passeios e reservas)',
+                      amount: tourismGross,
+                      total: totalGross,
+                      color: Colors.cyan.shade700,
+                      icon: Icons.travel_explore,
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -602,14 +637,25 @@ class _FinancialDashboardViewState
     Map<String, dynamic> summary,
     AsyncValue<List<PartnerReservationSummary>> reservationsAsync,
   ) {
-    final parking = summary['parking'] as Map<String, dynamic>? ?? {};
-    final gross = (parking['gross_revenue'] as num? ?? 0).toDouble();
-    final refunds = (parking['refunds_amount'] as num? ?? 0).toDouble();
-    final fees = (parking['platform_fees'] as num? ?? 0).toDouble();
-    final net = (parking['net_revenue'] as num? ?? 0).toDouble();
-    final paidCount = parking['paid_count'] as int? ?? 0;
-    final refundedCount = parking['refunded_count'] as int? ?? 0;
-    final cancelledCount = parking['cancelled_count'] as int? ?? 0;
+    final serviceType = widget.serviceTypes.length == 1
+        ? widget.serviceTypes.first
+        : (_selectedServiceType ??
+              widget.serviceTypes.firstOrNull ??
+              'parking');
+    final service =
+        summary[serviceType == 'tourism_company' || serviceType == 'tourism'
+                ? 'tourism'
+                : serviceType]
+            as Map<String, dynamic>? ??
+        {};
+    final gross = (service['gross_revenue'] as num? ?? 0).toDouble();
+    final refunds = (service['refunds_amount'] as num? ?? 0).toDouble();
+    final fees = (service['platform_fees'] as num? ?? 0).toDouble();
+    final net = (service['net_revenue'] as num? ?? 0).toDouble();
+    final paidCount = service['paid_count'] as int? ?? 0;
+    final refundedCount = service['refunded_count'] as int? ?? 0;
+    final cancelledCount = service['cancelled_count'] as int? ?? 0;
+    final serviceLabel = _serviceLabel(serviceType);
 
     return RefreshIndicator(
       onRefresh: () async {
@@ -621,10 +667,15 @@ class _FinancialDashboardViewState
         children: [
           Row(
             children: [
-              const Icon(Icons.local_parking, color: Colors.indigo),
+              Icon(
+                serviceType == 'parking'
+                    ? Icons.local_parking
+                    : Icons.travel_explore,
+                color: Colors.indigo,
+              ),
               const SizedBox(width: 8),
               Text(
-                'Financeiro do Estacionamento',
+                'Financeiro de $serviceLabel',
                 style: Theme.of(
                   context,
                 ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
@@ -660,7 +711,7 @@ class _FinancialDashboardViewState
                 subtitle: 'Comissão da plataforma',
               ),
               _metricBox(
-                label: 'Líquido Estacionamento',
+                label: 'Líquido $serviceLabel',
                 value: _money(net),
                 icon: Icons.account_balance,
                 color: Colors.indigo.shade700,
@@ -1355,6 +1406,7 @@ class _FinancialDashboardViewState
     final categoryCtrl = TextEditingController(text: 'Manutenção');
     final descCtrl = TextEditingController();
     final amountCtrl = TextEditingController();
+    final accountCtrl = TextEditingController(text: 'Caixa principal');
     String paymentMethod = 'pix';
     DateTime selectedDate = DateTime.now();
     bool isSaving = false;
@@ -1482,6 +1534,16 @@ class _FinancialDashboardViewState
                 ),
                 const SizedBox(height: 12),
 
+                TextField(
+                  controller: accountCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Conta de origem/destino *',
+                    hintText: 'Ex.: Caixa principal, Banco, Pix',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+
                 // Date picker
                 Row(
                   children: [
@@ -1564,6 +1626,7 @@ class _FinancialDashboardViewState
                           description: desc,
                           amount: amount,
                           paymentMethod: paymentMethod,
+                          accountName: accountCtrl.text,
                           costCenterId: selectedCostCenterId,
                           entryDate: selectedDate,
                         );

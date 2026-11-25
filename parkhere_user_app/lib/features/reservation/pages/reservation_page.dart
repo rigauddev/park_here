@@ -28,6 +28,37 @@ class ReservationPage extends ConsumerStatefulWidget {
 class _ReservationPageState extends ConsumerState<ReservationPage>
     with SingleTickerProviderStateMixin {
   String serviceFilter = 'all';
+  int _centralPageSize = 15;
+  int _centralPage = 1;
+  int _centralTotal = 0;
+  List<Map<String, dynamic>> _centralReservations = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCentralReservations();
+  }
+
+  Future<void> _loadCentralReservations() async {
+    final token = (await LocalStorageService().getTokens())['access'];
+    if (token == null || !mounted) return;
+    try {
+      final response = await ApiService().getAuthorizedMap(
+        '/reservations/central?page=$_centralPage&page_size=$_centralPageSize',
+        token,
+      );
+      if (!mounted) return;
+      setState(() {
+        _centralReservations = (response['items'] as List? ?? const [])
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList();
+        _centralTotal = (response['total'] as num?)?.toInt() ?? 0;
+      });
+    } catch (_) {
+      // The legacy parking feed remains usable while an older API is running.
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -152,12 +183,22 @@ class _ReservationPageState extends ConsumerState<ReservationPage>
                   child: ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
+                      _centralHeader(context),
+                      if (_centralReservations.isNotEmpty)
+                        ..._centralReservations.map(
+                          (item) => _CentralReservationCard(item: item),
+                        ),
+                      if (_centralReservations.isNotEmpty)
+                        _centralPagination(context),
+                      const SizedBox(height: 8),
                       Card(
                         elevation: 0.5,
                         color: AppTheme.softCyan.withValues(alpha: 0.3),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
-                          side: BorderSide(color: AppTheme.primary.withValues(alpha: 0.2)),
+                          side: BorderSide(
+                            color: AppTheme.primary.withValues(alpha: 0.2),
+                          ),
                         ),
                         child: ListTile(
                           leading: const CircleAvatar(
@@ -165,10 +206,20 @@ class _ReservationPageState extends ConsumerState<ReservationPage>
                             foregroundColor: Colors.white,
                             child: Icon(Icons.qr_code_scanner, size: 20),
                           ),
-                          title: const Text('Tem um código de reserva?', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                          subtitle: const Text('Vincule uma reserva criada pelo operador no balcão.', style: TextStyle(fontSize: 12)),
+                          title: const Text(
+                            'Tem um código de reserva?',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                            ),
+                          ),
+                          subtitle: const Text(
+                            'Vincule uma reserva criada pelo operador no balcão.',
+                            style: TextStyle(fontSize: 12),
+                          ),
                           trailing: OutlinedButton(
-                            onPressed: () => _showClaimReservationDialog(context),
+                            onPressed: () =>
+                                _showClaimReservationDialog(context),
                             child: const Text('Vincular'),
                           ),
                         ),
@@ -238,6 +289,67 @@ class _ReservationPageState extends ConsumerState<ReservationPage>
     );
   }
 
+  Widget _centralHeader(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: Text(
+          'Central de reservas',
+          style: Theme.of(
+            context,
+          ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+        ),
+      ),
+      DropdownButton<int>(
+        value: _centralPageSize,
+        underline: const SizedBox.shrink(),
+        items: const [5, 15, 30]
+            .map(
+              (size) => DropdownMenuItem(
+                value: size,
+                child: Text('$size por página'),
+              ),
+            )
+            .toList(),
+        onChanged: (value) {
+          if (value == null) return;
+          setState(() {
+            _centralPageSize = value;
+            _centralPage = 1;
+          });
+          _loadCentralReservations();
+        },
+      ),
+    ],
+  );
+
+  Widget _centralPagination(BuildContext context) {
+    final pages = (_centralTotal / _centralPageSize).ceil().clamp(1, 999);
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        Text('Página $_centralPage de $pages'),
+        IconButton(
+          onPressed: _centralPage > 1
+              ? () {
+                  setState(() => _centralPage--);
+                  _loadCentralReservations();
+                }
+              : null,
+          icon: const Icon(Icons.chevron_left),
+        ),
+        IconButton(
+          onPressed: _centralPage < pages
+              ? () {
+                  setState(() => _centralPage++);
+                  _loadCentralReservations();
+                }
+              : null,
+          icon: const Icon(Icons.chevron_right),
+        ),
+      ],
+    );
+  }
+
   Future<void> _showClaimReservationDialog(BuildContext context) async {
     final codeController = TextEditingController();
     Map<String, dynamic>? searchResult;
@@ -289,9 +401,13 @@ class _ReservationPageState extends ConsumerState<ReservationPage>
                         onPressed: isSearching
                             ? null
                             : () async {
-                                final rawCode = codeController.text.replaceAll('#', '').trim();
+                                final rawCode = codeController.text
+                                    .replaceAll('#', '')
+                                    .trim();
                                 if (rawCode.isEmpty) {
-                                  setDialogState(() => errorMessage = 'Informe o código');
+                                  setDialogState(
+                                    () => errorMessage = 'Informe o código',
+                                  );
                                   return;
                                 }
                                 setDialogState(() {
@@ -300,8 +416,10 @@ class _ReservationPageState extends ConsumerState<ReservationPage>
                                   searchResult = null;
                                 });
                                 try {
-                                  final token = (await LocalStorageService().getTokens())['access'];
-                                  if (token == null) throw Exception('Sessão expirada');
+                                  final token = (await LocalStorageService()
+                                      .getTokens())['access'];
+                                  if (token == null)
+                                    throw Exception('Sessão expirada');
                                   final res = await ApiService().getAuthorizedMap(
                                     '/reservations/search-by-code?code=$rawCode',
                                     token,
@@ -312,13 +430,21 @@ class _ReservationPageState extends ConsumerState<ReservationPage>
                                   });
                                 } catch (e) {
                                   setDialogState(() {
-                                    errorMessage = 'Reserva não encontrada com este código.';
+                                    errorMessage =
+                                        'Reserva não encontrada com este código.';
                                     isSearching = false;
                                   });
                                 }
                               },
                         child: isSearching
-                            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
                             : const Text('Buscar'),
                       ),
                     ],
@@ -337,54 +463,92 @@ class _ReservationPageState extends ConsumerState<ReservationPage>
                         children: [
                           Text(
                             searchResult!['parking_name'] ?? 'Estacionamento',
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                            ),
                           ),
                           const SizedBox(height: 4),
-                          Text('Placa: ${searchResult!['vehicle_plate'] ?? 'Não informada'}'),
-                          Text('Valor: R\$ ${(searchResult!['final_total'] as num? ?? 0).toStringAsFixed(2)}'),
-                          Text('Status: ${searchResult!['status']} · Pagamento: ${searchResult!['payment_status']}'),
+                          Text(
+                            'Placa: ${searchResult!['vehicle_plate'] ?? 'Não informada'}',
+                          ),
+                          Text(
+                            'Valor: R\$ ${(searchResult!['final_total'] as num? ?? 0).toStringAsFixed(2)}',
+                          ),
+                          Text(
+                            'Status: ${searchResult!['status']} · Pagamento: ${searchResult!['payment_status']}',
+                          ),
                           const SizedBox(height: 12),
                           if (searchResult!['is_mine'] == true)
-                            const Text('Esta reserva já está vinculada à sua conta.', style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold))
+                            const Text(
+                              'Esta reserva já está vinculada à sua conta.',
+                              style: TextStyle(
+                                color: Colors.green,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            )
                           else if (searchResult!['can_claim'] == true)
                             SizedBox(
                               width: double.infinity,
                               child: FilledButton.icon(
-                                style: FilledButton.styleFrom(backgroundColor: Colors.green),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: Colors.green,
+                                ),
                                 onPressed: isClaiming
                                     ? null
                                     : () async {
                                         setDialogState(() => isClaiming = true);
                                         try {
-                                          final token = (await LocalStorageService().getTokens())['access'];
-                                          if (token == null) throw Exception('Sessão expirada');
-                                          final rawCode = codeController.text.replaceAll('#', '').trim();
+                                          final token =
+                                              (await LocalStorageService()
+                                                  .getTokens())['access'];
+                                          if (token == null)
+                                            throw Exception('Sessão expirada');
+                                          final rawCode = codeController.text
+                                              .replaceAll('#', '')
+                                              .trim();
                                           await ApiService().postAuthorized(
                                             '/reservations/associate',
                                             {'code': rawCode},
                                             token,
                                           );
-                                          if (!mounted || !dialogCtx.mounted) return;
+                                          if (!mounted || !dialogCtx.mounted)
+                                            return;
                                           Navigator.of(dialogCtx).pop();
                                           ref.invalidate(reservationsProvider);
                                           if (mounted) {
-                                            await ApiFeedback.show(context, 'Reserva associada com sucesso à sua conta!', isError: false);
+                                            await ApiFeedback.show(
+                                              context,
+                                              'Reserva associada com sucesso à sua conta!',
+                                              isError: false,
+                                            );
                                           }
                                         } catch (e) {
                                           setDialogState(() {
-                                            errorMessage = 'Erro ao associar: $e';
+                                            errorMessage =
+                                                'Erro ao associar: $e';
                                             isClaiming = false;
                                           });
                                         }
                                       },
                                 icon: isClaiming
-                                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      )
                                     : const Icon(Icons.check),
                                 label: const Text('Associar a Minha Conta'),
                               ),
                             )
                           else
-                            const Text('Esta reserva já pertence a outro usuário.', style: TextStyle(color: Colors.red)),
+                            const Text(
+                              'Esta reserva já pertence a outro usuário.',
+                              style: TextStyle(color: Colors.red),
+                            ),
                         ],
                       ),
                     ),
@@ -775,6 +939,53 @@ class _ReservationCard extends StatelessWidget {
     final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
     final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
     return '$hours:$minutes:$seconds';
+  }
+}
+
+class _CentralReservationCard extends StatelessWidget {
+  final Map<String, dynamic> item;
+  const _CentralReservationCard({required this.item});
+
+  String _serviceLabel(String? value) => switch (value) {
+    'parking' => 'Estacionamento',
+    'vehicle_rental' => 'Locação de veículos',
+    'sports_field' => 'Campos e quadras',
+    'tourism' => 'Passeio turístico',
+    _ => 'Serviço',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final service = _serviceLabel(item['service_type']?.toString());
+    final name = item['service_name']?.toString();
+    final status = item['status']?.toString() ?? '—';
+    final partner = item['partner_name']?.toString() ?? 'Parceiro';
+    final date = item['starts_at']?.toString() ?? '—';
+    final amount = (item['amount'] as num?)?.toDouble() ?? 0;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: AppTheme.softCyan,
+          foregroundColor: AppTheme.primary,
+          child: Icon(
+            item['service_type'] == 'sports_field'
+                ? Icons.sports_soccer
+                : item['service_type'] == 'vehicle_rental'
+                ? Icons.directions_car_outlined
+                : item['service_type'] == 'tourism'
+                ? Icons.tour_outlined
+                : Icons.local_parking,
+          ),
+        ),
+        title: Text(
+          name == null || name.isEmpty ? service : '$service · $name',
+        ),
+        subtitle: Text('$partner\n$date · R\$ ${amount.toStringAsFixed(2)}'),
+        isThreeLine: true,
+        trailing: Chip(label: Text(status)),
+      ),
+    );
   }
 }
 

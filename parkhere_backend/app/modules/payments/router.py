@@ -1,4 +1,6 @@
+import hashlib
 import hmac
+import time
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -26,16 +28,21 @@ router = APIRouter(prefix="/payments", tags=["Payments"])
 @router.post("/webhooks/mercado-pago")
 async def mercado_pago_webhook(
     request: Request,
-    x_webhook_secret: str | None = Header(default=None),
+    x_signature: str | None = Header(default=None),
+    x_request_id: str | None = Header(default=None),
     db: AsyncSession = Depends(get_db),
 ):
     """Reconcile approved Mercado Pago payments without trusting the client app."""
-    if settings.MERCADO_PAGO_WEBHOOK_SECRET and not hmac.compare_digest(
-        x_webhook_secret or "", settings.MERCADO_PAGO_WEBHOOK_SECRET
-    ):
-        raise HTTPException(status_code=401, detail="Webhook não autorizado")
     payload = await request.json()
-    payment_id = str((payload.get("data") or {}).get("id") or payload.get("id") or "")
+    data_id = str((payload.get("data") or {}).get("id") or request.query_params.get("data.id") or "")
+    if settings.MERCADO_PAGO_WEBHOOK_SECRET:
+        _validate_webhook_signature(
+            x_signature=x_signature,
+            x_request_id=x_request_id,
+            data_id=data_id,
+            secret=settings.MERCADO_PAGO_WEBHOOK_SECRET,
+        )
+    payment_id = data_id or str(payload.get("id") or "")
     if not payment_id:
         return {"received": True, "processed": False}
     client = MercadoPagoClient()
@@ -90,6 +97,35 @@ async def mercado_pago_webhook(
         transaction.status = status
     await db.commit()
     return {"received": True, "processed": True, "status": status}
+
+
+def _validate_webhook_signature(
+    *,
+    x_signature: str | None,
+    x_request_id: str | None,
+    data_id: str,
+    secret: str,
+) -> None:
+    if not x_signature or not x_request_id or not data_id:
+        raise HTTPException(status_code=401, detail="Webhook não autorizado")
+    values = dict(
+        item.split("=", 1)
+        for item in x_signature.split(",")
+        if "=" in item
+    )
+    timestamp = values.get("ts")
+    received = values.get("v1")
+    if not timestamp or not received:
+        raise HTTPException(status_code=401, detail="Assinatura do webhook inválida")
+    try:
+        if abs(time.time() - int(timestamp)) > 300:
+            raise HTTPException(status_code=401, detail="Assinatura do webhook expirada")
+    except ValueError as exc:
+        raise HTTPException(status_code=401, detail="Assinatura do webhook inválida") from exc
+    manifest = f"id:{data_id};request-id:{x_request_id};ts:{timestamp};"
+    expected = hmac.new(secret.encode(), manifest.encode(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, received):
+        raise HTTPException(status_code=401, detail="Assinatura do webhook inválida")
 
 
 @router.get('/reservations/{reservation_id}/quote')

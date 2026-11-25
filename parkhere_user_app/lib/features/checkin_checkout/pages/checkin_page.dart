@@ -50,6 +50,14 @@ class _CheckinPageState extends ConsumerState<CheckinPage> {
   }
 
   Future<void> _validateLocationBeforeCapture() async {
+    if (!widget.preCheckin.parking.checkinGeolocationRequired) {
+      if (!mounted) return;
+      setState(() {
+        _locationValidated = true;
+        _checkingLocation = false;
+      });
+      return;
+    }
     try {
       final position = await LocationService().getCurrentLocation();
       final distance = LocationService().calculateDistance(
@@ -485,7 +493,8 @@ class _CheckinPageState extends ConsumerState<CheckinPage> {
       );
       return;
     }
-    if (!_locationValidated) {
+    if (widget.preCheckin.parking.checkinGeolocationRequired &&
+        !_locationValidated) {
       await ApiFeedback.show(
         context,
         'Confirme sua localização dentro do estacionamento antes de concluir.',
