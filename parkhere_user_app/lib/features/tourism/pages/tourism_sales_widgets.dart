@@ -114,24 +114,12 @@ class _PassengerSaleState extends State<_PassengerSale> {
         ),
         const SizedBox(height: 12),
         if (busy) const LinearProgressIndicator(),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final (action, label, icon) in [
-              ('pix', 'Gerar QR Code PIX', Icons.qr_code),
-              ('card', 'Gerar link de pagamento', Icons.link),
-              ('agent', 'Pré-reserva', Icons.schedule),
-              ('pay', 'Reserva', Icons.event_available),
-            ])
-              OutlinedButton.icon(
-                onPressed: busy || passengers.length > widget.available
-                    ? null
-                    : () => send(action),
-                icon: Icon(icon),
-                label: Text(label),
-              ),
-          ],
+        FilledButton.icon(
+          onPressed: busy || passengers.length > widget.available
+              ? null
+              : () => send('pre_reservation'),
+          icon: const Icon(Icons.event_available),
+          label: const Text('Criar pré-reserva'),
         ),
       ],
     ),

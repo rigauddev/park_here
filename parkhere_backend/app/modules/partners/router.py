@@ -654,38 +654,58 @@ async def get_my_partner_profile(
         Parking.is_active.is_(True),
     ).order_by(Parking.created_at))).all()
     if current_user.role == UserRoleEnum.OPERATOR:
-        now = _now_schedule_local()
-        active_parking_ids = set((await db.scalars(select(OperatorWorkShift.parking_id).where(
-            OperatorWorkShift.operator_id == current_user.id,
-            OperatorWorkShift.starts_at <= now,
-            OperatorWorkShift.ends_at >= now,
-        ))).all())
+        if current_user.requires_shift:
+            now = _now_schedule_local()
+            active_parking_ids = set((await db.scalars(select(OperatorWorkShift.parking_id).where(
+                OperatorWorkShift.operator_id == current_user.id,
+                OperatorWorkShift.starts_at <= now,
+                OperatorWorkShift.ends_at >= now,
+            ))).all())
+        else:
+            active_parking_ids = set((await db.scalars(select(OperatorParkingAssignment.parking_id).where(
+                OperatorParkingAssignment.operator_id == current_user.id,
+                OperatorParkingAssignment.deleted_at.is_(None),
+            ))).all())
         parking_rows = [row for row in parking_rows if row.id in active_parking_ids]
     rental_rows = (await db.scalars(select(RentalCompany).where(
         RentalCompany.tenant_id == current_user.tenant_id,
         RentalCompany.is_active.is_(True),
     ).order_by(RentalCompany.created_at))).all()
     if current_user.role == UserRoleEnum.OPERATOR:
-        now = _now_schedule_local()
-        active_rental_ids = set((await db.scalars(select(OperatorWorkShift.rental_company_id).where(
-            OperatorWorkShift.operator_id == current_user.id,
-            OperatorWorkShift.service_type == 'vehicle_rental',
-            OperatorWorkShift.starts_at <= now,
-            OperatorWorkShift.ends_at >= now,
-        ))).all())
+        if current_user.requires_shift:
+            now = _now_schedule_local()
+            active_rental_ids = set((await db.scalars(select(OperatorWorkShift.rental_company_id).where(
+                OperatorWorkShift.operator_id == current_user.id,
+                OperatorWorkShift.service_type == 'vehicle_rental',
+                OperatorWorkShift.starts_at <= now,
+                OperatorWorkShift.ends_at >= now,
+            ))).all())
+        else:
+            active_rental_ids = set((await db.scalars(select(OperatorServiceAssignment.service_unit_id).where(
+                OperatorServiceAssignment.operator_id == current_user.id,
+                OperatorServiceAssignment.service_type == 'vehicle_rental',
+                OperatorServiceAssignment.deleted_at.is_(None),
+            ))).all())
         rental_rows = [row for row in rental_rows if row.id in active_rental_ids]
     tourism_rows = (await db.scalars(select(TourismUnit).where(
         TourismUnit.tenant_id == current_user.tenant_id,
         TourismUnit.is_active.is_(True),
     ).order_by(TourismUnit.created_at))).all()
     if current_user.role == UserRoleEnum.OPERATOR:
-        now = _now_schedule_local()
-        active_tourism_ids = set((await db.scalars(select(OperatorWorkShift.tourism_unit_id).where(
-            OperatorWorkShift.operator_id == current_user.id,
-            OperatorWorkShift.service_type.in_(['tourism_company', 'tourism']),
-            OperatorWorkShift.starts_at <= now,
-            OperatorWorkShift.ends_at >= now,
-        ))).all())
+        if current_user.requires_shift:
+            now = _now_schedule_local()
+            active_tourism_ids = set((await db.scalars(select(OperatorWorkShift.tourism_unit_id).where(
+                OperatorWorkShift.operator_id == current_user.id,
+                OperatorWorkShift.service_type.in_(['tourism_company', 'tourism']),
+                OperatorWorkShift.starts_at <= now,
+                OperatorWorkShift.ends_at >= now,
+            ))).all())
+        else:
+            active_tourism_ids = set((await db.scalars(select(OperatorServiceAssignment.service_unit_id).where(
+                OperatorServiceAssignment.operator_id == current_user.id,
+                OperatorServiceAssignment.service_type.in_(['tourism_company', 'tourism']),
+                OperatorServiceAssignment.deleted_at.is_(None),
+            ))).all())
         tourism_rows = [row for row in tourism_rows if row.id in active_tourism_ids]
     matrix_parking_id = parking_rows[0].id if parking_rows else None
     primary_unit_service_type = profile.service_type if profile else 'parking'

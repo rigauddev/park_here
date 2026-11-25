@@ -1677,12 +1677,14 @@ substituí-lo sem alterar o contrato da tela.
 - `POST /tourism/offers` cria uma oferta com `name`, `description`, `price`,
   `duration_minutes`, `capacity_per_day`, `photos` e `questionnaire`.
 - `POST /tourism/reservations` recebe `offer_id`, `scheduled_date`,
-  `party_size`, `answers`, `passengers` e `booking_mode` (`agent`, `pay` ou
-  `waitlist`). Operadores/gestores também podem informar `customer_user_id`.
-  `agent` cria `pending_whatsapp`; `pay` cria `pending_payment` com o valor
-  integral calculado e retorna opções de PIX (QR de homologação) e link de
-  cartão; `waitlist` cria a solicitação em fila mesmo quando a capacidade está
-  esgotada. O retorno inclui a mensagem e `whatsapp_url`.
+  `party_size`, `answers`, `passengers` e `booking_mode` (`agent`, `pay`,
+  `pre_reservation` ou `waitlist`). Operadores/gestores também podem informar
+  `customer_user_id`. `agent` cria `pending_whatsapp`; `pre_reservation`
+  cria `pending_payment` com o total calculado, mas **sem** gerar cobrança;
+  a equipe escolhe total/parcial e a forma de pagamento somente na etapa
+  seguinte. `pay` permanece compatível com o fluxo antigo e já cria a intenção
+  integral. `waitlist` cria a solicitação em fila mesmo quando a capacidade
+  está esgotada. O retorno inclui a mensagem e `whatsapp_url`.
 - `GET /tourism/reservations` lista as solicitações do cliente ou, para o
   parceiro, as solicitações do tenant em ordem mais recente.
 - `POST /tourism/reservations/{id}/confirm` recebe `amount` e
@@ -1792,6 +1794,10 @@ afiliados/operadores e receita líquida do módulo turístico.
 ### Vendas da agência e navegação operacional
 
 `GET /partners/me` inclui o booleano `requires_shift` do usuário autenticado.
+Para operador com `requires_shift: false`, `service_units` é composto pelas
+unidades explicitamente associadas ao usuário, sem exigir um turno ativo. Para
+quem exige turno, o perfil continua expondo somente as unidades do turno em
+andamento.
 `GET /tourism/units?mine=true` limita o catálogo da equipe à sua agência.
 `POST /tourism/reservations` aceita `customer_cpf` no atendimento da equipe como alternativa ao ID do cliente cadastrado. O servidor registra o vendedor autenticado. Reservas antigas preservam a autoria desconhecida.
 `GET /tourism/sales` retorna uma lista com número da reserva, data, passeio, vendedor, participantes, situação da reserva, situação do pagamento e valor acordado. O gestor vê a agência e o operador recebe apenas suas vendas. O valor acordado pode incluir valores ainda a receber.
@@ -1832,7 +1838,9 @@ reserva ou à equipe autorizada gerar uma nova intenção, com:
 ```
 
 `amount` é opcional e, se informado, não pode ultrapassar o saldo pendente.
-O endpoint nunca recebe PAN ou CVV, cria um registro em
+Ao gerar a intenção, o servidor grava `payment_mode: partial` se o valor for
+menor que o saldo; caso contrário grava `full`. Isso não liquida nem confirma
+a reserva. O endpoint nunca recebe PAN ou CVV, cria um registro em
 `tourism_payment_intents` e devolve a mesma estrutura de intenção. Em
 homologação (`PAYMENT_PROVIDER=mock`) os dados são claramente identificados
 como simulados; com Mercado Pago a reserva só muda para `confirmed` após a

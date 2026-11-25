@@ -576,18 +576,19 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                         title: Text('Criar pré-reserva'),
                         subtitle: Text('A cobrança será iniciada após salvar.'),
                       ),
-                    RadioListTile(
-                      value: 'pay',
-                      groupValue: mode,
-                      onChanged: effectiveRemaining == 0
-                          ? null
-                          : (v) => setDialogState(() => mode = v.toString()),
-                      title: const Text('Gerar pagamento'),
-                      subtitle: const Text(
-                        'Cria a intenção; a confirmação depende do provedor.',
+                    if (!staff)
+                      RadioListTile(
+                        value: 'pay',
+                        groupValue: mode,
+                        onChanged: effectiveRemaining == 0
+                            ? null
+                            : (v) => setDialogState(() => mode = v.toString()),
+                        title: const Text('Gerar pagamento'),
+                        subtitle: const Text(
+                          'Cria a intenção; a confirmação depende do provedor.',
+                        ),
                       ),
-                    ),
-                    if (mode == 'pay')
+                    if (!staff && mode == 'pay')
                       DropdownButtonFormField<String>(
                         initialValue: paymentMethod,
                         decoration: const InputDecoration(
@@ -612,7 +613,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                           () => paymentMethod = value ?? 'pix',
                         ),
                       ),
-                    if (effectiveRemaining == 0)
+                    if (!staff && effectiveRemaining == 0)
                       RadioListTile(
                         value: 'waitlist',
                         groupValue: mode,
@@ -647,7 +648,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                     departureId,
                     paymentMethod,
                   )),
-                  child: const Text('Continuar'),
+                  child: Text(staff ? 'Criar pré-reserva' : 'Continuar'),
                 ),
               ],
             ),
@@ -664,11 +665,18 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
         if (values.$4.isNotEmpty) 'affiliate_code': values.$4,
         if (values.$5.isNotEmpty) 'promotion_code': values.$5,
         if (values.$6 != null) 'departure_id': values.$6,
-        if (values.$2 == 'pay') 'payment_method': values.$7,
-        'booking_mode': values.$2,
+        if (!staff && values.$2 == 'pay') 'payment_method': values.$7,
+        'booking_mode': staff ? 'pre_reservation' : values.$2,
       }, _token!);
       if (!mounted) return;
       final url = result['whatsapp_url']?.toString();
+      if (staff && result['reservation'] is Map<String, dynamic>) {
+        await _openTourismPaymentDialog(
+          Map<String, dynamic>.from(result['reservation'] as Map),
+        );
+        await _load();
+        return;
+      }
       if (values.$2 == 'pay' && result['reservation']?['id'] != null) {
         final payment = Map<String, dynamic>.from(
           result['payment_intent'] as Map? ?? {},
@@ -730,6 +738,165 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
           SnackBar(content: Text('Não foi possível criar a pré-reserva: $e')),
         );
       }
+    }
+  }
+
+  /// Payment is intentionally a second step. Creating the pre-reservation
+  /// reserves the passenger data and capacity; only then can staff select a
+  /// collection method and produce a provider request.
+  Future<void> _openTourismPaymentDialog(
+    Map<String, dynamic> reservation,
+  ) async {
+    if (_token == null || !mounted) return;
+    final total = (reservation['agreed_amount'] as num?)?.toDouble() ?? 0;
+    final paid = (reservation['amount_paid'] as num?)?.toDouble() ?? 0;
+    final remaining = (total - paid).clamp(0, double.infinity).toDouble();
+    if (remaining <= 0) {
+      await ApiFeedback.show(
+        context,
+        'Esta reserva não possui saldo pendente.',
+      );
+      return;
+    }
+    final entry = TextEditingController(text: remaining.toStringAsFixed(2));
+    var mode = 'full';
+    var method = 'pix';
+    final request = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final entered = double.tryParse(entry.text.replaceAll(',', '.')) ?? 0;
+          final amount = mode == 'full' ? remaining : entered;
+          final balance = (remaining - amount).clamp(0, double.infinity);
+          return AlertDialog(
+            title: Text(
+              'Pagamento · ${reservation['reservation_number'] ?? ''}',
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Valor da reserva: R\$ ${total.toStringAsFixed(2)}'),
+                  Text('Saldo pendente: R\$ ${remaining.toStringAsFixed(2)}'),
+                  const SizedBox(height: 12),
+                  RadioListTile<String>(
+                    contentPadding: EdgeInsets.zero,
+                    value: 'full',
+                    groupValue: mode,
+                    title: const Text('Pagamento total'),
+                    onChanged: (value) => setDialogState(() => mode = value!),
+                  ),
+                  RadioListTile<String>(
+                    contentPadding: EdgeInsets.zero,
+                    value: 'partial',
+                    groupValue: mode,
+                    title: const Text('Pagamento parcial'),
+                    onChanged: (value) => setDialogState(() => mode = value!),
+                  ),
+                  if (mode == 'partial') ...[
+                    TextField(
+                      controller: entry,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: 'Valor da entrada (R\$)',
+                      ),
+                      onChanged: (_) => setDialogState(() {}),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Restante após esta entrada: R\$ ${balance.toStringAsFixed(2)}',
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    value: method,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Forma de pagamento',
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'pix', child: Text('PIX')),
+                      DropdownMenuItem(
+                        value: 'credit_card',
+                        child: Text('Gerar link · crédito'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'debit_card',
+                        child: Text('Gerar link · débito'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'in_person',
+                        child: Text('Presencial · maquininha'),
+                      ),
+                    ],
+                    onChanged: (value) =>
+                        setDialogState(() => method = value ?? 'pix'),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'A reserva só será confirmada quando o provedor retornar o pagamento aprovado.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Depois'),
+              ),
+              FilledButton(
+                onPressed: amount <= 0 || amount > remaining
+                    ? null
+                    : () => Navigator.pop(dialogContext, {
+                        'method': method,
+                        'amount': amount,
+                      }),
+                child: const Text('Gerar cobrança'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (request == null || !mounted) return;
+    try {
+      final intent = await _api.postAuthorized(
+        '/tourism/reservations/${reservation['id']}/payment-intents',
+        request,
+        _token!,
+      );
+      if (!mounted) return;
+      final amount = (intent['amount'] as num?)?.toDouble() ?? 0;
+      final method = intent['method']?.toString() ?? 'pix';
+      final reference = method == 'pix'
+          ? (intent['qr_code'] ?? 'QR Code será fornecido pelo provedor')
+          : method == 'in_person'
+          ? 'Aguardando confirmação da maquininha.'
+          : (intent['checkout_url'] ?? 'Link será fornecido pelo provedor');
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Cobrança gerada'),
+          content: SelectableText(
+            'Valor: R\$ ${amount.toStringAsFixed(2)}\n\n$reference\n\n'
+            'O status continuará pendente até a confirmação autenticada do provedor.',
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Fechar'),
+            ),
+          ],
+        ),
+      );
+    } catch (error) {
+      if (mounted) await ApiFeedback.show(context, error.toString());
     }
   }
 
@@ -1213,31 +1380,15 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                           'party_size': passengers.length,
                           'passengers': passengers,
                           if (affiliate.isNotEmpty) 'affiliate_code': affiliate,
-                          'booking_mode': action == 'agent' ? 'agent' : 'pay',
+                          'booking_mode': 'pre_reservation',
                         },
                         _token!,
                       );
                       if (!mounted) return;
-                      final payment = result['payment_intent'];
-                      final number =
-                          result['reservation']['reservation_number'];
-                      await showDialog<void>(
-                        context: context,
-                        builder: (ctx) => AlertDialog(
-                          title: Text('Reserva $number'),
-                          content: SelectableText(
-                            payment == null
-                                ? 'Pré-reserva cadastrada.'
-                                : 'Pagamento pendente.\n${action == "pix" ? payment["qr_code"] : payment["checkout_url"]}\nA confirmação depende do provedor.',
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(ctx),
-                              child: const Text('Fechar'),
-                            ),
-                          ],
-                        ),
+                      final reservation = Map<String, dynamic>.from(
+                        result['reservation'] as Map,
                       );
+                      await _openTourismPaymentDialog(reservation);
                       if (mounted) await _load();
                     },
                   )
@@ -1520,28 +1671,8 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
   }
 
   Future<void> _payReservation(Map<String, dynamic> reservation) async {
-    if (_token == null) return;
-    try {
-      await _api.postAuthorized(
-        '/tourism/reservations/${reservation['id']}/pay',
-        {},
-        _token!,
-      );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Pagamento confirmado. Reserva garantida.'),
-          ),
-        );
-      }
-      _load();
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Não foi possível pagar a reserva: $error')),
-        );
-      }
-    }
+    await _openTourismPaymentDialog(reservation);
+    if (mounted) await _load();
   }
 
   Future<void> _createStaffReservation() async {
@@ -1881,18 +2012,23 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
             title: Text(r['offer_name']?.toString() ?? 'Passeio'),
             subtitle: Text(
               '${r['reservation_number'] ?? r['id']} · ${r['customer_name'] ?? 'Cliente'}\n'
-              '${r['scheduled_date']} · ${r['status']} · ${r['party_size']} pessoa(s)\n'
-              'Valor confirmado: R\$ ${r['agreed_amount'] ?? 0}',
+              '${r['scheduled_date']} · ${r['party_size']} pessoa(s)\n'
+              'Pagamento: ${r['payment_status'] == 'paid'
+                  ? 'pago'
+                  : r['payment_mode'] == 'partial'
+                  ? 'parcial'
+                  : 'pendente'} · '
+              'Saldo: R\$ ${(((r['agreed_amount'] as num?) ?? 0) - ((r['amount_paid'] as num?) ?? 0)).toStringAsFixed(2)}',
             ),
             isThreeLine: true,
             trailing: r['status'] == 'pending_whatsapp'
                 ? widget.managementMode
                       ? TextButton(
                           onPressed: () => _confirmReservation(r),
-                          child: const Text('Confirmar'),
+                          child: const Text('Definir valor'),
                         )
                       : null
-                : r['status'] == 'pending_payment' && !widget.managementMode
+                : r['status'] == 'pending_payment'
                 ? FilledButton(
                     onPressed: () => _payReservation(r),
                     child: const Text('Pagar'),

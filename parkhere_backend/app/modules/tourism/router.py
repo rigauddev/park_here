@@ -124,7 +124,10 @@ class ReservationCreate(BaseModel):
     customer_cpf: str | None = Field(default=None, max_length=14)
     customer_user_id: str | None = None
     departure_id: str | None = None
-    booking_mode: str = Field(default="agent", pattern=r"^(agent|pay|waitlist)$")
+    booking_mode: str = Field(
+        default="agent",
+        pattern=r"^(agent|pay|waitlist|pre_reservation)$",
+    )
     payment_method: str = Field(default="pix", pattern=r"^(pix|credit_card|debit_card|in_person)$")
     passengers: list[dict] = Field(default_factory=list, max_length=100)
     affiliate_code: str | None = Field(default=None, max_length=40)
@@ -718,8 +721,14 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
     capacity = departure.capacity if departure else offer.capacity_per_day
     if used + data.party_size > capacity and data.booking_mode != "waitlist":
         raise HTTPException(status_code=409, detail="Não há vagas para esta data")
-    initial_status = "waitlist" if data.booking_mode == "waitlist" else ("pending_payment" if data.booking_mode == "pay" else "pending_whatsapp")
-    agreed_amount = offer.price * data.party_size if data.booking_mode == "pay" else 0
+    payment_requested = data.booking_mode in {"pay", "pre_reservation"}
+    initial_status = "waitlist" if data.booking_mode == "waitlist" else (
+        "pending_payment" if payment_requested else "pending_whatsapp"
+    )
+    # A pre-reservation made by staff has its commercial total defined, but no
+    # provider request exists until the staff explicitly chooses the payment
+    # mode on the next step.
+    agreed_amount = offer.price * data.party_size if payment_requested else 0
     short_number = f"SH-{secrets.token_hex(4).upper()}"
     answers = {**data.answers, "booking_mode": data.booking_mode, "passengers": data.passengers}
     commission_base = offer.price * data.party_size
@@ -730,7 +739,8 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
     row = TourismReservation(tenant_id=unit.tenant_id, unit_id=unit.id, offer_id=offer.id,
         customer_user_id=customer_id, seller_id=current_user.id if is_staff else None, scheduled_date=scheduled_date, departure_id=departure.id if departure else None, party_size=data.party_size,
         answers=json.dumps(answers), status=initial_status,
-        agreed_amount=agreed_amount, payment_mode="full" if data.booking_mode == "pay" else None,
+        agreed_amount=agreed_amount,
+        payment_mode="full" if data.booking_mode == "pay" else None,
         reservation_number=short_number,
         fleet_id=departure.fleet_id if departure else offer.fleet_id,
         affiliate_code=data.affiliate_code, affiliate_commission_amount=affiliate_amount if data.affiliate_code else 0,
@@ -870,9 +880,14 @@ async def create_tourism_payment_intent(
         raise HTTPException(status_code=409, detail="Reserva não está aguardando pagamento")
     if reservation.agreed_amount <= 0:
         raise HTTPException(status_code=422, detail="Defina o valor da reserva antes de gerar pagamento")
+    pending_amount = round(max(0, (reservation.agreed_amount or 0) - (reservation.amount_paid or 0)), 2)
+    requested_amount = round(data.amount if data.amount is not None else pending_amount, 2)
+    if requested_amount <= 0 or requested_amount > pending_amount:
+        raise HTTPException(status_code=422, detail="Valor de pagamento inválido para esta reserva")
     reservation.status = "pending_payment"
+    reservation.payment_mode = "partial" if requested_amount < pending_amount else "full"
     intent = await _create_tourism_payment_intent(
-        db, reservation, method=data.method, amount=data.amount
+        db, reservation, method=data.method, amount=requested_amount
     )
     await db.commit()
     return _payment_intent_payload(intent)
