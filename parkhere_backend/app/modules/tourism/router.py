@@ -14,7 +14,12 @@ from app.modules.users.models.user_model import User
 from app.modules.users.models.user_model_role_enum import UserRoleEnum
 from app.modules.partners.models import PartnerProfile
 from app.modules.partners.operator_service_assignment_models import OperatorServiceAssignment
-from .models import TourismDeparture, TourismTripStop, TourismReservationParticipant
+from .models import (
+    TourismDeparture,
+    TourismTripStop,
+    TourismReservationParticipant,
+    TourismPaymentIntent,
+)
 from .models import (
     TourismFleetItem,
     TourismFuelLog,
@@ -131,6 +136,11 @@ class ReservationPayment(BaseModel):
     amount: float | None = Field(default=None, gt=0)
 
 
+class TourismPaymentIntentCreate(BaseModel):
+    method: str = Field(pattern=r"^(pix|credit_card|debit_card|in_person)$")
+    amount: float | None = Field(default=None, gt=0)
+
+
 class ReservationParticipantsAppend(BaseModel):
     passengers: list[dict] = Field(min_length=1, max_length=100)
     affiliate_code: str | None = Field(default=None, max_length=40)
@@ -209,6 +219,56 @@ def _participant_payload(row: TourismReservationParticipant) -> dict:
         "payment_status": row.payment_status, "seller_id": row.seller_id,
         "affiliate_code": row.affiliate_code, "promotion_code": row.promotion_code,
     }
+
+
+def _payment_intent_payload(row: TourismPaymentIntent) -> dict:
+    return {
+        "id": row.id,
+        "status": row.status,
+        "is_simulated": row.provider == "mock",
+        "provider": row.provider,
+        "method": row.method,
+        "amount": row.amount,
+        "currency": row.currency,
+        "external_reference": row.external_reference,
+        "qr_code": row.qr_code,
+        "checkout_url": row.checkout_url,
+        "reservation_id": row.reservation_id,
+    }
+
+
+async def _create_tourism_payment_intent(
+    db: AsyncSession,
+    reservation: TourismReservation,
+    *,
+    method: str,
+    amount: float | None = None,
+) -> TourismPaymentIntent:
+    """Persist a request; only a provider webhook can settle it in production."""
+    if settings.PAYMENT_PROVIDER not in {"mock", "mercado_pago"}:
+        raise HTTPException(status_code=503, detail="Provedor de pagamento não configurado")
+    pending_amount = round(max(0, (reservation.agreed_amount or 0) - (reservation.amount_paid or 0)), 2)
+    requested_amount = round(amount if amount is not None else pending_amount, 2)
+    if requested_amount <= 0 or requested_amount > pending_amount:
+        raise HTTPException(status_code=422, detail="Valor de pagamento inválido para esta reserva")
+    reference = f"tourism:{reservation.id}:{secrets.token_hex(8)}"
+    row = TourismPaymentIntent(
+        reservation_id=reservation.id,
+        tenant_id=reservation.tenant_id,
+        provider=settings.PAYMENT_PROVIDER,
+        method=method,
+        amount=requested_amount,
+        external_reference=reference,
+        qr_code=f"SERVICEHUB-PIX-{reservation.reservation_number}" if settings.PAYMENT_PROVIDER == "mock" and method == "pix" else None,
+        checkout_url=(
+            f"https://pay.servicehub.test/tourism/{reservation.id}?intent={reference}"
+            if settings.PAYMENT_PROVIDER == "mock" and method in {"credit_card", "debit_card"}
+            else None
+        ),
+    )
+    db.add(row)
+    await db.flush()
+    return row
 
 
 def _reservation_payload(
@@ -643,6 +703,11 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
         affiliate_code=data.affiliate_code, promotion_code=data.promotion_code,
     ) for passenger in passengers]
     db.add_all(participant_rows)
+    payment_intent = None
+    if data.booking_mode == "pay":
+        payment_intent = await _create_tourism_payment_intent(
+            db, row, method="pix", amount=agreed_amount
+        )
     await db.commit(); await db.refresh(row)
     customer_name = getattr(customer, "name", None) or "Cliente"
     message = (
@@ -651,19 +716,12 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
         f"Reserva ServiceHub: {short_number}."
     )
     phone = ''.join(ch for ch in (unit.whatsapp_phone or '') if ch.isdigit())
-    payment_intent = None
-    if data.booking_mode == "pay":
-        payment_intent = {
-            "status": "requires_payment",
-            "is_simulated": settings.PAYMENT_PROVIDER == "mock",
-            "methods": ["pix", "credit_card", "debit_card", "in_person"],
-            "qr_code": f"SERVICEHUB-PIX-{short_number}" if settings.PAYMENT_PROVIDER == "mock" else None,
-            "checkout_url": f"https://pay.servicehub.test/tourism/{row.id}" if settings.PAYMENT_PROVIDER == "mock" else None,
-            "amount": agreed_amount,
-            "currency": "BRL",
-            "reservation_id": row.id,
-        }
-    return {"reservation": _reservation_payload(row, offer, customer, participant_rows), "whatsapp_url": f"https://wa.me/{phone}?text={urllib.parse.quote(message)}" if phone else None, "message": message, "payment_intent": payment_intent}
+    return {
+        "reservation": _reservation_payload(row, offer, customer, participant_rows),
+        "whatsapp_url": f"https://wa.me/{phone}?text={urllib.parse.quote(message)}" if phone else None,
+        "message": message,
+        "payment_intent": _payment_intent_payload(payment_intent) if payment_intent else None,
+    }
 
 
 @router.get("/reservations")
@@ -725,17 +783,58 @@ async def append_reservation_participants(
     reservation.agreed_amount = (reservation.agreed_amount or 0) + sum(row.payment_amount for row in rows)
     reservation.status = "pending_payment"
     reservation.payment_status = "partial" if reservation.payment_status == "paid" else "pending"
+    payment_intent = await _create_tourism_payment_intent(
+        db,
+        reservation,
+        method="pix",
+        amount=sum(row.payment_amount for row in rows),
+    )
     await db.commit(); await db.refresh(reservation)
     participants = await _participants_for_reservations(db, [reservation.id])
     return {
         "reservation": _reservation_payload(reservation, offer, customer, participants.get(reservation.id, [])),
         "payment_intent": {
-            "status": "requires_payment", "amount": sum(row.payment_amount for row in rows),
-            "currency": "BRL", "methods": ["pix", "credit_card"],
+            **_payment_intent_payload(payment_intent),
             "participant_ids": [row.id for row in rows],
         },
         "message": "Passageiros incluídos. O pagamento permanece aguardando confirmação.",
     }
+
+
+@router.post("/reservations/{reservation_id}/payment-intents", status_code=201)
+async def create_tourism_payment_intent(
+    reservation_id: str,
+    data: TourismPaymentIntentCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Create a provider payment request without accepting card data or confirming it."""
+    reservation = await db.scalar(select(TourismReservation).where(
+        TourismReservation.id == reservation_id
+    ).with_for_update())
+    if reservation is None:
+        raise HTTPException(status_code=404, detail="Reserva não encontrada")
+    is_staff = current_user.role in {
+        UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN,
+    }
+    if current_user.role == UserRoleEnum.CUSTOMER:
+        if reservation.customer_user_id != current_user.id:
+            raise HTTPException(status_code=403, detail="Reserva não pertence ao usuário")
+    elif is_staff:
+        if current_user.role != UserRoleEnum.SUPER_ADMIN:
+            await _unit_for_user(db, reservation.unit_id, current_user)
+    else:
+        raise HTTPException(status_code=403, detail="Perfil não pode solicitar pagamento")
+    if reservation.status not in {"pending_whatsapp", "pending_payment"}:
+        raise HTTPException(status_code=409, detail="Reserva não está aguardando pagamento")
+    if reservation.agreed_amount <= 0:
+        raise HTTPException(status_code=422, detail="Defina o valor da reserva antes de gerar pagamento")
+    reservation.status = "pending_payment"
+    intent = await _create_tourism_payment_intent(
+        db, reservation, method=data.method, amount=data.amount
+    )
+    await db.commit()
+    return _payment_intent_payload(intent)
 
 
 @router.get("/sales")

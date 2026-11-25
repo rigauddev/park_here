@@ -122,6 +122,33 @@ class TourismReservationParticipant(BaseModel):
     paid_at = Column(DateTime(timezone=True), nullable=True)
 
 
+class TourismPaymentIntent(BaseModel):
+    """Provider-neutral payment request for a tourism reservation.
+
+    This is intentionally separate from ``payment_transactions``, whose
+    foreign key is a parking reservation.  It allows tourism to keep the same
+    idempotent/confirmed-by-provider contract without pretending it is a
+    parking payment.
+    """
+
+    __tablename__ = "tourism_payment_intents"
+    reservation_id = Column(
+        String(36), ForeignKey("tourism_reservations.id"), nullable=False, index=True
+    )
+    tenant_id = Column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    provider = Column(String(40), nullable=False, default="mock")
+    method = Column(String(30), nullable=False)
+    status = Column(String(30), nullable=False, default="requires_payment")
+    amount = Column(Float, nullable=False, default=0)
+    currency = Column(String(3), nullable=False, default="BRL")
+    external_reference = Column(String(120), nullable=False, unique=True, index=True)
+    provider_payment_id = Column(String(120), nullable=True, index=True)
+    qr_code = Column(Text, nullable=True)
+    checkout_url = Column(String(500), nullable=True)
+    proof_url = Column(String(500), nullable=True)
+    confirmed_at = Column(DateTime(timezone=True), nullable=True)
+
+
 class TourismFleetItem(BaseModel):
     __tablename__ = "tourism_fleet"
     tenant_id = Column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)

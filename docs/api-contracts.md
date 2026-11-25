@@ -1809,8 +1809,7 @@ perder a autoria da venda nem a comissão correspondente.
 - `POST /tourism/reservations/{id}/participants` é exclusivo da equipe da
   agência. Recebe `passengers` (nome, data de nascimento, CPF e telefone) e
   `affiliate_code` opcional. O endpoint valida a capacidade antes de incluir
-  as pessoas e devolve `payment_intent` com o valor pendente e os métodos
-  disponíveis (`pix` e `credit_card`).
+  as pessoas e devolve um `payment_intent` persistido com o valor pendente.
 - A inclusão não confirma cobrança. Enquanto o provedor de pagamento não
   retornar confirmação autenticada, a reserva permanece em
   `pending_payment` e os passageiros ficam com `payment_status: pending`.
@@ -1819,11 +1818,23 @@ perder a autoria da venda nem a comissão correspondente.
   `answers.passengers` permanecem legíveis para compatibilidade.
 
 Ao criar uma reserva com `booking_mode: "pay"`, a resposta retorna
-`payment_intent` com `status: "requires_payment"`, `amount`, `currency`,
-`methods`, `qr_code` e `checkout_url` quando disponíveis. O app não chama um
-endpoint de confirmação diretamente. Em homologação (`PAYMENT_PROVIDER=mock`)
-os dados são claramente identificados como simulados; com Mercado Pago a
-reserva só muda para `confirmed` após a confirmação autenticada do provedor.
+`payment_intent` com `id`, `status: "requires_payment"`, `provider`, `method`,
+`amount`, `currency`, `external_reference`, `qr_code` e `checkout_url` quando
+disponíveis. O app não chama um endpoint de confirmação diretamente.
+
+`POST /tourism/reservations/{id}/payment-intents` permite ao cliente dono da
+reserva ou à equipe autorizada gerar uma nova intenção, com:
+
+```json
+{"method":"pix","amount":220.0}
+```
+
+`amount` é opcional e, se informado, não pode ultrapassar o saldo pendente.
+O endpoint nunca recebe PAN ou CVV, cria um registro em
+`tourism_payment_intents` e devolve a mesma estrutura de intenção. Em
+homologação (`PAYMENT_PROVIDER=mock`) os dados são claramente identificados
+como simulados; com Mercado Pago a reserva só muda para `confirmed` após a
+confirmação autenticada do provedor/webhook.
 
 ### Saídas e lotação por embarcação
 
