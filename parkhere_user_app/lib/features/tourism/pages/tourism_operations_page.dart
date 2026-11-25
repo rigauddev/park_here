@@ -76,6 +76,20 @@ class _TourismOperationsPageState extends State<TourismOperationsPage> {
                     ),
                   );
                 }),
+              const SizedBox(height: 12),
+              if (!{
+                'checked_in',
+                'completed',
+                'cancelled',
+              }.contains(reservation['status']))
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    Navigator.pop(sheetContext);
+                    await _addParticipants(reservation);
+                  },
+                  icon: const Icon(Icons.person_add_alt_1_outlined),
+                  label: const Text('Incluir passageiros nesta reserva'),
+                ),
               FilledButton(
                 onPressed: () => Navigator.pop(sheetContext),
                 child: const Text('Fechar'),
@@ -85,6 +99,163 @@ class _TourismOperationsPageState extends State<TourismOperationsPage> {
         ),
       ),
     );
+  }
+
+  Future<void> _addParticipants(Map<String, dynamic> reservation) async {
+    final fields = <List<TextEditingController>>[
+      [
+        TextEditingController(),
+        TextEditingController(),
+        TextEditingController(),
+      ],
+    ];
+    final result = await showDialog<List<Map<String, String>>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(
+            'Incluir passageiros · ${reservation['reservation_number'] ?? ''}',
+          ),
+          content: SizedBox(
+            width: 620,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Os novos passageiros ficam aguardando pagamento até a confirmação do provedor.',
+                  ),
+                  const SizedBox(height: 12),
+                  ...fields.asMap().entries.map((entry) {
+                    final item = entry.value;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          SizedBox(
+                            width: 210,
+                            child: TextField(
+                              controller: item[0],
+                              decoration: InputDecoration(
+                                labelText: 'Passageiro ${entry.key + 1}',
+                              ),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 150,
+                            child: TextField(
+                              controller: item[1],
+                              keyboardType: TextInputType.datetime,
+                              decoration: const InputDecoration(
+                                labelText: 'Nascimento',
+                              ),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 140,
+                            child: TextField(
+                              controller: item[2],
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'CPF',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () => setDialogState(
+                        () => fields.add([
+                          TextEditingController(),
+                          TextEditingController(),
+                          TextEditingController(),
+                        ]),
+                      ),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Adicionar passageiro'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final values = fields
+                    .map(
+                      (item) => {
+                        'name': item[0].text.trim(),
+                        'birth_date': item[1].text.trim(),
+                        'cpf': item[2].text.trim(),
+                      },
+                    )
+                    .toList();
+                if (values.any(
+                  (item) => item.values.any((value) => value.isEmpty),
+                )) {
+                  ScaffoldMessenger.of(dialogContext).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Preencha nome, nascimento e CPF de todos os passageiros.',
+                      ),
+                    ),
+                  );
+                  return;
+                }
+                Navigator.pop(dialogContext, values);
+              },
+              child: const Text('Gerar pagamento'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result == null) return;
+    final token = (await LocalStorageService().getTokens())['access'];
+    if (token == null) return;
+    try {
+      final response = await _api.postAuthorized(
+        '/tourism/reservations/${reservation['id']}/participants',
+        {'passengers': result},
+        token,
+      );
+      if (!mounted) return;
+      final intent = Map<String, dynamic>.from(
+        response['payment_intent'] as Map? ?? {},
+      );
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Pagamento aguardando confirmação'),
+          content: Text(
+            'Valor dos novos passageiros: R\$ ${((intent['amount'] as num?) ?? 0).toStringAsFixed(2)}. PIX e cartão serão processados pela integração de pagamento.',
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Entendi'),
+            ),
+          ],
+        ),
+      );
+      _refresh();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Não foi possível incluir passageiros: $error')),
+      );
+    }
   }
 
   Future<void> _checkin(Map<String, dynamic> reservation) async {

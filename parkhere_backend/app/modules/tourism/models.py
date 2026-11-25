@@ -84,6 +84,27 @@ class TourismReservation(BaseModel):
             return {}
 
 
+class TourismReservationParticipant(BaseModel):
+    """Pessoa vinculada a uma reserva turística.
+
+    A reserva pode receber passageiros vendidos por operadores diferentes.  A
+    tabela evita que essa informação fique escondida no JSON de ``answers`` e
+    permite conciliar pagamento e comissão por passageiro.
+    """
+
+    __tablename__ = "tourism_reservation_participants"
+    reservation_id = Column(String(36), ForeignKey("tourism_reservations.id"), nullable=False, index=True)
+    name = Column(String(160), nullable=False)
+    birth_date = Column(Date, nullable=True)
+    cpf = Column(String(14), nullable=True, index=True)
+    phone = Column(String(30), nullable=True)
+    payment_amount = Column(Float, nullable=False, default=0)
+    payment_status = Column(String(24), nullable=False, default="pending")
+    seller_id = Column(String(36), ForeignKey("users.id"), nullable=True, index=True)
+    affiliate_code = Column(String(40), nullable=True, index=True)
+    paid_at = Column(DateTime(timezone=True), nullable=True)
+
+
 class TourismFleetItem(BaseModel):
     __tablename__ = "tourism_fleet"
     tenant_id = Column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)

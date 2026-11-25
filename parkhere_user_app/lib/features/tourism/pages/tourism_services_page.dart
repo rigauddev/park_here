@@ -460,8 +460,11 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                     if (staff)
                       TextField(
                         controller: customerId,
+                        keyboardType: TextInputType.number,
                         decoration: const InputDecoration(
-                          labelText: 'ID do cliente cadastrado',
+                          labelText: 'CPF do titular cadastrado',
+                          helperText:
+                              'Usado para associar a reserva ao cliente.',
                         ),
                       ),
                     TextField(
@@ -552,7 +555,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
         'passengers': values.$4,
         if (values.$5.isNotEmpty) 'affiliate_code': values.$5,
         'booking_mode': values.$3,
-        if (staff) 'customer_user_id': customerId.text.trim(),
+        if (staff) 'customer_cpf': customerId.text.trim(),
       }, _token!);
       if (!mounted) return;
       final url = result['whatsapp_url']?.toString();

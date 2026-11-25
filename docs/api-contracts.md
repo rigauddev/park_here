@@ -1799,3 +1799,21 @@ afiliados/operadores e receita líquida do módulo turístico.
 O relatório `GET /tourism/commissions/report` aceita filtros opcionais `start` e `end` (datas do passeio) e inclui o nome do vendedor nas linhas pagas. No dashboard, `tourism_insights.operators` e `.affiliates` agrupam quantidade e valor das reservas pagas no período.
 
 A operação consulta `GET /tourism/offers/{offer_id}/departures/{dia}/stops` para obter as etapas registradas e usa POST na mesma rota com `{"label":"Ilha das Pedras"}` para registrar o ponto atual. A escrita exige embarque iniciado na saída. Operadores precisam estar vinculados à unidade. O registro representa a posição informada pela equipe.
+
+### Passageiros e pagamento pendente em turismo
+
+Os passageiros são persistidos individualmente em `tourism_reservation_participants`.
+Isso permite que operadores diferentes adicionem passageiros à mesma reserva sem
+perder a autoria da venda nem a comissão correspondente.
+
+- `POST /tourism/reservations/{id}/participants` é exclusivo da equipe da
+  agência. Recebe `passengers` (nome, data de nascimento, CPF e telefone) e
+  `affiliate_code` opcional. O endpoint valida a capacidade antes de incluir
+  as pessoas e devolve `payment_intent` com o valor pendente e os métodos
+  disponíveis (`pix` e `credit_card`).
+- A inclusão não confirma cobrança. Enquanto o provedor de pagamento não
+  retornar confirmação autenticada, a reserva permanece em
+  `pending_payment` e os passageiros ficam com `payment_status: pending`.
+- `GET /tourism/reservations` passa a retornar a lista de passageiros com o
+  respectivo estado de pagamento e vendedor. Dados das reservas antigas em
+  `answers.passengers` permanecem legíveis para compatibilidade.
