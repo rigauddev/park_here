@@ -7,15 +7,19 @@ import 'tourism_operations_page.dart';
 import 'tourism_fleet_page.dart';
 import 'tourism_reservation_page.dart';
 
+part 'tourism_sales_widgets.dart';
+
 /// Catálogo e operação do módulo de serviços turísticos.
 /// O catálogo é separado do módulo de guia/afiliados: o parceiro publica
 /// passeios, recebe uma pré-reserva e confirma o valor antes do pagamento.
 class TourismServicesPage extends StatefulWidget {
   final bool managementMode;
+  final bool salesMode;
   final String? initialUnitId;
   const TourismServicesPage({
     super.key,
     this.managementMode = false,
+    this.salesMode = false,
     this.initialUnitId,
   });
 
@@ -37,7 +41,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
   List<Map<String, dynamic>> _fleet = [];
   List<Map<String, dynamic>> _inventory = [];
   DateTime _calendarMonth = DateTime(DateTime.now().year, DateTime.now().month);
-  DateTime? _selectedDate;
+  DateTime? _selectedDate = DateTime.now();
   Map<String, int> _calendarAvailability = {};
   final Map<String, Map<String, int>> _offerAvailability = {};
   Map<String, dynamic>? _selectedOffer;
@@ -57,9 +61,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
       _token = (await LocalStorageService().getTokens())['access'];
       if (_token == null) throw Exception('Sessão expirada.');
       if (widget.managementMode) {
-        final profile = Map<String, dynamic>.from(
-          await _api.getAuthorized('/partners/me', _token!) as Map,
-        );
+        final profile = await _api.getAuthorizedMap('/partners/me', _token!);
         _isManager =
             profile['role'] == 'partner_manager' ||
             profile['role'] == 'super_admin';
@@ -71,9 +73,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
       } else {
         _isManager = false;
         try {
-          final profile = Map<String, dynamic>.from(
-            await _api.getAuthorized('/partners/me', _token!) as Map,
-          );
+          final profile = await _api.getAuthorizedMap('/partners/me', _token!);
           _canGenerateAffiliateLink =
               profile['service_type'] == 'tour_guide' ||
               (profile['service_types'] as List<dynamic>? ?? []).contains(
@@ -84,10 +84,12 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
         }
       }
       _units = (await _api.getAuthorized(
-        '/tourism/units',
+        widget.managementMode ? '/tourism/units?mine=true' : '/tourism/units',
         _token!,
       )).cast<Map<String, dynamic>>();
-      _selected = _selected == null
+      _selected = _units.isEmpty
+          ? null
+          : _selected == null
           ? (_units.isEmpty
                 ? null
                 : _units.firstWhere(
@@ -105,21 +107,24 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
         )).cast<Map<String, dynamic>>();
         _selectedOffer = _offers.isEmpty ? null : _offers.first;
         await _loadCalendarAvailability();
-        _fleet = (await _api.getAuthorized(
-          '/tourism/units/${_selected!['id']}/fleet',
-          _token!,
-        )).cast<Map<String, dynamic>>();
-        if (widget.managementMode) {
-          _inventory = (await _api.getAuthorized(
-            '/tourism/units/${_selected!['id']}/inventory',
+        if (!widget.salesMode) {
+          _fleet = (await _api.getAuthorized(
+            '/tourism/units/${_selected!['id']}/fleet',
             _token!,
           )).cast<Map<String, dynamic>>();
+          if (widget.managementMode) {
+            _inventory = (await _api.getAuthorized(
+              '/tourism/units/${_selected!['id']}/inventory',
+              _token!,
+            )).cast<Map<String, dynamic>>();
+          }
         }
       }
-      _reservations = (await _api.getAuthorized(
-        '/tourism/reservations',
-        _token!,
-      )).cast<Map<String, dynamic>>();
+      if (!widget.salesMode)
+        _reservations = (await _api.getAuthorized(
+          '/tourism/reservations',
+          _token!,
+        )).cast<Map<String, dynamic>>();
     } catch (e) {
       _error = e.toString();
     }
@@ -188,7 +193,18 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
           _selectedDate != null && _dayKey(_selectedDate!) == _dayKey(date);
       cells.add(
         InkWell(
-          onTap: () => setState(() => _selectedDate = date),
+          onTap:
+              date.isBefore(
+                DateTime.now().copyWith(
+                  hour: 0,
+                  minute: 0,
+                  second: 0,
+                  millisecond: 0,
+                  microsecond: 0,
+                ),
+              )
+              ? null
+              : () => setState(() => _selectedDate = date),
           borderRadius: BorderRadius.circular(10),
           child: Container(
             margin: const EdgeInsets.all(2),
@@ -271,7 +287,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
               crossAxisCount: 7,
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              childAspectRatio: 1.25,
+              mainAxisExtent: 55,
               children: cells,
             ),
             if (_selectedDate != null)
@@ -282,7 +298,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
               ),
-            if (_selectedDate != null)
+            if (!widget.salesMode && _selectedDate != null)
               Wrap(
                 spacing: 6,
                 runSpacing: 4,
@@ -312,12 +328,19 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
     DateTime month,
   ) async {
     if (_token == null) return {};
-    final response = await _api.getAuthorized(
+    final response = await _api.getAuthorizedMap(
       '/tourism/offers/${offer['id']}/availability?month=${month.month}&year=${month.year}',
       _token!,
     );
-    final raw = Map<String, dynamic>.from(response as Map);
-    return raw.map((key, value) => MapEntry(key, (value as num).toInt()));
+    final days = DateTime(month.year, month.month + 1, 0).day;
+    return {
+      for (var day = 1; day <= days; day++)
+        _dayKey(DateTime(month.year, month.month, day)):
+            ((response[_dayKey(DateTime(month.year, month.month, day))] ??
+                        offer['capacity_per_day'])
+                    as num)
+                .toInt(),
+    };
   }
 
   Future<void> _createReservation(
@@ -325,12 +348,14 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
     bool staff = false,
   }) async {
     if (_token == null) return;
-    final date = await showDatePicker(
-      context: context,
-      firstDate: DateTime.now(),
-      lastDate: DateTime.now().add(const Duration(days: 365)),
-      initialDate: DateTime.now().add(const Duration(days: 1)),
-    );
+    final date =
+        (staff ? _selectedDate : null) ??
+        await showDatePicker(
+          context: context,
+          firstDate: DateTime.now(),
+          lastDate: DateTime.now().add(const Duration(days: 365)),
+          initialDate: DateTime.now().add(const Duration(days: 1)),
+        );
     if (date == null || !mounted) return;
     final availability = await _availability(offer, date);
     final remaining =
@@ -865,32 +890,75 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                   Text(offer['description'].toString()),
                 ],
                 const SizedBox(height: 14),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: () => widget.managementMode
-                          ? _createReservation(offer, staff: true)
-                          : _openReservation(offer),
-                      icon: const Icon(Icons.schedule),
-                      label: const Text('Pré-reserva'),
-                    ),
-                    FilledButton.icon(
-                      onPressed: () => widget.managementMode
-                          ? _createReservation(offer, staff: true)
-                          : _openReservation(offer),
-                      icon: const Icon(Icons.calendar_month),
-                      label: const Text('Reserva'),
-                    ),
-                    if (_canGenerateAffiliateLink)
+                if (widget.salesMode && available != null)
+                  _PassengerSale(
+                    key: ValueKey((offer['id'], _dayKey(_selectedDate!))),
+                    available: available,
+                    submit: (passengers, affiliate, action) async {
+                      final result = await _api.postAuthorized(
+                        '/tourism/reservations',
+                        {
+                          'offer_id': offer['id'],
+                          'scheduled_date': _selectedDate!.toIso8601String(),
+                          'party_size': passengers.length,
+                          'passengers': passengers,
+                          'customer_cpf': passengers.first['cpf'],
+                          if (affiliate.isNotEmpty) 'affiliate_code': affiliate,
+                          'booking_mode': action == 'agent' ? 'agent' : 'pay',
+                        },
+                        _token!,
+                      );
+                      if (!mounted) return;
+                      final payment = result['payment'];
+                      final number =
+                          result['reservation']['reservation_number'];
+                      await showDialog<void>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: Text('Reserva $number'),
+                          content: SelectableText(
+                            payment == null
+                                ? 'Pré-reserva cadastrada.'
+                                : 'Pagamento pendente. Ambiente de simulação.\n${action == "pix" ? payment["pix_qr_code"] : payment["payment_url"]}',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              child: const Text('Fechar'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (mounted) await _load();
+                    },
+                  )
+                else
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
                       OutlinedButton.icon(
-                        onPressed: () => _generateAffiliateLink(offer),
-                        icon: const Icon(Icons.share_outlined),
-                        label: const Text('Link de afiliado'),
+                        onPressed: () => widget.managementMode
+                            ? _createReservation(offer, staff: true)
+                            : _openReservation(offer),
+                        icon: const Icon(Icons.schedule),
+                        label: const Text('Pré-reserva'),
                       ),
-                  ],
-                ),
+                      FilledButton.icon(
+                        onPressed: () => widget.managementMode
+                            ? _createReservation(offer, staff: true)
+                            : _openReservation(offer),
+                        icon: const Icon(Icons.calendar_month),
+                        label: const Text('Reserva'),
+                      ),
+                      if (_canGenerateAffiliateLink)
+                        OutlinedButton.icon(
+                          onPressed: () => _generateAffiliateLink(offer),
+                          icon: const Icon(Icons.share_outlined),
+                          label: const Text('Link de afiliado'),
+                        ),
+                    ],
+                  ),
               ],
             ),
           ),
@@ -1002,12 +1070,9 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
   Future<void> _showCommissionReport() async {
     if (_token == null || _selected == null) return;
     try {
-      final report = Map<String, dynamic>.from(
-        await _api.getAuthorized(
-              '/tourism/commissions/report?unit_id=${_selected!['id']}',
-              _token!,
-            )
-            as Map,
+      final report = await _api.getAuthorizedMap(
+        '/tourism/commissions/report?unit_id=${_selected!['id']}',
+        _token!,
       );
       if (!mounted) return;
       final totalReservations = report['total_reservations'] ?? 0;
@@ -1063,12 +1128,9 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
     );
     if (code == null || code.isEmpty || !mounted) return;
     try {
-      final result = Map<String, dynamic>.from(
-        await _api.getAuthorized(
-              '/tourism/offers/${offer['id']}/affiliate-link?affiliate_code=${Uri.encodeQueryComponent(code)}',
-              _token!,
-            )
-            as Map,
+      final result = await _api.getAuthorizedMap(
+        '/tourism/offers/${offer['id']}/affiliate-link?affiliate_code=${Uri.encodeQueryComponent(code)}',
+        _token!,
       );
       if (!mounted) return;
       final whatsapp = result['whatsapp_url']?.toString();
@@ -1286,7 +1348,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
         ),
       );
     }
-    if (widget.managementMode && _selected != null) {
+    if (widget.managementMode && !widget.salesMode && _selected != null) {
       children.add(
         Card(
           child: Padding(
@@ -1319,7 +1381,51 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
       children.add(
         LayoutBuilder(
           builder: (context, constraints) {
-            final calendar = _buildAvailabilityCalendar(context);
+            final calendar = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildAvailabilityCalendar(context),
+                if (widget.salesMode)
+                  Card(
+                    child: Column(
+                      children: [
+                        ListTile(
+                          title: Text('Passeios do dia'),
+                          trailing: Text('${_offers.length} passeios'),
+                        ),
+                        for (final offer in _offers)
+                          ListTile(
+                            selected: _selectedOffer?['id'] == offer['id'],
+                            selectedTileColor: Theme.of(
+                              context,
+                            ).colorScheme.primaryContainer,
+                            leading: (offer['photos'] as List? ?? []).isEmpty
+                                ? const Icon(Icons.tour)
+                                : SizedBox(
+                                    width: 64,
+                                    height: 48,
+                                    child: Image.network(
+                                      offer['photos'][0],
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) =>
+                                          const Icon(Icons.landscape),
+                                    ),
+                                  ),
+                            title: Text(offer['name']),
+                            subtitle: Text(
+                              'R\$ ${(offer['price'] as num? ?? 0).toStringAsFixed(2)} · ${_offerAvailability[offer['id']]?[_dayKey(_selectedDate!)] ?? '—'} vagas',
+                            ),
+                            onTap: () => setState(() {
+                              _selectedOffer = offer;
+                              _calendarAvailability =
+                                  _offerAvailability[offer['id']] ?? {};
+                            }),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            );
             final detail = _referenceOfferPanel(context);
             if (constraints.maxWidth >= 900) {
               return Row(
@@ -1340,7 +1446,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
       children.add(const SizedBox(height: 12));
     }
     children.add(const SizedBox(height: 16));
-    for (final offer in _offers) {
+    for (final offer in widget.salesMode ? <Map<String, dynamic>>[] : _offers) {
       final price = (offer['price'] as num?)?.toDouble() ?? 0;
       final selectedAvailable =
           _selectedDate == null || _selectedOffer?['id'] != offer['id']
@@ -1455,7 +1561,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
         ),
       );
     }
-    if (_reservations.isNotEmpty) {
+    if (_reservations.isNotEmpty && !widget.salesMode) {
       children.add(const Divider(height: 32));
       children.add(
         Text(
@@ -1490,10 +1596,34 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
         ),
       );
     }
+    if (widget.salesMode && !_loading && _error == null) {
+      return DefaultTabController(
+        length: 2,
+        child: Scaffold(
+          appBar: AppBar(
+            title: const Text('Turismo · Reservas'),
+            bottom: TabBar(
+              tabs: [
+                const Tab(text: 'Calendário de passeios'),
+                Tab(text: _isManager ? 'Relatórios' : 'Minhas vendas'),
+              ],
+            ),
+          ),
+          body: TabBarView(
+            children: [
+              ListView(padding: const EdgeInsets.all(16), children: children),
+              _TourSalesReport(_token!, _isManager),
+            ],
+          ),
+        ),
+      );
+    }
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          widget.managementMode
+          widget.salesMode
+              ? 'Reservas de passeios'
+              : widget.managementMode
               ? 'Gestão de serviços turísticos'
               : 'Passeios e experiências',
         ),

@@ -1,7 +1,7 @@
 import json
 import urllib.parse
 import secrets
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -101,6 +101,7 @@ class ReservationCreate(BaseModel):
     scheduled_date: datetime
     party_size: int = Field(default=1, ge=1)
     answers: dict = Field(default_factory=dict)
+    customer_cpf: str | None = Field(default=None, max_length=14)
     customer_user_id: str | None = None
     booking_mode: str = Field(default="agent", pattern=r"^(agent|pay|waitlist)$")
     passengers: list[dict] = Field(default_factory=list, max_length=100)
@@ -206,8 +207,10 @@ async def _unit_for_user(db: AsyncSession, unit_id: str, user: User) -> TourismU
 
 
 @router.get("/units")
-async def list_units(city: str | None = Query(default=None), db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+async def list_units(city: str | None = Query(default=None), mine: bool = False, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     stmt = select(TourismUnit).where(TourismUnit.is_active.is_(True))
+    if current_user.role in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR} and mine:
+        stmt = stmt.where(TourismUnit.tenant_id == current_user.tenant_id)
     if city: stmt = stmt.where(func.lower(TourismUnit.city) == city.strip().lower())
     return [_unit_payload(row) for row in (await db.scalars(stmt.order_by(TourismUnit.name))).all()]
 
@@ -409,16 +412,18 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
     is_staff = current_user.role in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN}
     if current_user.role != UserRoleEnum.CUSTOMER and not is_staff:
         raise HTTPException(status_code=403, detail="Perfil não pode criar reservas")
-    offer = await db.scalar(select(TourismOffer).where(TourismOffer.id == data.offer_id, TourismOffer.is_active.is_(True)))
+    offer = await db.scalar(select(TourismOffer).where(TourismOffer.id == data.offer_id, TourismOffer.is_active.is_(True)).with_for_update())
     if offer is None: raise HTTPException(status_code=404, detail="Passeio não encontrado")
     unit = await _unit_for_user(db, offer.unit_id, current_user)
     customer_id = current_user.id
     if is_staff:
-        if not data.customer_user_id:
+        if not data.customer_user_id and not data.customer_cpf:
             raise HTTPException(status_code=422, detail="Informe o cliente da reserva")
-        customer = await db.scalar(select(User).where(User.id == data.customer_user_id))
+        cpf = "".join(ch for ch in (data.customer_cpf or "") if ch.isdigit())
+        identifier = User.id == data.customer_user_id if data.customer_user_id else func.replace(func.replace(User.cpf, ".", ""), "-", "") == cpf
+        customer = await db.scalar(select(User).where(identifier, User.role == UserRoleEnum.CUSTOMER, User.is_active.is_(True)))
         if customer is None:
-            raise HTTPException(status_code=404, detail="Cliente não encontrado")
+            raise HTTPException(status_code=404, detail="Cliente não encontrado. Informe o CPF cadastrado do titular no primeiro passageiro.")
         customer_id = customer.id
     scheduled_date = data.scheduled_date.date()
     used = int(await db.scalar(select(func.coalesce(func.sum(TourismReservation.party_size), 0)).where(
@@ -436,12 +441,12 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
     affiliate_amount = affiliate_value if unit.affiliate_commission_type == "fixed" else commission_base * affiliate_value / 100
     operator_amount = operator_value if unit.operator_commission_type == "fixed" else commission_base * operator_value / 100
     row = TourismReservation(tenant_id=unit.tenant_id, unit_id=unit.id, offer_id=offer.id,
-        customer_user_id=customer_id, scheduled_date=scheduled_date, party_size=data.party_size,
+        customer_user_id=customer_id, seller_id=current_user.id if is_staff else None, scheduled_date=scheduled_date, party_size=data.party_size,
         answers=json.dumps(answers), status=initial_status,
         agreed_amount=agreed_amount, payment_mode="full" if data.booking_mode == "pay" else None,
         reservation_number=short_number, fleet_id=offer.fleet_id,
-        affiliate_code=data.affiliate_code, affiliate_commission_amount=affiliate_amount,
-        operator_commission_amount=operator_amount)
+        affiliate_code=data.affiliate_code, affiliate_commission_amount=affiliate_amount if data.affiliate_code else 0,
+        operator_commission_amount=operator_amount if is_staff else 0)
     db.add(row); await db.commit(); await db.refresh(row)
     customer_name = getattr(current_user, "name", None) or getattr(current_user, "firt_name", None) or "Cliente"
     message = (
@@ -474,9 +479,28 @@ async def list_reservations(db: AsyncSession = Depends(get_db), current_user: Us
     return [_reservation_payload(row, offer, customer) for row, offer, customer in (await db.execute(stmt)).all()]
 
 
+@router.get("/sales")
+async def tourism_sales(db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    if current_user.role not in {UserRoleEnum.OPERATOR, UserRoleEnum.PARTNER_MANAGER}:
+        raise HTTPException(status_code=403, detail="Acesso exclusivo da equipe da agência")
+    stmt = (select(TourismReservation, TourismOffer.name, User.name)
+            .join(TourismOffer, TourismOffer.id == TourismReservation.offer_id)
+            .outerjoin(User, User.id == TourismReservation.seller_id)
+            .where(TourismReservation.tenant_id == current_user.tenant_id)
+            .order_by(TourismReservation.scheduled_date.desc()))
+    if current_user.role == UserRoleEnum.OPERATOR:
+        stmt = stmt.where(TourismReservation.seller_id == current_user.id)
+    return [{"number": r.reservation_number, "date": r.scheduled_date, "offer": offer,
+             "seller": seller, "passengers": r.party_size, "status": r.status,
+             "payment": r.payment_status, "amount": r.agreed_amount}
+            for r, offer, seller in (await db.execute(stmt)).all()]
+
+
 @router.get("/commissions/report")
 async def commissions_report(
     unit_id: str | None = Query(default=None),
+    start: date | None = None,
+    end: date | None = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -484,17 +508,23 @@ async def commissions_report(
         raise HTTPException(status_code=403, detail="Relatório disponível apenas para gestores")
     stmt = select(TourismReservation).where(
         TourismReservation.tenant_id == current_user.tenant_id,
+        TourismReservation.payment_status == "paid",
         TourismReservation.status.in_(["confirmed", "checked_in", "completed"]),
     )
     if unit_id:
         stmt = stmt.where(TourismReservation.unit_id == unit_id)
+    if start:
+        stmt = stmt.where(TourismReservation.scheduled_date >= start)
+    if end:
+        stmt = stmt.where(TourismReservation.scheduled_date <= end)
+    sellers = dict((await db.execute(select(User.id, User.name).where(User.tenant_id == current_user.tenant_id))).all())
     rows = (await db.scalars(stmt.order_by(TourismReservation.scheduled_date.desc()))).all()
     return {
         "total_reservations": len(rows),
         "company_total": sum(max(0, (row.agreed_amount or 0) - (row.affiliate_commission_amount or 0) - (row.operator_commission_amount or 0)) for row in rows),
         "affiliate_total": sum(row.affiliate_commission_amount or 0 for row in rows),
         "operator_total": sum(row.operator_commission_amount or 0 for row in rows),
-        "items": [{"reservation_number": row.reservation_number, "scheduled_date": row.scheduled_date.isoformat(),
+        "items": [{"seller_name": sellers.get(row.seller_id), "reservation_number": row.reservation_number, "scheduled_date": row.scheduled_date.isoformat(),
                    "amount": row.agreed_amount, "affiliate_code": row.affiliate_code,
                    "affiliate_commission": row.affiliate_commission_amount,
                    "operator_commission": row.operator_commission_amount} for row in rows],

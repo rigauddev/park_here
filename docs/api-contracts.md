@@ -1788,3 +1788,12 @@ afiliados/operadores e receita líquida do módulo turístico.
 # Escalas de unidades turísticas
 
 `POST /partners/shifts` e `POST /partners/shifts/suggest` aceitam `service_type: "tourism_company"` (ou `tourism`), `tourism_unit_id` e não exigem `parking_id`. A unidade deve pertencer ao tenant do gestor e o operador deve estar associado a ela em `operator_service_assignments`. A resposta de escala inclui `tourism_unit_id`, preservando `parking_id` para o módulo de estacionamento e `rental_company_id` para locação.
+
+### Vendas da agência e navegação operacional
+
+`GET /partners/me` inclui o booleano `requires_shift` do usuário autenticado.
+`GET /tourism/units?mine=true` limita o catálogo da equipe à sua agência.
+`POST /tourism/reservations` aceita `customer_cpf` no atendimento da equipe como alternativa ao ID do cliente cadastrado. O servidor registra o vendedor autenticado. Reservas antigas preservam a autoria desconhecida.
+`GET /tourism/sales` retorna uma lista com número da reserva, data, passeio, vendedor, participantes, situação da reserva, situação do pagamento e valor acordado. O gestor vê a agência e o operador recebe apenas suas vendas. O valor acordado pode incluir valores ainda a receber.
+
+O relatório `GET /tourism/commissions/report` aceita filtros opcionais `start` e `end` (datas do passeio) e inclui o nome do vendedor nas linhas pagas. No dashboard, `tourism_insights.operators` e `.affiliates` agrupam quantidade e valor das reservas pagas no período.

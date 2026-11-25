@@ -9,6 +9,7 @@ class TourismOperationsPage extends StatefulWidget {
 }
 
 class _TourismOperationsPageState extends State<TourismOperationsPage> {
+  String? _selectedOfferId;
   final _api = ApiService();
   Future<List<Map<String, dynamic>>>? _future;
 
@@ -169,6 +170,18 @@ class _TourismOperationsPageState extends State<TourismOperationsPage> {
                 date.month == now.month &&
                 date.day == now.day;
           }).toList();
+          final offers = {
+            for (final row in today)
+              if (row['offer_id'] is String)
+                row['offer_id'] as String:
+                    row['offer_name']?.toString() ?? 'Passeio',
+          };
+          final selected = offers.containsKey(_selectedOfferId)
+              ? _selectedOfferId
+              : offers.keys.firstOrNull;
+          final manifest = today
+              .where((row) => row['offer_id'] == selected)
+              .toList();
           final people = today.fold<int>(
             0,
             (sum, item) => sum + ((item['party_size'] as num?)?.toInt() ?? 0),
@@ -228,13 +241,32 @@ class _TourismOperationsPageState extends State<TourismOperationsPage> {
                   ],
                 ),
                 const SizedBox(height: 16),
-                const _RouteCard(),
+                if (offers.isNotEmpty)
+                  DropdownButtonFormField<String>(
+                    key: ValueKey(selected),
+                    initialValue: selected,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Passeio do dia',
+                    ),
+                    items: [
+                      for (final e in offers.entries)
+                        DropdownMenuItem(
+                          value: e.key,
+                          child: Text(e.value, overflow: TextOverflow.ellipsis),
+                        ),
+                    ],
+                    onChanged: (id) => setState(() => _selectedOfferId = id),
+                  ),
+                if (offers.isNotEmpty) const _RouteCard(),
                 const SizedBox(height: 12),
                 LayoutBuilder(
                   builder: (context, constraints) {
                     final wide = constraints.maxWidth > 650;
-                    final itinerary = const _ItineraryCard();
-                    final participants = _ParticipantsCard(count: people);
+                    final itinerary = _ItineraryCard(reservations: manifest);
+                    final participants = _ParticipantsCard(
+                      reservations: manifest,
+                    );
                     return wide
                         ? Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -269,7 +301,7 @@ class _TourismOperationsPageState extends State<TourismOperationsPage> {
                     ),
                   )
                 else
-                  ...reservations.map(
+                  ...manifest.map(
                     (item) => _ReservationCard(
                       item: item,
                       onPassengers: () => _showPassengers(item),
@@ -385,7 +417,7 @@ class _RouteCard extends StatelessWidget {
               top: 14,
               child: Chip(
                 avatar: Icon(Icons.circle, size: 10, color: Colors.green),
-                label: Text('Ao vivo'),
+                label: Text('Trajeto ilustrativo'),
               ),
             ),
           ],
@@ -447,7 +479,8 @@ class _RoutePainter extends CustomPainter {
 }
 
 class _ItineraryCard extends StatelessWidget {
-  const _ItineraryCard();
+  final List<Map<String, dynamic>> reservations;
+  const _ItineraryCard({required this.reservations});
   @override
   Widget build(BuildContext context) => Card(
     child: Padding(
@@ -455,33 +488,26 @@ class _ItineraryCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Itinerário do passeio',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          Text(
+            'Andamento do passeio',
+            style: Theme.of(context).textTheme.titleMedium,
           ),
-          const SizedBox(height: 8),
-          ...[
-            '08:00 · Embarque',
-            '08:30 · Navegação',
-            '09:00 · Parada',
-            '10:30 · Retorno',
-            '11:20 · Desembarque',
-          ].asMap().entries.map(
-            (entry) => ListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
+          for (final row in reservations)
+            ListTile(
               leading: Icon(
-                entry.key < 2
-                    ? Icons.check_circle
-                    : Icons.radio_button_unchecked,
-                color: entry.key < 2 ? Colors.green : Colors.blue,
+                row['checkin_at'] == null
+                    ? Icons.schedule
+                    : Icons.directions_boat,
               ),
-              title: Text(entry.value),
+              title: Text(row['reservation_number'] ?? 'Reserva'),
               subtitle: Text(
-                entry.key == 0 ? 'Porto Central' : 'Próxima etapa',
+                row['checkin_at'] == null
+                    ? 'Aguardando embarque'
+                    : 'Embarque registrado · ${DateTime.tryParse(row['checkin_at'])?.toLocal() ?? ''}',
               ),
             ),
-          ),
+          if (reservations.isEmpty)
+            const Text('Sem embarques para acompanhar.'),
         ],
       ),
     ),
@@ -489,8 +515,8 @@ class _ItineraryCard extends StatelessWidget {
 }
 
 class _ParticipantsCard extends StatelessWidget {
-  final int count;
-  const _ParticipantsCard({required this.count});
+  final List<Map<String, dynamic>> reservations;
+  const _ParticipantsCard({required this.reservations});
   @override
   Widget build(BuildContext context) => Card(
     child: Padding(
@@ -498,32 +524,15 @@ class _ParticipantsCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Participantes',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          Text('Participantes', style: Theme.of(context).textTheme.titleMedium),
+          for (final row in reservations)
+            for (final person
+                in (row['passengers'] as List? ?? []).whereType<Map>())
+              ListTile(
+                leading: const Icon(Icons.person_outline),
+                title: Text(person['name']?.toString() ?? 'Passageiro'),
+                subtitle: Text(row['reservation_number'] ?? ''),
               ),
-              IconButton(onPressed: () {}, icon: const Icon(Icons.qr_code_2)),
-            ],
-          ),
-          Text('$count participante(s) confirmado(s)'),
-          const SizedBox(height: 8),
-          ...['Ana Carvalho', 'Bruno Martins', 'Camila Souza'].map(
-            (name) => ListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.person_outline),
-              title: Text(name),
-              trailing: const Chip(label: Text('Check-in')),
-            ),
-          ),
-          OutlinedButton.icon(
-            onPressed: () {},
-            icon: const Icon(Icons.person_add_alt_1),
-            label: const Text('Adicionar participante'),
-          ),
         ],
       ),
     ),

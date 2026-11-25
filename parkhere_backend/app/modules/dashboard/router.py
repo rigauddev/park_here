@@ -235,6 +235,7 @@ async def partner_dashboard(
                 "paid_revenue": 0.0,
                 "average_ticket": 0.0,
             }
+        sellers = dict((await db.execute(select(User.id, User.name).where(User.tenant_id == current_user.tenant_id))).all())
         tourism_query = (
             select(TourismReservation, TourismOffer, User)
             .join(TourismOffer, TourismOffer.id == TourismReservation.offer_id)
@@ -250,6 +251,15 @@ async def partner_dashboard(
             if key is None:
                 continue
             amount = float(reservation.agreed_amount or 0) if reservation.payment_status == "paid" else 0.0
+            if reservation.payment_status == "paid" and reservation.status not in {"cancelled", "expired"}:
+                for group, identifier, name in (
+                    ("operators", reservation.seller_id, sellers.get(reservation.seller_id)),
+                    ("affiliates", reservation.affiliate_code, reservation.affiliate_code),
+                ):
+                    if identifier:
+                        entry = tourism_insights.setdefault(group, {}).setdefault(identifier, {"name": name, "count": 0, "amount": 0})
+                        entry["count"] += 1
+                        entry["amount"] += amount
             unit = by_unit[key]
             unit["reservations"] += 1
             unit["paid_revenue"] += amount
@@ -315,6 +325,7 @@ async def partner_dashboard(
         },
         "units": list(by_unit.values()),
         "service_breakdown": service_breakdown,
+        "only_tourism": bool(by_unit) and all(str(k).startswith("tourism:") for k in by_unit),
         "tourism_insights": tourism_insights,
         "additional_services": list(extra_services.values()),
         "convenience": {

@@ -728,6 +728,7 @@ async def get_my_partner_profile(
     return {
         "tenant_id": current_user.tenant_id,
         "role": current_user.role.value,
+        "requires_shift": current_user.requires_shift,
         "permissions": _user_permissions(current_user),
         "available_operator_permissions": OPERATOR_PERMISSION_LABELS,
         "user_email": current_user.email,

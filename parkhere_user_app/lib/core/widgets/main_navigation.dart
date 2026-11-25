@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/account/pages/vehicles_page.dart';
@@ -79,23 +79,10 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
   late _MainArea _selectedArea;
   int _servicesInitialIndex = 0;
   int _adminSection = 0;
+  GlobalKey<NavigatorState> _nestedKey = GlobalKey<NavigatorState>();
   bool _menuExpanded = true;
-  DateTime? _lastBackPress;
   bool _operatorHasShiftToday = false;
   bool _cashPromptShown = false;
-
-  Future<bool> _handleBack() async {
-    final now = DateTime.now();
-    if (_lastBackPress == null ||
-        now.difference(_lastBackPress!) > const Duration(seconds: 2)) {
-      _lastBackPress = now;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Pressione voltar novamente para sair.')),
-      );
-      return false;
-    }
-    return true;
-  }
 
   @override
   void initState() {
@@ -109,6 +96,12 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
   Future<void> _loadOperatorShiftAccess() async {
     if (!ref.read(authProvider).isOperator) return;
     try {
+      final profile = await ref.read(partnerProfileProvider.future);
+      if (!mounted) return;
+      if (!profile.requiresShift) {
+        setState(() => _operatorHasShiftToday = true);
+        return;
+      }
       final token = ref.read(authProvider).accessToken;
       Map<String, dynamic> session = const {'open': false};
       if (token != null) {
@@ -278,20 +271,22 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
         _selectedArea == _MainArea.financial) {
       _selectedArea = _MainArea.map;
     }
-    final page = Navigator(
-      key: ValueKey(
-        '${_selectedArea.name}:$_servicesInitialIndex:$_adminSection',
-      ),
-      onGenerateRoute: (_) => MaterialPageRoute<void>(
-        builder: (_) => _pageFor(
-          _selectedArea,
-          isPartner,
-          isPartnerOwner,
-          isGuide,
-          isAdmin,
-          isOperator,
-          _operatorHasShiftToday,
-          _adminSection,
+    final nestedKey = _nestedKey;
+    final page = NavigatorPopHandler<void>(
+      onPopWithResult: (_) => nestedKey.currentState?.pop(),
+      child: Navigator(
+        key: nestedKey,
+        onGenerateRoute: (_) => MaterialPageRoute<void>(
+          builder: (_) => _pageFor(
+            _selectedArea,
+            isPartner,
+            isPartnerOwner,
+            isGuide,
+            isAdmin,
+            isOperator,
+            _operatorHasShiftToday,
+            _adminSection,
+          ),
         ),
       ),
     );
@@ -329,211 +324,197 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
     );
 
     if (isWebLayout) {
-      return PopScope(
-        canPop: false,
-        onPopInvokedWithResult: (_, __) async {
-          if (await _handleBack()) SystemNavigator.pop();
-        },
-        child: Scaffold(
-          appBar: topBar,
-          body: Row(
-            children: [
-              _WebMenu(
-                expanded: _menuExpanded,
-                selectedArea: _selectedArea,
-                isPartner: isPartner,
-                isPartnerOwner: isPartnerOwner,
-                isGuide: isGuide,
-                isAdmin: isAdmin,
-                isOperator: isOperator,
-                operatorHasShiftToday: _operatorHasShiftToday,
-                serviceUnits: serviceUnits,
-                onSelected: _selectArea,
-              ),
-              const VerticalDivider(width: 1),
-              Expanded(child: page),
-            ],
-          ),
+      return Scaffold(
+        appBar: topBar,
+        body: Row(
+          children: [
+            _WebMenu(
+              expanded: _menuExpanded,
+              selectedArea: _selectedArea,
+              isPartner: isPartner,
+              isPartnerOwner: isPartnerOwner,
+              isGuide: isGuide,
+              isAdmin: isAdmin,
+              isOperator: isOperator,
+              operatorHasShiftToday: _operatorHasShiftToday,
+              serviceUnits: serviceUnits,
+              onSelected: _selectArea,
+            ),
+            const VerticalDivider(width: 1),
+            Expanded(child: page),
+          ],
         ),
       );
     }
 
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (_, __) async {
-        if (await _handleBack()) SystemNavigator.pop();
-      },
-      child: Scaffold(
-        appBar: topBar,
-        drawer: _MobileDrawer(
-          isPartner: isPartner,
-          isPartnerOwner: isPartnerOwner,
-          isGuide: isGuide,
-          isAdmin: isAdmin,
-          isOperator: isOperator,
-          operatorHasShiftToday: _operatorHasShiftToday,
-          serviceUnits: serviceUnits,
-          convenienceEnabled:
-              partnerProfile?.hasFeature('convenience_management') ?? false,
-          onSelected: (area, [serviceTabIndex]) {
-            Navigator.pop(context);
-            _selectArea(area, serviceTabIndex);
-          },
+    return Scaffold(
+      appBar: topBar,
+      drawer: _MobileDrawer(
+        isPartner: isPartner,
+        isPartnerOwner: isPartnerOwner,
+        isGuide: isGuide,
+        isAdmin: isAdmin,
+        isOperator: isOperator,
+        operatorHasShiftToday: _operatorHasShiftToday,
+        serviceUnits: serviceUnits,
+        convenienceEnabled:
+            partnerProfile?.hasFeature('convenience_management') ?? false,
+        onSelected: (area, [serviceTabIndex]) {
+          Navigator.pop(context);
+          _selectArea(area, serviceTabIndex);
+        },
+      ),
+      body: Row(
+        children: [
+          if (!_menuExpanded)
+            _WebMenu(
+              expanded: false,
+              selectedArea: _selectedArea,
+              isPartner: isPartner,
+              isPartnerOwner: isPartnerOwner,
+              isGuide: isGuide,
+              isAdmin: isAdmin,
+              isOperator: isOperator,
+              operatorHasShiftToday: _operatorHasShiftToday,
+              serviceUnits: serviceUnits,
+              onSelected: _selectArea,
+            ),
+          Expanded(child: page),
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _mobileIndexFor(
+          _selectedArea,
+          isPartner,
+          isPartnerOwner,
+          isGuide,
+          isAdmin,
+          isOperator,
+          _operatorHasShiftToday,
         ),
-        body: Row(
-          children: [
-            if (!_menuExpanded)
-              _WebMenu(
-                expanded: false,
-                selectedArea: _selectedArea,
-                isPartner: isPartner,
-                isPartnerOwner: isPartnerOwner,
-                isGuide: isGuide,
-                isAdmin: isAdmin,
-                isOperator: isOperator,
-                operatorHasShiftToday: _operatorHasShiftToday,
-                serviceUnits: serviceUnits,
-                onSelected: _selectArea,
-              ),
-            Expanded(child: page),
+        onDestinationSelected: (index) {
+          _selectArea(
+            _areaForMobileIndex(
+              index,
+              isPartner,
+              isPartnerOwner,
+              isGuide,
+              isAdmin,
+              isOperator,
+              _operatorHasShiftToday,
+            ),
+            isAdmin ? index : null,
+          );
+        },
+        destinations: [
+          if (isAdmin) ...[
+            const NavigationDestination(
+              icon: Icon(Icons.dashboard_outlined),
+              label: 'Visão geral',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.business_outlined),
+              label: 'Parceiros',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.people_outline),
+              label: 'Clientes',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.approval_outlined),
+              label: 'Aprovações',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.payments_outlined),
+              label: 'Taxas',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.extension_outlined),
+              label: 'Módulos',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.admin_panel_settings_outlined),
+              label: 'Permissões',
+            ),
           ],
-        ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _mobileIndexFor(
-            _selectedArea,
-            isPartner,
-            isPartnerOwner,
-            isGuide,
-            isAdmin,
-            isOperator,
-            _operatorHasShiftToday,
-          ),
-          onDestinationSelected: (index) {
-            setState(() {
-              if (isAdmin) _adminSection = index;
-              _selectedArea = _areaForMobileIndex(
-                index,
-                isPartner,
-                isPartnerOwner,
-                isGuide,
-                isAdmin,
-                isOperator,
-                _operatorHasShiftToday,
-              );
-            });
-          },
-          destinations: [
-            if (isAdmin) ...[
-              const NavigationDestination(
-                icon: Icon(Icons.dashboard_outlined),
-                label: 'Visão geral',
-              ),
-              const NavigationDestination(
-                icon: Icon(Icons.business_outlined),
-                label: 'Parceiros',
-              ),
-              const NavigationDestination(
-                icon: Icon(Icons.people_outline),
-                label: 'Clientes',
-              ),
-              const NavigationDestination(
-                icon: Icon(Icons.approval_outlined),
-                label: 'Aprovações',
-              ),
-              const NavigationDestination(
-                icon: Icon(Icons.payments_outlined),
-                label: 'Taxas',
-              ),
-              const NavigationDestination(
-                icon: Icon(Icons.extension_outlined),
-                label: 'Módulos',
-              ),
-              const NavigationDestination(
-                icon: Icon(Icons.admin_panel_settings_outlined),
-                label: 'Permissões',
-              ),
-            ],
-            if (!isAdmin && isOperator && !_operatorHasShiftToday) ...[
-              const NavigationDestination(
-                icon: Icon(Icons.calendar_month_outlined),
-                selectedIcon: Icon(Icons.calendar_month),
-                label: 'Escala',
-              ),
-              const NavigationDestination(
-                icon: Icon(Icons.person_outline),
-                selectedIcon: Icon(Icons.person),
-                label: 'Perfil',
-              ),
-              const NavigationDestination(
-                icon: Icon(Icons.account_balance_wallet_outlined),
-                selectedIcon: Icon(Icons.account_balance_wallet),
-                label: 'Repasse',
-              ),
-            ],
-            if (!isAdmin && isPartner && (isPartnerOwner || isGuide))
-              const NavigationDestination(
-                icon: Icon(Icons.business_center_outlined),
-                selectedIcon: Icon(Icons.business_center),
-                label: 'Gestão',
-              ),
-            if (!isAdmin &&
-                isPartner &&
-                (!isOperator || _operatorHasShiftToday))
-              NavigationDestination(
-                icon: const Icon(Icons.local_parking_outlined),
-                selectedIcon: const Icon(Icons.local_parking),
-                label: isGuide ? 'Estacionamentos' : 'Serviços',
-              )
-            else if (!isAdmin && !isPartner)
-              const NavigationDestination(
-                icon: Icon(Icons.widgets_outlined),
-                selectedIcon: Icon(Icons.widgets),
-                label: 'Serviços',
-              ),
-            if (!isAdmin &&
-                isPartner &&
-                !isGuide &&
-                (!isOperator || _operatorHasShiftToday))
-              const NavigationDestination(
-                icon: Icon(Icons.confirmation_number_outlined),
-                selectedIcon: Icon(Icons.confirmation_number),
-                label: 'Reservas',
-              ),
-            if (!isAdmin && !isPartner)
-              const NavigationDestination(
-                icon: Icon(Icons.map_outlined),
-                selectedIcon: Icon(Icons.map),
-                label: 'Mapa',
-              ),
-            if (!isAdmin && !isPartner)
-              const NavigationDestination(
-                icon: Icon(Icons.confirmation_number_outlined),
-                selectedIcon: Icon(Icons.confirmation_number),
-                label: 'Reservas',
-              ),
-            if (!isAdmin && (!isPartner || isGuide))
-              const NavigationDestination(
-                icon: Icon(Icons.person_outline),
-                selectedIcon: Icon(Icons.person),
-                label: 'Perfil',
-              ),
-            if (!isAdmin && isPartner && isPartnerOwner && !isGuide)
-              const NavigationDestination(
-                icon: Icon(Icons.lock_outline),
-                selectedIcon: Icon(Icons.lock),
-                label: 'Financeiro',
-              ),
-            if (!isAdmin &&
-                isPartner &&
-                !isGuide &&
-                (!isOperator || _operatorHasShiftToday))
-              const NavigationDestination(
-                icon: Icon(Icons.person_outline),
-                selectedIcon: Icon(Icons.person),
-                label: 'Perfil',
-              ),
+          if (!isAdmin && isOperator && !_operatorHasShiftToday) ...[
+            const NavigationDestination(
+              icon: Icon(Icons.calendar_month_outlined),
+              selectedIcon: Icon(Icons.calendar_month),
+              label: 'Escala',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.person_outline),
+              selectedIcon: Icon(Icons.person),
+              label: 'Perfil',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.account_balance_wallet_outlined),
+              selectedIcon: Icon(Icons.account_balance_wallet),
+              label: 'Repasse',
+            ),
           ],
-        ),
+          if (!isAdmin && isPartner && (isPartnerOwner || isGuide))
+            const NavigationDestination(
+              icon: Icon(Icons.business_center_outlined),
+              selectedIcon: Icon(Icons.business_center),
+              label: 'Gestão',
+            ),
+          if (!isAdmin && isPartner && (!isOperator || _operatorHasShiftToday))
+            NavigationDestination(
+              icon: const Icon(Icons.local_parking_outlined),
+              selectedIcon: const Icon(Icons.local_parking),
+              label: isGuide ? 'Estacionamentos' : 'Serviços',
+            )
+          else if (!isAdmin && !isPartner)
+            const NavigationDestination(
+              icon: Icon(Icons.widgets_outlined),
+              selectedIcon: Icon(Icons.widgets),
+              label: 'Serviços',
+            ),
+          if (!isAdmin &&
+              isPartner &&
+              !isGuide &&
+              (!isOperator || _operatorHasShiftToday))
+            const NavigationDestination(
+              icon: Icon(Icons.confirmation_number_outlined),
+              selectedIcon: Icon(Icons.confirmation_number),
+              label: 'Reservas',
+            ),
+          if (!isAdmin && !isPartner)
+            const NavigationDestination(
+              icon: Icon(Icons.map_outlined),
+              selectedIcon: Icon(Icons.map),
+              label: 'Mapa',
+            ),
+          if (!isAdmin && !isPartner)
+            const NavigationDestination(
+              icon: Icon(Icons.confirmation_number_outlined),
+              selectedIcon: Icon(Icons.confirmation_number),
+              label: 'Reservas',
+            ),
+          if (!isAdmin && (!isPartner || isGuide))
+            const NavigationDestination(
+              icon: Icon(Icons.person_outline),
+              selectedIcon: Icon(Icons.person),
+              label: 'Perfil',
+            ),
+          if (!isAdmin && isPartner && isPartnerOwner && !isGuide)
+            const NavigationDestination(
+              icon: Icon(Icons.lock_outline),
+              selectedIcon: Icon(Icons.lock),
+              label: 'Financeiro',
+            ),
+          if (!isAdmin &&
+              isPartner &&
+              !isGuide &&
+              (!isOperator || _operatorHasShiftToday))
+            const NavigationDestination(
+              icon: Icon(Icons.person_outline),
+              selectedIcon: Icon(Icons.person),
+              label: 'Perfil',
+            ),
+        ],
       ),
     );
   }
@@ -562,8 +543,10 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
           final units =
               ref.read(partnerProfileProvider).asData?.value.serviceUnits ??
               const <PartnerServiceUnit>[];
-          if (units.isEmpty && isPartnerOwner) {
-            return const PartnerManagementHomePage();
+          if (units.isEmpty) {
+            return const Center(
+              child: Text("Aguardando unidades do parceiro."),
+            );
           }
           if (!units.any((unit) => unit.serviceType == 'parking') &&
               units.any(
@@ -571,7 +554,7 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
                     unit.serviceType == 'tourism_company' ||
                     unit.serviceType == 'tourism',
               )) {
-            return const TourismServicesPage(managementMode: true);
+            return const TourismOperationsPage();
           }
           return const PartnerParkingMapPage();
         }
@@ -589,8 +572,10 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
           final units =
               ref.read(partnerProfileProvider).asData?.value.serviceUnits ??
               const <PartnerServiceUnit>[];
-          if (units.isEmpty && isPartnerOwner) {
-            return const PartnerManagementHomePage();
+          if (units.isEmpty) {
+            return const Center(
+              child: Text("Aguardando unidades do parceiro."),
+            );
           }
           if (!units.any((unit) => unit.serviceType == 'parking') &&
               units.any(
@@ -598,7 +583,10 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
                     unit.serviceType == 'tourism_company' ||
                     unit.serviceType == 'tourism',
               )) {
-            return const TourismOperationsPage();
+            return const TourismServicesPage(
+              managementMode: true,
+              salesMode: true,
+            );
           }
           return const PartnerReservationsPage();
         }
@@ -662,9 +650,9 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
           unitName: unit?.name ?? 'Campos',
         );
       case _MainArea.tourismManagement:
-        return const TourismServicesPage(managementMode: true);
-      case _MainArea.tourismReservations:
         return const TourismOperationsPage();
+      case _MainArea.tourismReservations:
+        return const TourismServicesPage(managementMode: true, salesMode: true);
     }
   }
 
@@ -677,7 +665,10 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
     bool isOperator,
     bool operatorHasShiftToday,
   ) {
-    if (isAdmin) return _adminSection.clamp(0, 7);
+    if (isAdmin) return _adminSection.clamp(0, 6);
+    if (area == _MainArea.tourismReservations)
+      return isPartnerOwner ? 2 : (operatorHasShiftToday ? 1 : 0);
+    if (area == _MainArea.tourismManagement) return isPartnerOwner ? 1 : 0;
     if (isGuide) return area == _MainArea.map ? 1 : 0;
     if (isOperator && !operatorHasShiftToday) {
       switch (area) {
@@ -798,7 +789,7 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       case 0:
         return isPartner ? _MainArea.management : _MainArea.services;
       case 1:
-        return isPartner ? _MainArea.services : _MainArea.map;
+        return _MainArea.map;
       case 2:
         if (isPartner) {
           final units =
@@ -824,7 +815,25 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
   }
 
   void _selectArea(_MainArea area, [int? serviceTabIndex]) {
+    final previous = (_selectedArea, _servicesInitialIndex, _adminSection);
+    if (area == _selectedArea &&
+        (serviceTabIndex == null || serviceTabIndex == _servicesInitialIndex))
+      return;
+    ModalRoute.of(context)?.addLocalHistoryEntry(
+      LocalHistoryEntry(
+        onRemove: () {
+          if (!mounted) return;
+          setState(() {
+            _selectedArea = previous.$1;
+            _servicesInitialIndex = previous.$2;
+            _adminSection = previous.$3;
+            _nestedKey = GlobalKey<NavigatorState>();
+          });
+        },
+      ),
+    );
     setState(() {
+      _nestedKey = GlobalKey<NavigatorState>();
       _selectedArea = area;
       if (ref.read(authProvider).role == 'super_admin' &&
           serviceTabIndex != null) {

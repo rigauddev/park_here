@@ -64,6 +64,7 @@ class TourismReservation(BaseModel):
     status = Column(String(30), nullable=False, default="pending_whatsapp")
     whatsapp_sent_at = Column(DateTime(timezone=True), nullable=True)
     confirmed_at = Column(DateTime(timezone=True), nullable=True)
+    seller_id = Column(String(36), ForeignKey("users.id"), nullable=True, index=True)
     confirmed_by_id = Column(String(36), ForeignKey("users.id"), nullable=True)
     # Número curto para comunicação com o cliente; o UUID continua sendo a chave interna.
     reservation_number = Column(String(20), nullable=True, unique=True, index=True)

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/services/api_service.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../models/partner_profile_model.dart';
 import '../models/managed_parking_model.dart';
@@ -270,7 +271,9 @@ class _FinancialDashboardViewState
     final summaryAsync = ref.watch(
       partnerFilteredFinancialSummaryProvider(params),
     );
-    final reservationsAsync = ref.watch(partnerFinancialReportProvider);
+    final reservationsAsync = widget.serviceTypes.contains('parking')
+        ? ref.watch(partnerFinancialReportProvider)
+        : const AsyncData<List<PartnerReservationSummary>>([]);
     final entriesAsync = ref.watch(partnerFinancialEntriesProvider(params));
     final costCentersAsync = ref.watch(partnerCostCentersProvider);
     // Finance is shared by every service.  Only query the legacy parking
@@ -308,6 +311,73 @@ class _FinancialDashboardViewState
                       ),
                     ),
                   ),
+                  if (widget.serviceTypes.contains('tourism_company'))
+                    IconButton(
+                      tooltip: 'Relatório de comissões',
+                      icon: const Icon(Icons.percent),
+                      onPressed: () async {
+                        final token = ref.read(authProvider).accessToken;
+                        if (token == null) return;
+                        try {
+                          final query = Uri(
+                            queryParameters: {
+                              if (params.startDate != null)
+                                'start': params.startDate,
+                              if (params.endDate != null) 'end': params.endDate,
+                            },
+                          ).query;
+                          final report = await ApiService().getAuthorizedMap(
+                            '/tourism/commissions/report?$query',
+                            token,
+                          );
+                          if (!context.mounted) return;
+                          await showDialog<void>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: const Text('Comissões de turismo'),
+                              content: SingleChildScrollView(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    for (final (key, label) in [
+                                      ('company_total', 'Empresa'),
+                                      ('operator_total', 'Operadores'),
+                                      ('affiliate_total', 'Afiliados'),
+                                    ])
+                                      Text(
+                                        '$label · R\$ ${(report[key] as num).toStringAsFixed(2)}',
+                                      ),
+                                    const Divider(),
+                                    for (final r in report['items'])
+                                      ListTile(
+                                        contentPadding: EdgeInsets.zero,
+                                        title: Text(
+                                          r['reservation_number'] ?? 'Reserva',
+                                        ),
+                                        subtitle: Text(
+                                          '${r['seller_name'] ?? "Sem operador"} · R\$ ${r['operator_commission']}\nAfiliado ${r['affiliate_code'] ?? "—"} · R\$ ${r['affiliate_commission']}',
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(ctx),
+                                  child: const Text('Fechar'),
+                                ),
+                              ],
+                            ),
+                          );
+                        } catch (error) {
+                          if (context.mounted)
+                            ScaffoldMessenger.of(
+                              context,
+                            ).showSnackBar(SnackBar(content: Text('$error')));
+                        }
+                      },
+                    ),
                   const Spacer(),
                   IconButton(
                     icon: const Icon(Icons.refresh),

@@ -56,6 +56,7 @@ class PartnerServiceUnit {
 }
 
 class PartnerProfileModel {
+  final bool requiresShift;
   final String tenantId;
   final String role;
   final List<String> permissions;
@@ -77,6 +78,7 @@ class PartnerProfileModel {
   final int operatorLimit;
 
   const PartnerProfileModel({
+    this.requiresShift = true,
     required this.tenantId,
     required this.role,
     required this.permissions,
@@ -102,6 +104,7 @@ class PartnerProfileModel {
     final paymentJson = json['payment_account'];
 
     return PartnerProfileModel(
+      requiresShift: json['requires_shift'] != false,
       tenantId: json['tenant_id'] as String? ?? '',
       role: json['role'] as String? ?? '',
       permissions: [

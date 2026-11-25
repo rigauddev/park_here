@@ -78,7 +78,9 @@ class _ParkingDashboardPageState extends State<ParkingDashboardPage> {
             isEnglish: _isEnglish,
             period: _period,
             parkingId: _parkingId,
-            serviceType: _serviceType,
+            serviceType: _serviceType == 'all' && data['only_tourism'] == true
+                ? 'tourism'
+                : _serviceType,
             onPeriodChanged: (value) {
               setState(() {
                 _period = value;
@@ -317,6 +319,47 @@ class _DashboardBody extends StatelessWidget {
                         isEnglish: isEnglish,
                       ),
               ),
+              if (serviceType == 'tourism')
+                for (final group in ['operators', 'affiliates'])
+                  _Panel(
+                    title: group == 'operators'
+                        ? 'Vendas por operador'
+                        : 'Vendas por afiliado',
+                    icon: Icons.leaderboard,
+                    child: Builder(
+                      builder: (context) {
+                        final rows =
+                            ((tourismInsights[group] as Map? ?? {}).values
+                                .whereType<Map>()
+                                .toList()
+                              ..sort(
+                                (a, b) => (b['amount'] as num).compareTo(
+                                  a['amount'] as num,
+                                ),
+                              ));
+                        if (rows.isEmpty)
+                          return const Text(
+                            'Nenhuma venda paga atribuída neste período.',
+                          );
+                        return Column(
+                          children: [
+                            for (final r in rows)
+                              ListTile(
+                                title: Text(r['name'] ?? 'Operador'),
+                                subtitle: LinearProgressIndicator(
+                                  value: rows.first['amount'] == 0
+                                      ? 0
+                                      : r['amount'] / rows.first['amount'],
+                                ),
+                                trailing: Text(
+                                  '${r['count']} reservas · ${_money(r['amount'])}',
+                                ),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
               if (serviceType == 'tourism')
                 _Panel(
                   title: isEnglish
