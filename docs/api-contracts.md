@@ -1879,3 +1879,39 @@ Para atendimento sem cliente previamente cadastrado, o titular não precisa
 informar um ID interno: o primeiro passageiro precisa de contato, e a reserva
 pode ficar sem `customer_user_id` até que a pessoa crie/associe sua conta.
 `promotion_code` e `affiliate_code` são campos distintos por passageiro.
+
+### Operação de saída turística
+
+Uma saída pode ter um operador responsável em `POST /tourism/departures` por
+meio de `operator_id`. O gestor supervisiona todas as saídas do tenant; o
+operador só pode acessar e concluir uma saída que esteja atribuída a ele.
+
+- `GET /tourism/departures/{departure_id}/operation` devolve saída, passeio,
+  itinerário, frota, participantes, pagamentos, check-ins, ocorrências e
+  últimos pontos informados.
+- `POST /tourism/departures/{departure_id}/vehicle-checkin` registra a
+  vistoria inicial com **exatamente cinco** fotos, itens marcados, combustível
+  antes/abastecido, horímetro/odômetro e observações. Não há finalização sem
+  essa vistoria.
+- `POST /tourism/departures/{departure_id}/photos` recebe uma imagem de até
+  12 MB para a vistoria ou ocorrência. O endpoint exige a mesma autorização
+  operacional da saída.
+- `POST /tourism/departures/{departure_id}/scan` recebe
+  `{ "participant_code": "TP-..." }`, valida o código daquela saída e grava
+  o check-in do participante. O endpoint individual
+  `POST /tourism/departures/{departure_id}/participants/{participant_id}/checkin`
+  fornece o mesmo fallback manual.
+- `POST /tourism/departures/{departure_id}/position` recebe `label`,
+  `latitude` e `longitude` opcionais; a posição é uma atualização explícita
+  da equipe, sem rastreamento em segundo plano.
+- `POST /tourism/departures/{departure_id}/incidents` recebe descrição,
+  fotos e reserva opcional. `POST /tourism/departures/{departure_id}/finish`
+  só conclui quando a vistoria existe e todos os participantes confirmados
+  fizeram check-in.
+
+O contrato de `GET /partners/financial-summary` agora isola rigorosamente o
+`service_type`: um filtro turístico não inclui estacionamento, e vice-versa.
+Ele continua devolvendo blocos independentes `parking`, `rental`, `tourism`,
+`convenience` e `consolidated`. A tela Financeiro Pro usa esses blocos em abas
+separadas; `GET /tourism/commissions/report?start=&end=` alimenta a aba de
+comissões com filtros de período compartilhados.

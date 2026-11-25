@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
+import '../../../core/services/location_service.dart';
+import '../../partner_management/pages/barcode_scanner_page.dart';
 
 class TourismOperationsPage extends StatefulWidget {
   const TourismOperationsPage({super.key});
@@ -479,6 +482,20 @@ class _TourismOperationsPageState extends State<TourismOperationsPage> {
                     (item) => _ReservationCard(
                       item: item,
                       onPassengers: () => _showPassengers(item),
+                      onOperation: item['departure_id'] == null
+                          ? null
+                          : () async {
+                              await Navigator.push<void>(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => TourismDepartureOperationPage(
+                                    departureId: item['departure_id']
+                                        .toString(),
+                                  ),
+                                ),
+                              );
+                              _refresh();
+                            },
                       onCheckin: item['status'] == 'confirmed'
                           ? () => _checkin(item)
                           : null,
@@ -793,10 +810,12 @@ class _ReservationCard extends StatelessWidget {
   final Map<String, dynamic> item;
   final VoidCallback? onCheckin;
   final VoidCallback? onPassengers;
+  final VoidCallback? onOperation;
   const _ReservationCard({
     required this.item,
     this.onCheckin,
     this.onPassengers,
+    this.onOperation,
   });
   @override
   Widget build(BuildContext context) {
@@ -829,12 +848,729 @@ class _ReservationCard extends StatelessWidget {
                 onPressed: onPassengers,
                 icon: const Icon(Icons.groups_outlined),
               ),
+            if (onOperation != null)
+              IconButton(
+                tooltip: 'Abrir operação',
+                onPressed: onOperation,
+                icon: const Icon(Icons.map_outlined),
+              ),
             if (onCheckin != null)
               FilledButton.tonal(
                 onPressed: onCheckin,
                 child: const Text('Check-in'),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Operational detail of a concrete departure. It uses one column on phones
+/// and places itinerary and participants side-by-side on wider screens.
+class TourismDepartureOperationPage extends StatefulWidget {
+  const TourismDepartureOperationPage({super.key, required this.departureId});
+  final String departureId;
+
+  @override
+  State<TourismDepartureOperationPage> createState() =>
+      _TourismDepartureOperationPageState();
+}
+
+class _TourismDepartureOperationPageState
+    extends State<TourismDepartureOperationPage> {
+  final _api = ApiService();
+  final _location = LocationService();
+  Future<Map<String, dynamic>>? _future;
+  String? _token;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _load();
+  }
+
+  Future<Map<String, dynamic>> _load() async {
+    _token = (await LocalStorageService().getTokens())['access'];
+    if (_token == null) throw Exception('Sessão expirada.');
+    return _api.getAuthorizedMap(
+      '/tourism/departures/${widget.departureId}/operation',
+      _token!,
+    );
+  }
+
+  void _refresh() => setState(() => _future = _load());
+
+  Future<void> _scanParticipant() async {
+    final code = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => const BarcodeScannerPage()),
+    );
+    if (code == null || code.isEmpty || _token == null) return;
+    try {
+      await _api.postAuthorized(
+        '/tourism/departures/${widget.departureId}/scan',
+        {'participant_code': code},
+        _token!,
+      );
+      _refresh();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível validar o QR Code: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _checkinParticipant(Map<String, dynamic> participant) async {
+    if (_token == null) return;
+    try {
+      await _api.postAuthorized(
+        '/tourism/departures/${widget.departureId}/participants/${participant['id']}/checkin',
+        {'participant_code': participant['checkin_code']},
+        _token!,
+      );
+      _refresh();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Não foi possível confirmar o embarque: $error'),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _updatePosition() async {
+    if (_token == null) return;
+    final label = TextEditingController(text: 'Posição atual do operador');
+    final submitted = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Atualizar posição'),
+        content: TextField(
+          controller: label,
+          maxLength: 160,
+          decoration: const InputDecoration(labelText: 'Ponto do itinerário'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Usar minha localização'),
+          ),
+        ],
+      ),
+    );
+    if (submitted != true) return;
+    try {
+      final position = await _location.getCurrentLocation();
+      await _api.postAuthorized(
+        '/tourism/departures/${widget.departureId}/position',
+        {
+          'label': label.text.trim().isEmpty
+              ? 'Posição do operador'
+              : label.text.trim(),
+          'latitude': position.latitude,
+          'longitude': position.longitude,
+        },
+        _token!,
+      );
+      _refresh();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Não foi possível atualizar a posição: $error'),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _vehicleCheckin(Map<String, dynamic> data) async {
+    if (_token == null) return;
+    final urls = <String>[];
+    final checklist = <Map<String, dynamic>>[
+      {'label': 'Parte externa do veículo', 'checked': false},
+      {'label': 'Motor', 'checked': false},
+      {'label': 'Painel / hodômetro', 'checked': false},
+      {'label': 'Itens de segurança', 'checked': false},
+      {'label': 'Área de passageiros', 'checked': false},
+    ];
+    final fuelBefore = TextEditingController();
+    final refueled = TextEditingController(text: '0');
+    final meter = TextEditingController();
+    final notes = TextEditingController();
+    final picker = ImagePicker();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Check-in do veículo'),
+          content: SizedBox(
+            width: 640,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Registro fotográfico (${urls.length}/5)'),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: List.generate(5, (index) {
+                      final captured = index < urls.length;
+                      return OutlinedButton.icon(
+                        onPressed: captured
+                            ? null
+                            : () async {
+                                final photo = await picker.pickImage(
+                                  source: ImageSource.camera,
+                                  maxWidth: 1600,
+                                  maxHeight: 1600,
+                                  imageQuality: 80,
+                                );
+                                if (photo == null || _token == null) return;
+                                try {
+                                  final result = await _api.uploadAuthorizedFile(
+                                    '/tourism/departures/${widget.departureId}/photos',
+                                    _token!,
+                                    photo.name,
+                                    await photo.readAsBytes(),
+                                  );
+                                  if (result['url'] != null) {
+                                    setDialogState(
+                                      () => urls.add(result['url'].toString()),
+                                    );
+                                  }
+                                } catch (error) {
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          'Falha ao enviar foto: $error',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                }
+                              },
+                        icon: Icon(
+                          captured
+                              ? Icons.check_circle
+                              : Icons.camera_alt_outlined,
+                        ),
+                        label: Text(
+                          captured ? 'Foto ${index + 1}' : 'Foto ${index + 1}',
+                        ),
+                      );
+                    }),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('Checklist de inspeção'),
+                  ...checklist.asMap().entries.map(
+                    (entry) => CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(entry.value['label'].toString()),
+                      value: entry.value['checked'] as bool,
+                      onChanged: (value) => setDialogState(
+                        () => entry.value['checked'] = value ?? false,
+                      ),
+                    ),
+                  ),
+                  TextField(
+                    controller: fuelBefore,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Combustível antes (L)',
+                    ),
+                  ),
+                  TextField(
+                    controller: refueled,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Quantidade abastecida (L)',
+                    ),
+                  ),
+                  TextField(
+                    controller: meter,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Hodômetro / horímetro',
+                    ),
+                  ),
+                  TextField(
+                    controller: notes,
+                    maxLines: 2,
+                    decoration: const InputDecoration(labelText: 'Observações'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed:
+                  urls.length != 5 ||
+                      checklist.any((item) => item['checked'] != true)
+                  ? null
+                  : () => Navigator.pop(dialogContext, true),
+              child: const Text('Confirmar check-in'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await _api.postAuthorized(
+        '/tourism/departures/${widget.departureId}/vehicle-checkin',
+        {
+          'photo_urls': urls,
+          'checklist': checklist,
+          'fuel_before_liters': double.tryParse(
+            fuelBefore.text.replaceAll(',', '.'),
+          ),
+          'fuel_refueled_liters':
+              double.tryParse(refueled.text.replaceAll(',', '.')) ?? 0,
+          'meter_reading': double.tryParse(meter.text.replaceAll(',', '.')),
+          'notes': notes.text.trim(),
+        },
+        _token!,
+      );
+      _refresh();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Não foi possível registrar o check-in: $error'),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _incident() async {
+    if (_token == null) return;
+    final description = TextEditingController();
+    final urls = <String>[];
+    final picker = ImagePicker();
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Registrar ocorrência'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: description,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                  labelText: 'Descrição da ocorrência',
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () async {
+                  final photo = await picker.pickImage(
+                    source: ImageSource.camera,
+                    imageQuality: 80,
+                  );
+                  if (photo == null || _token == null) return;
+                  final upload = await _api.uploadAuthorizedFile(
+                    '/tourism/departures/${widget.departureId}/photos',
+                    _token!,
+                    photo.name,
+                    await photo.readAsBytes(),
+                  );
+                  setDialogState(() => urls.add(upload['url'].toString()));
+                },
+                icon: const Icon(Icons.camera_alt_outlined),
+                label: Text('Anexar foto (${urls.length}/5)'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Registrar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved != true || description.text.trim().length < 4) return;
+    try {
+      await _api.postAuthorized(
+        '/tourism/departures/${widget.departureId}/incidents',
+        {'description': description.text.trim(), 'photo_urls': urls},
+        _token!,
+      );
+      _refresh();
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$error')));
+    }
+  }
+
+  Future<void> _finish() async {
+    if (_token == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Finalizar passeio'),
+        content: const Text(
+          'Confirme somente após todos os participantes realizarem o check-in.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Finalizar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await _api.postAuthorized(
+        '/tourism/departures/${widget.departureId}/finish',
+        {},
+        _token!,
+      );
+      if (mounted) Navigator.pop(context);
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$error')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('Operação do passeio'),
+      actions: [
+        IconButton(onPressed: _refresh, icon: const Icon(Icons.refresh)),
+      ],
+    ),
+    body: FutureBuilder<Map<String, dynamic>>(
+      future: _future,
+      builder: (context, snapshot) {
+        if (!snapshot.hasData) {
+          if (snapshot.hasError)
+            return Center(
+              child: Text('Não foi possível carregar: ${snapshot.error}'),
+            );
+          return const Center(child: CircularProgressIndicator());
+        }
+        final data = snapshot.data!;
+        final departure = Map<String, dynamic>.from(data['departure'] as Map);
+        final offer = Map<String, dynamic>.from(data['offer'] as Map);
+        final operation = data['operation'] as Map?;
+        final participants = (data['participants'] as List? ?? const [])
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList();
+        final stops = (data['progress_stops'] as List? ?? const []);
+        final itinerary = (offer['itinerary'] as List? ?? const []);
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final wide = constraints.maxWidth >= 900;
+            final itineraryCard = _OperationSection(
+              title: 'Itinerário do passeio',
+              icon: Icons.route_outlined,
+              child: Column(
+                children: [
+                  if (itinerary.isEmpty)
+                    const ListTile(
+                      title: Text('Itinerário ainda não configurado.'),
+                    ),
+                  for (final (index, item) in itinerary.indexed)
+                    ListTile(
+                      leading: CircleAvatar(child: Text('${index + 1}')),
+                      title: Text(
+                        (item as Map)['label']?.toString() ?? 'Etapa',
+                      ),
+                      subtitle: Text(
+                        (item['estimated_minutes'] as num? ?? 0) > 0
+                            ? 'Previsão: ${item['estimated_minutes']} min'
+                            : 'Etapa do roteiro',
+                      ),
+                      trailing: index < stops.length
+                          ? const Icon(Icons.check_circle, color: Colors.green)
+                          : null,
+                    ),
+                  if (stops.isNotEmpty) ...[
+                    const Divider(),
+                    Text(
+                      'Última posição: ${(stops.last as Map)['label']}',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ],
+              ),
+            );
+            final participantCard = _OperationSection(
+              title:
+                  'Participantes (${data['participant_checked_in']}/${data['participant_total']})',
+              icon: Icons.groups_outlined,
+              action: OutlinedButton.icon(
+                onPressed: _scanParticipant,
+                icon: const Icon(Icons.qr_code_scanner),
+                label: const Text('Ler QR'),
+              ),
+              child: Column(
+                children: [
+                  for (final person in participants)
+                    ListTile(
+                      dense: true,
+                      leading: Icon(
+                        person['checked_in_at'] == null
+                            ? Icons.qr_code_2
+                            : Icons.check_circle,
+                        color: person['checked_in_at'] == null
+                            ? Colors.blue
+                            : Colors.green,
+                      ),
+                      title: Text(person['name']?.toString() ?? 'Participante'),
+                      subtitle: Text(
+                        'Pagamento: ${person['payment_status'] == 'paid'
+                            ? 'pago'
+                            : person['payment_status'] == 'partial'
+                            ? 'parcial'
+                            : 'pendente'} · ${person['checked_in_at'] == null ? 'Aguardando check-in' : 'Embarcado'}',
+                      ),
+                      trailing: person['checked_in_at'] == null
+                          ? IconButton(
+                              onPressed: () => _checkinParticipant(person),
+                              icon: const Icon(Icons.how_to_reg),
+                            )
+                          : null,
+                    ),
+                ],
+              ),
+            );
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text(
+                  offer['name']?.toString() ?? 'Passeio',
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                Text(
+                  '${departure['fleet_name'] ?? 'Veículo a definir'} · ${departure['departure_at'] ?? ''}',
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    _OperationMetric(
+                      label: 'Participantes',
+                      value:
+                          '${data['participant_checked_in']}/${data['participant_total']}',
+                      icon: Icons.groups,
+                    ),
+                    _OperationMetric(
+                      label: 'Veículo',
+                      value: operation == null ? 'Pendente' : 'Check-in OK',
+                      icon: Icons.directions_boat_outlined,
+                    ),
+                    _OperationMetric(
+                      label: 'Ocorrências',
+                      value:
+                          '${(data['incidents'] as List? ?? const []).length}',
+                      icon: Icons.report_outlined,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Card(
+                  child: Container(
+                    height: 180,
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [Color(0xff0575a8), Color(0xff063b73)],
+                      ),
+                    ),
+                    child: const Center(
+                      child: Icon(
+                        Icons.directions_boat_filled_outlined,
+                        size: 72,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                if (wide)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: itineraryCard),
+                      const SizedBox(width: 12),
+                      Expanded(child: participantCard),
+                    ],
+                  )
+                else ...[
+                  itineraryCard,
+                  const SizedBox(height: 12),
+                  participantCard,
+                ],
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: _updatePosition,
+                      icon: const Icon(Icons.my_location),
+                      label: const Text('Atualizar posição'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: operation == null
+                          ? () => _vehicleCheckin(data)
+                          : null,
+                      icon: const Icon(Icons.camera_alt_outlined),
+                      label: Text(
+                        operation == null
+                            ? 'Check-in do veículo'
+                            : 'Check-in registrado',
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _incident,
+                      icon: const Icon(Icons.report_outlined),
+                      label: const Text('Registrar ocorrência'),
+                    ),
+                    FilledButton.tonalIcon(
+                      onPressed: operation == null ? null : _finish,
+                      icon: const Icon(Icons.flag_outlined),
+                      label: const Text('Finalizar passeio'),
+                    ),
+                  ],
+                ),
+              ],
+            );
+          },
+        );
+      },
+    ),
+  );
+}
+
+class _OperationSection extends StatelessWidget {
+  const _OperationSection({
+    required this.title,
+    required this.icon,
+    required this.child,
+    this.action,
+  });
+
+  final String title;
+  final IconData icon;
+  final Widget child;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                if (action != null) action!,
+              ],
+            ),
+            const Divider(),
+            child,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OperationMetric extends StatelessWidget {
+  const _OperationMetric({
+    required this.label,
+    required this.value,
+    required this.icon,
+  });
+
+  final String label;
+  final String value;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 160,
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Icon(icon, color: Theme.of(context).colorScheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    Text(
+                      value,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

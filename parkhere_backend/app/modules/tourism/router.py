@@ -2,7 +2,8 @@ import json
 import urllib.parse
 import secrets
 from datetime import date, datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException, Query
+from pathlib import Path
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,6 +18,8 @@ from app.modules.partners.operator_service_assignment_models import OperatorServ
 from .models import (
     TourismDeparture,
     TourismTripStop,
+    TourismVehicleCheckin,
+    TourismOperationIncident,
     TourismReservationParticipant,
     TourismPaymentIntent,
 )
@@ -67,6 +70,7 @@ class OfferCreate(BaseModel):
     capacity_per_day: int = Field(default=1, ge=1)
     photos: list[str] = Field(default_factory=list, max_length=8)
     questionnaire: list[dict] = Field(default_factory=list, max_length=20)
+    itinerary: list[dict] = Field(default_factory=list, max_length=30)
     fleet_id: str | None = None
     fleet_ids: list[str] = Field(default_factory=list, max_length=30)
     fuel_liters_per_trip: float | None = Field(default=None, ge=0)
@@ -77,6 +81,7 @@ class DepartureCreate(BaseModel):
     offer_id: str
     departure_at: datetime
     fleet_id: str | None = None
+    operator_id: str | None = None
     capacity: int = Field(ge=1)
     notes: str | None = Field(default=None, max_length=1000)
 
@@ -149,6 +154,34 @@ class TourismPaymentIntentCreate(BaseModel):
     amount: float | None = Field(default=None, gt=0)
 
 
+class VehicleCheckinCreate(BaseModel):
+    # The inspection has five mandatory views: left, right, front, rear and
+    # dashboard/interior. Keeping the contract exact avoids a false sense of
+    # evidence when an operator records only one generic photo.
+    photo_urls: list[str] = Field(min_length=5, max_length=5)
+    checklist: list[dict] = Field(default_factory=list, max_length=30)
+    fuel_before_liters: float | None = Field(default=None, ge=0)
+    fuel_refueled_liters: float | None = Field(default=None, ge=0)
+    meter_reading: float | None = Field(default=None, ge=0)
+    notes: str | None = Field(default=None, max_length=1500)
+
+
+class ParticipantCheckinCreate(BaseModel):
+    participant_code: str | None = Field(default=None, max_length=48)
+
+
+class TripStopCreate(BaseModel):
+    label: str = Field(min_length=1, max_length=160, pattern=r"\S")
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+
+
+class OperationIncidentCreate(BaseModel):
+    reservation_id: str | None = None
+    description: str = Field(min_length=4, max_length=3000)
+    photo_urls: list[str] = Field(default_factory=list, max_length=5)
+
+
 class ReservationParticipantsAppend(BaseModel):
     passengers: list[dict] = Field(min_length=1, max_length=100)
     affiliate_code: str | None = Field(default=None, max_length=40)
@@ -186,6 +219,8 @@ def _offer_payload(row: TourismOffer) -> dict:
     except json.JSONDecodeError: photos = []
     try: questionnaire = json.loads(row.questionnaire or "[]")
     except json.JSONDecodeError: questionnaire = []
+    try: itinerary = json.loads(row.itinerary or "[]")
+    except json.JSONDecodeError: itinerary = []
     try: fleet_ids = json.loads(row.fleet_ids or "[]")
     except json.JSONDecodeError: fleet_ids = []
     if not fleet_ids and row.fleet_id:
@@ -194,7 +229,8 @@ def _offer_payload(row: TourismOffer) -> dict:
             "description": row.description, "price": row.price,
             "duration_minutes": row.duration_minutes,
             "capacity_per_day": row.capacity_per_day, "photos": photos,
-            "questionnaire": questionnaire, "is_active": row.is_active,
+            "questionnaire": questionnaire, "itinerary": itinerary,
+            "is_active": row.is_active,
             "fleet_id": row.fleet_id, "fleet_ids": fleet_ids,
             "fuel_liters_per_trip": row.fuel_liters_per_trip,
             "crew_capacity": row.crew_capacity}
@@ -208,6 +244,7 @@ def _departure_payload(
     return {
         "id": row.id, "unit_id": row.unit_id, "offer_id": row.offer_id,
         "fleet_id": row.fleet_id, "departure_at": row.departure_at.isoformat(),
+        "operator_id": row.operator_id,
         "capacity": row.capacity, "remaining": remaining,
         "status": row.status, "notes": row.notes,
         "fleet_name": fleet.name if fleet else None,
@@ -240,6 +277,8 @@ def _participant_payload(row: TourismReservationParticipant) -> dict:
         "cpf": row.cpf, "phone": row.phone, "payment_amount": row.payment_amount,
         "payment_status": row.payment_status, "seller_id": row.seller_id,
         "affiliate_code": row.affiliate_code, "promotion_code": row.promotion_code,
+        "checkin_code": row.checkin_code,
+        "checked_in_at": row.checked_in_at.isoformat() if row.checked_in_at else None,
     }
 
 
@@ -594,10 +633,20 @@ async def create_offer(data: OfferCreate, db: AsyncSession = Depends(get_db), cu
         ))).all())
         if len(matching) != len(fleet_ids):
             raise HTTPException(status_code=422, detail="Um ou mais veículos não pertencem a esta agência")
+    itinerary = []
+    for index, item in enumerate(data.itinerary, start=1):
+        label = str(item.get("label") or "").strip() if isinstance(item, dict) else ""
+        if not label:
+            raise HTTPException(status_code=422, detail=f"Informe a etapa {index} do itinerário")
+        itinerary.append({
+            "label": label,
+            "estimated_minutes": max(0, int(item.get("estimated_minutes") or 0)),
+        })
     row = TourismOffer(unit_id=unit.id, name=data.name.strip(), offer_type=data.offer_type.strip(), description=data.description,
                        price=data.price, duration_minutes=data.duration_minutes,
                        capacity_per_day=data.capacity_per_day, photos=json.dumps(data.photos),
-                       questionnaire=json.dumps(data.questionnaire), fleet_id=fleet_ids[0] if fleet_ids else None,
+                       questionnaire=json.dumps(data.questionnaire), itinerary=json.dumps(itinerary),
+                       fleet_id=fleet_ids[0] if fleet_ids else None,
                        fleet_ids=json.dumps(fleet_ids),
                        fuel_liters_per_trip=data.fuel_liters_per_trip,
                        crew_capacity=data.crew_capacity)
@@ -655,6 +704,24 @@ async def create_departure(data: DepartureCreate, db: AsyncSession = Depends(get
     unit = await _unit_for_user(db, offer.unit_id, current_user)
     if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN}:
         raise HTTPException(status_code=403, detail="Somente o gestor pode criar saídas")
+    if data.operator_id:
+        operator = await db.scalar(select(User).where(
+            User.id == data.operator_id,
+            User.tenant_id == unit.tenant_id,
+            User.role == UserRoleEnum.OPERATOR,
+            User.is_active.is_(True),
+            User.deleted_at.is_(None),
+        ))
+        if operator is None:
+            raise HTTPException(status_code=422, detail="Operador responsável não pertence à agência")
+        assignment = await db.scalar(select(OperatorServiceAssignment.id).where(
+            OperatorServiceAssignment.operator_id == operator.id,
+            OperatorServiceAssignment.service_unit_id == unit.id,
+            OperatorServiceAssignment.service_type.in_(["tourism", "tourism_company"]),
+            OperatorServiceAssignment.deleted_at.is_(None),
+        ))
+        if assignment is None:
+            raise HTTPException(status_code=422, detail="Operador não está autorizado para esta unidade")
     fleet_id = data.fleet_id or offer.fleet_id
     try:
         allowed_fleet_ids = json.loads(offer.fleet_ids or "[]")
@@ -676,10 +743,284 @@ async def create_departure(data: DepartureCreate, db: AsyncSession = Depends(get
             raise HTTPException(status_code=422, detail="Capacidade superior à lotação do veículo")
     row = TourismDeparture(
         unit_id=unit.id, offer_id=offer.id, fleet_id=fleet_id,
-        departure_at=data.departure_at, capacity=data.capacity, notes=data.notes,
+        operator_id=data.operator_id, departure_at=data.departure_at,
+        capacity=data.capacity, notes=data.notes,
     )
     db.add(row); await db.commit(); await db.refresh(row)
     return _departure_payload(row, row.capacity, fleet if fleet_id else None)
+
+
+async def _departure_for_operation(
+    departure_id: str, db: AsyncSession, user: User
+) -> tuple[TourismDeparture, TourismUnit, TourismOffer]:
+    """Load one departure and enforce the operational scope.
+
+    Managers can supervise any departure in their tenant. An operator can only
+    act on a departure explicitly assigned to them, preventing a staff member
+    from boarding or finishing another crew's tour.
+    """
+    if user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN}:
+        raise HTTPException(status_code=403, detail="Acesso exclusivo da equipe da agência")
+    departure = await db.scalar(select(TourismDeparture).where(
+        TourismDeparture.id == departure_id,
+        TourismDeparture.deleted_at.is_(None),
+    ))
+    if departure is None:
+        raise HTTPException(status_code=404, detail="Saída não encontrada")
+    unit = await _unit_for_user(db, departure.unit_id, user)
+    if user.role == UserRoleEnum.OPERATOR and departure.operator_id != user.id:
+        raise HTTPException(status_code=403, detail="Este operador não está escalado para este passeio")
+    offer = await db.scalar(select(TourismOffer).where(TourismOffer.id == departure.offer_id))
+    if offer is None:
+        raise HTTPException(status_code=404, detail="Passeio não encontrado")
+    return departure, unit, offer
+
+
+def _operation_payload(row: TourismVehicleCheckin | None) -> dict | None:
+    if row is None:
+        return None
+    try:
+        photos = json.loads(row.photo_urls or "[]")
+    except json.JSONDecodeError:
+        photos = []
+    try:
+        checklist = json.loads(row.checklist or "[]")
+    except json.JSONDecodeError:
+        checklist = []
+    return {
+        "id": row.id, "departure_id": row.departure_id, "fleet_id": row.fleet_id,
+        "operator_id": row.operator_id, "photo_urls": photos, "checklist": checklist,
+        "fuel_before_liters": row.fuel_before_liters,
+        "fuel_refueled_liters": row.fuel_refueled_liters,
+        "meter_reading": row.meter_reading, "notes": row.notes,
+        "checked_in_at": row.checked_in_at.isoformat() if row.checked_in_at else None,
+        "checked_out_at": row.checked_out_at.isoformat() if row.checked_out_at else None,
+    }
+
+
+@router.get("/departures/{departure_id}/operation")
+async def departure_operation(
+    departure_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    departure, unit, offer = await _departure_for_operation(departure_id, db, current_user)
+    reservations = (await db.scalars(select(TourismReservation).where(
+        TourismReservation.departure_id == departure.id,
+        TourismReservation.status.in_(["pending_payment", "confirmed", "checked_in", "completed"]),
+        TourismReservation.deleted_at.is_(None),
+    ).order_by(TourismReservation.created_at))).all()
+    participant_groups = await _participants_for_reservations(db, [row.id for row in reservations])
+    operation = await db.scalar(select(TourismVehicleCheckin).where(
+        TourismVehicleCheckin.departure_id == departure.id,
+        TourismVehicleCheckin.deleted_at.is_(None),
+    ))
+    incidents = (await db.scalars(select(TourismOperationIncident).where(
+        TourismOperationIncident.departure_id == departure.id,
+        TourismOperationIncident.deleted_at.is_(None),
+    ).order_by(TourismOperationIncident.created_at.desc()))).all()
+    fleet = await db.get(TourismFleetItem, departure.fleet_id) if departure.fleet_id else None
+    stops = (await db.scalars(select(TourismTripStop).where(
+        TourismTripStop.offer_id == offer.id,
+        TourismTripStop.trip_date == departure.departure_at.date(),
+        TourismTripStop.deleted_at.is_(None),
+    ).order_by(TourismTripStop.created_at, TourismTripStop.id))).all()
+    participants = [
+        _participant_payload(person)
+        for reservation in reservations
+        for person in participant_groups.get(reservation.id, [])
+    ]
+    return {
+        "departure": _departure_payload(departure, fleet=fleet),
+        "unit": _unit_payload(unit), "offer": _offer_payload(offer),
+        "operation": _operation_payload(operation), "participants": participants,
+        "participant_total": len(participants),
+        "participant_checked_in": sum(1 for person in participants if person["checked_in_at"]),
+        "incidents": [{
+            "id": incident.id, "reservation_id": incident.reservation_id,
+            "description": incident.description,
+            "photo_urls": json.loads(incident.photo_urls or "[]"),
+            "created_at": incident.created_at.isoformat(),
+        } for incident in incidents],
+        "progress_stops": [{
+            "label": stop.label, "recorded_at": stop.created_at.isoformat(),
+            "latitude": stop.latitude, "longitude": stop.longitude,
+        } for stop in stops],
+    }
+
+
+@router.post("/departures/{departure_id}/vehicle-checkin", status_code=201)
+async def register_vehicle_checkin(
+    departure_id: str,
+    data: VehicleCheckinCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    departure, unit, _ = await _departure_for_operation(departure_id, db, current_user)
+    if not departure.fleet_id:
+        raise HTTPException(status_code=422, detail="Defina o veículo desta saída antes do check-in")
+    existing = await db.scalar(select(TourismVehicleCheckin).where(
+        TourismVehicleCheckin.departure_id == departure.id,
+        TourismVehicleCheckin.deleted_at.is_(None),
+    ))
+    if existing:
+        raise HTTPException(status_code=409, detail="O check-in do veículo já foi registrado")
+    row = TourismVehicleCheckin(
+        departure_id=departure.id, tenant_id=unit.tenant_id, unit_id=unit.id,
+        fleet_id=departure.fleet_id, operator_id=current_user.id,
+        photo_urls=json.dumps(data.photo_urls), checklist=json.dumps(data.checklist),
+        fuel_before_liters=data.fuel_before_liters,
+        fuel_refueled_liters=data.fuel_refueled_liters,
+        meter_reading=data.meter_reading, notes=data.notes,
+        checked_in_at=datetime.now(timezone.utc),
+    )
+    db.add(row)
+    await db.commit(); await db.refresh(row)
+    return _operation_payload(row)
+
+
+@router.post("/departures/{departure_id}/photos", status_code=201)
+async def upload_operation_photo(
+    departure_id: str,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _departure_for_operation(departure_id, db, current_user)
+    if not (file.content_type or "").startswith("image/"):
+        raise HTTPException(status_code=422, detail="Envie uma imagem válida")
+    content = await file.read()
+    if not content or len(content) > 12 * 1024 * 1024:
+        raise HTTPException(status_code=422, detail="A foto deve ter até 12 MB")
+    suffix = Path(file.filename or "photo.jpg").suffix.lower() or ".jpg"
+    folder = Path("/app/storage/tourism_operations") / departure_id
+    folder.mkdir(parents=True, exist_ok=True)
+    filename = f"{secrets.token_hex(12)}{suffix}"
+    (folder / filename).write_bytes(content)
+    return {"url": f"/storage/tourism_operations/{departure_id}/{filename}"}
+
+
+@router.post("/departures/{departure_id}/participants/{participant_id}/checkin")
+async def checkin_participant(
+    departure_id: str,
+    participant_id: str,
+    data: ParticipantCheckinCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    departure, _, _ = await _departure_for_operation(departure_id, db, current_user)
+    participant = await db.scalar(select(TourismReservationParticipant).join(
+        TourismReservation, TourismReservation.id == TourismReservationParticipant.reservation_id,
+    ).where(
+        TourismReservationParticipant.id == participant_id,
+        TourismReservation.departure_id == departure.id,
+        TourismReservationParticipant.deleted_at.is_(None),
+    ))
+    if participant is None:
+        raise HTTPException(status_code=404, detail="Participante não pertence a esta saída")
+    if data.participant_code and data.participant_code.strip().upper() != (participant.checkin_code or "").upper():
+        raise HTTPException(status_code=422, detail="QR Code não corresponde ao participante")
+    participant.checked_in_at = datetime.now(timezone.utc)
+    participant.checked_in_by_id = current_user.id
+    await db.commit(); await db.refresh(participant)
+    return _participant_payload(participant)
+
+
+@router.post("/departures/{departure_id}/scan")
+async def scan_participant_code(
+    departure_id: str,
+    data: ParticipantCheckinCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    code = (data.participant_code or "").strip().upper()
+    if not code:
+        raise HTTPException(status_code=422, detail="Informe o código do participante")
+    departure, _, _ = await _departure_for_operation(departure_id, db, current_user)
+    participant = await db.scalar(select(TourismReservationParticipant).join(
+        TourismReservation, TourismReservation.id == TourismReservationParticipant.reservation_id,
+    ).where(
+        TourismReservation.departure_id == departure.id,
+        TourismReservationParticipant.checkin_code == code,
+        TourismReservationParticipant.deleted_at.is_(None),
+    ))
+    if participant is None:
+        raise HTTPException(status_code=404, detail="QR Code não pertence a esta saída")
+    participant.checked_in_at = participant.checked_in_at or datetime.now(timezone.utc)
+    participant.checked_in_by_id = current_user.id
+    await db.commit(); await db.refresh(participant)
+    return _participant_payload(participant)
+
+
+@router.post("/departures/{departure_id}/incidents", status_code=201)
+async def register_operation_incident(
+    departure_id: str,
+    data: OperationIncidentCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    departure, unit, _ = await _departure_for_operation(departure_id, db, current_user)
+    if data.reservation_id:
+        reservation = await db.scalar(select(TourismReservation).where(
+            TourismReservation.id == data.reservation_id,
+            TourismReservation.departure_id == departure.id,
+        ))
+        if reservation is None:
+            raise HTTPException(status_code=422, detail="Reserva não pertence a esta saída")
+    row = TourismOperationIncident(
+        departure_id=departure.id, reservation_id=data.reservation_id,
+        tenant_id=unit.tenant_id, reported_by_id=current_user.id,
+        description=data.description.strip(), photo_urls=json.dumps(data.photo_urls),
+    )
+    db.add(row); await db.commit(); await db.refresh(row)
+    return {"id": row.id, "description": row.description, "created_at": row.created_at.isoformat()}
+
+
+@router.post("/departures/{departure_id}/position", status_code=201)
+async def update_departure_position(
+    departure_id: str,
+    data: TripStopCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    departure, _, offer = await _departure_for_operation(departure_id, db, current_user)
+    if departure.status == "completed":
+        raise HTTPException(status_code=409, detail="Este passeio já foi encerrado")
+    row = TourismTripStop(
+        offer_id=offer.id, trip_date=departure.departure_at.date(),
+        label=data.label.strip(), latitude=data.latitude, longitude=data.longitude,
+        recorded_by=current_user.id,
+    )
+    db.add(row); await db.commit(); await db.refresh(row)
+    return {"label": row.label, "recorded_at": row.created_at.isoformat(), "latitude": row.latitude, "longitude": row.longitude}
+
+
+@router.post("/departures/{departure_id}/finish")
+async def finish_departure(
+    departure_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    departure, _, _ = await _departure_for_operation(departure_id, db, current_user)
+    operation = await db.scalar(select(TourismVehicleCheckin).where(
+        TourismVehicleCheckin.departure_id == departure.id,
+        TourismVehicleCheckin.deleted_at.is_(None),
+    ))
+    if operation is None:
+        raise HTTPException(status_code=409, detail="Registre o check-in do veículo antes de finalizar")
+    participant_rows = (await db.scalars(select(TourismReservationParticipant).join(
+        TourismReservation, TourismReservation.id == TourismReservationParticipant.reservation_id,
+    ).where(
+        TourismReservation.departure_id == departure.id,
+        TourismReservation.status.in_(["confirmed", "checked_in"]),
+        TourismReservationParticipant.deleted_at.is_(None),
+    ))).all()
+    if any(row.checked_in_at is None for row in participant_rows):
+        raise HTTPException(status_code=409, detail="Ainda há participantes sem check-in")
+    operation.checked_out_at = datetime.now(timezone.utc)
+    departure.status = "completed"
+    await db.commit()
+    return {"departure_id": departure.id, "status": departure.status, "finished_at": operation.checked_out_at.isoformat()}
 
 
 @router.post("/reservations", status_code=201)
@@ -752,6 +1093,7 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
         cpf=passenger["cpf"], phone=passenger["phone"], payment_amount=offer.price,
         payment_status="pending", seller_id=current_user.id if is_staff else None,
         affiliate_code=data.affiliate_code, promotion_code=data.promotion_code,
+        checkin_code=f"TP-{secrets.token_hex(5).upper()}",
     ) for passenger in passengers]
     db.add_all(participant_rows)
     payment_intent = None
@@ -828,6 +1170,7 @@ async def append_reservation_participants(
         cpf=passenger["cpf"], phone=passenger["phone"], payment_amount=offer.price,
         payment_status="pending", seller_id=current_user.id, affiliate_code=data.affiliate_code,
         promotion_code=data.promotion_code,
+        checkin_code=f"TP-{secrets.token_hex(5).upper()}",
     ) for passenger in new_passengers]
     db.add_all(rows)
     reservation.party_size += len(rows)
@@ -1048,10 +1391,6 @@ async def checkin_reservation(
     return _reservation_payload(row)
 
 
-class TripStopCreate(BaseModel):
-    label: str = Field(min_length=1, max_length=160, pattern=r"\S")
-
-
 async def _staff_trip_offer(offer_id: str, db: AsyncSession, user: User):
     if user.role not in {UserRoleEnum.OPERATOR, UserRoleEnum.PARTNER_MANAGER}:
         raise HTTPException(403, "Acesso exclusivo da agência")
@@ -1067,7 +1406,10 @@ async def trip_stops(offer_id: str, day: date, db: AsyncSession = Depends(get_db
     rows = await db.scalars(select(TourismTripStop).where(
         TourismTripStop.offer_id == offer_id, TourismTripStop.trip_date == day
     ).order_by(TourismTripStop.created_at, TourismTripStop.id))
-    return [{"label": r.label, "recorded_at": r.created_at} for r in rows]
+    return [{
+        "label": r.label, "recorded_at": r.created_at,
+        "latitude": r.latitude, "longitude": r.longitude,
+    } for r in rows]
 
 
 @router.post("/offers/{offer_id}/departures/{day}/stops", status_code=201)
@@ -1079,6 +1421,10 @@ async def register_trip_stop(offer_id: str, day: date, data: TripStopCreate, db:
     ).limit(1))
     if not active:
         raise HTTPException(409, "Registre o embarque antes de atualizar o itinerário")
-    db.add(TourismTripStop(offer_id=offer_id, trip_date=day, label=data.label.strip(), recorded_by=current_user.id))
+    db.add(TourismTripStop(
+        offer_id=offer_id, trip_date=day, label=data.label.strip(),
+        latitude=data.latitude, longitude=data.longitude,
+        recorded_by=current_user.id,
+    ))
     await db.commit()
     return {"label": data.label.strip()}

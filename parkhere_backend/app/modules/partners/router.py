@@ -1693,7 +1693,10 @@ async def get_partner_financial_summary(
     if end_time:
         res_query = res_query.where(Reservation.created_at <= end_time)
 
-    reservations = [] if service_type == "vehicle_rental" else (await db.scalars(res_query)).all()
+    # A service report must never leak legacy parking values into another
+    # module.  `None`/`all` is the only consolidated mode.
+    include_parking = service_type in (None, "all", "parking")
+    reservations = (await db.scalars(res_query)).all() if include_parking else []
 
     parking_paid = [r for r in reservations if r.payment_status == 'paid']
     parking_refunded = [r for r in reservations if r.payment_status in ('refunded', 'refunded_pending')]
@@ -1716,7 +1719,8 @@ async def get_partner_financial_summary(
         rental_query = rental_query.where(RentalReservation.created_at >= start_time)
     if end_time:
         rental_query = rental_query.where(RentalReservation.created_at <= end_time)
-    rental_reservations = [] if service_type == "parking" else (await db.scalars(rental_query)).all()
+    include_rental = service_type in (None, "all", "vehicle_rental")
+    rental_reservations = (await db.scalars(rental_query)).all() if include_rental else []
     rental_paid = [r for r in rental_reservations if r.payment_status == "paid"]
     rental_refunded = [r for r in rental_reservations if r.payment_status in ("refunded", "refunded_pending")]
     rental_cancelled = [r for r in rental_reservations if r.status == "cancelled"]
@@ -1732,7 +1736,8 @@ async def get_partner_financial_summary(
         tourism_query = tourism_query.where(TourismReservation.created_at >= start_time)
     if end_time:
         tourism_query = tourism_query.where(TourismReservation.created_at <= end_time)
-    tourism_reservations = [] if service_type not in (None, "tourism", "tourism_company") else (await db.scalars(tourism_query)).all()
+    include_tourism = service_type in (None, "all", "tourism", "tourism_company")
+    tourism_reservations = (await db.scalars(tourism_query)).all() if include_tourism else []
     tourism_paid = [r for r in tourism_reservations if r.payment_status == "paid"]
     tourism_cancelled = [r for r in tourism_reservations if r.status in {"cancelled", "expired"}]
     tourism_pre = [r for r in tourism_reservations if r.status in {"pending_whatsapp", "pending_payment", "waitlist"}]
@@ -1745,6 +1750,9 @@ async def get_partner_financial_summary(
     conv_query = select(ParkingConvenienceSale).where(
         ParkingConvenienceSale.tenant_id == current_user.tenant_id
     )
+    if service_type not in (None, "all"):
+        conv_service_type = "tourism_company" if service_type == "tourism" else service_type
+        conv_query = conv_query.where(ParkingConvenienceSale.service_type == conv_service_type)
     if parking_id:
         conv_query = conv_query.where(ParkingConvenienceSale.parking_id == parking_id)
     if start_time:
@@ -1752,7 +1760,7 @@ async def get_partner_financial_summary(
     if end_time:
         conv_query = conv_query.where(ParkingConvenienceSale.created_at <= end_time)
 
-    conv_sales = [] if service_type not in (None, "parking") else (await db.scalars(conv_query)).all()
+    conv_sales = (await db.scalars(conv_query)).all()
 
     conv_completed = [s for s in conv_sales if getattr(s, 'status', 'completed') != 'cancelled']
     conv_cancelled = [s for s in conv_sales if getattr(s, 'status', 'completed') == 'cancelled']
@@ -1855,7 +1863,7 @@ async def get_partner_financial_summary(
             "total_platform_fees": total_fees,
             "total_net_revenue": total_net,
             "cash_bleeds_total": round(cash_bleeds_total, 2),
-            "total_operations": len(parking_paid) + len(rental_paid) + len(conv_completed) + len(manual_entries),
+            "total_operations": len(parking_paid) + len(rental_paid) + len(tourism_paid) + len(conv_completed) + len(manual_entries),
         },
         "filters": {
             "service_type": service_type,

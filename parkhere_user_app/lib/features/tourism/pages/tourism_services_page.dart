@@ -920,6 +920,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
     final capacity = TextEditingController(text: '1');
     final fuel = TextEditingController(text: '0');
     final crew = TextEditingController(text: '1');
+    final itinerary = TextEditingController();
     final fleetIds = <String>{};
     final ok = await showDialog<bool>(
       context: context,
@@ -1004,6 +1005,17 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                   labelText: 'Tripulação necessária',
                 ),
               ),
+              TextField(
+                controller: itinerary,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                  labelText: 'Itinerário do passeio',
+                  hintText:
+                      'Uma etapa por linha. Ex.: Embarque | 0\nIlha das Pedras | 30',
+                  helperText:
+                      'Após “|”, informe a previsão em minutos (opcional).',
+                ),
+              ),
             ],
           ),
         ),
@@ -1031,6 +1043,19 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
       'fuel_liters_per_trip':
           double.tryParse(fuel.text.replaceAll(',', '.')) ?? 0,
       'crew_capacity': int.tryParse(crew.text) ?? 1,
+      'itinerary': itinerary.text
+          .split('\n')
+          .map((line) {
+            final parts = line.split('|');
+            return <String, dynamic>{
+              'label': parts.first.trim(),
+              'estimated_minutes': parts.length > 1
+                  ? int.tryParse(parts[1].trim()) ?? 0
+                  : 0,
+            };
+          })
+          .where((item) => (item['label'] as String).isNotEmpty)
+          .toList(),
       'photos': [],
       'questionnaire': [],
     }, _token!);
@@ -1056,11 +1081,24 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
 
   Future<void> _createDeparture() async {
     if (_token == null || _offers.isEmpty) return;
+    List<Map<String, dynamic>> operators = [];
+    try {
+      operators = (await _api.getAuthorized(
+        '/partners/operators',
+        _token!,
+      )).cast<Map<String, dynamic>>();
+    } catch (_) {
+      // The backend will still validate the selected operator. A manager can
+      // create a draft departure when the staff list is temporarily offline.
+    }
     Map<String, dynamic> selectedOffer = _selectedOffer ?? _offers.first;
     final initialFleet = _fleetForOffer(selectedOffer);
     String? fleetId = initialFleet.isEmpty
         ? null
         : initialFleet.first['id']?.toString();
+    String? operatorId = operators.isEmpty
+        ? null
+        : operators.first['id']?.toString();
     var departureDate = DateTime.now().add(const Duration(days: 1));
     var departureTime = const TimeOfDay(hour: 8, minute: 0);
     final capacity = TextEditingController(
@@ -1124,6 +1162,29 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                             .toList(),
                         onChanged: (value) =>
                             setDialogState(() => fleetId = value),
+                      ),
+                    if (operators.isNotEmpty)
+                      DropdownButtonFormField<String>(
+                        initialValue: operatorId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Operador responsável pela saída',
+                          helperText:
+                              'Somente este operador poderá realizar check-in e finalizar o passeio.',
+                        ),
+                        items: operators
+                            .map(
+                              (operator) => DropdownMenuItem(
+                                value: operator['id']?.toString(),
+                                child: Text(
+                                  operator['name']?.toString() ?? 'Operador',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (value) =>
+                            setDialogState(() => operatorId = value),
                       ),
                     ListTile(
                       contentPadding: EdgeInsets.zero,
@@ -1203,6 +1264,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
       await _api.postAuthorized('/tourism/departures', {
         'offer_id': selectedOffer['id'],
         'fleet_id': fleetId,
+        if (operatorId != null) 'operator_id': operatorId,
         'departure_at': timestamp.toIso8601String(),
         'capacity': int.tryParse(capacity.text) ?? 1,
         'notes': notes.text.trim(),

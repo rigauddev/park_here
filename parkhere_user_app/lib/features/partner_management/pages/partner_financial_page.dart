@@ -158,7 +158,7 @@ class _FinancialDashboardViewState
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
+    _tabController = TabController(length: 5, vsync: this);
     final now = DateTime.now();
     _startDate = DateTime(now.year, now.month, 1);
     _endDate = DateTime(now.year, now.month + 1, 0, 23, 59, 59);
@@ -276,6 +276,9 @@ class _FinancialDashboardViewState
         : const AsyncData<List<PartnerReservationSummary>>([]);
     final entriesAsync = ref.watch(partnerFinancialEntriesProvider(params));
     final costCentersAsync = ref.watch(partnerCostCentersProvider);
+    final commissionsAsync = widget.serviceTypes.contains('tourism_company')
+        ? ref.watch(partnerTourismCommissionsProvider(params))
+        : const AsyncData<Map<String, dynamic>>({});
     // Finance is shared by every service.  Only query the legacy parking
     // endpoint when this partner actually owns a parking unit; rental,
     // tourism and sports partners use the generic service filters instead.
@@ -492,6 +495,7 @@ class _FinancialDashboardViewState
               icon: Icon(Icons.account_balance_wallet_outlined),
               text: 'Lançamentos & Custos',
             ),
+            const Tab(icon: Icon(Icons.percent_outlined), text: 'Comissões'),
           ],
         ),
 
@@ -509,6 +513,7 @@ class _FinancialDashboardViewState
                   _buildParkingTab(summary, reservationsAsync),
                   _buildConvenienceTab(summary),
                   _buildEntriesTab(entriesAsync, params, costCentersAsync),
+                  _buildCommissionsTab(commissionsAsync),
                 ],
               );
             },
@@ -1128,6 +1133,123 @@ class _FinancialDashboardViewState
   }
 
   // --- TAB 4: LANÇAMENTOS E CENTROS DE CUSTO ---
+  Widget _buildCommissionsTab(AsyncValue<Map<String, dynamic>> commissions) {
+    if (!widget.serviceTypes.contains('tourism_company')) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'Comissões são aplicáveis aos serviços turísticos com afiliados ou operadores comissionados.',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
+
+    return commissions.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, _) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text('Não foi possível carregar comissões: $error'),
+        ),
+      ),
+      data: (report) {
+        final items = (report['items'] as List? ?? const [])
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList();
+        double total(String key) => (report[key] as num? ?? 0).toDouble();
+        return RefreshIndicator(
+          onRefresh: () async =>
+              ref.invalidate(partnerTourismCommissionsProvider(_filterParams)),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Text(
+                'Relatório de comissões',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Valores por reserva paga no período selecionado. Use os filtros de data no topo para exportar conferências separadas.',
+                style: TextStyle(color: AppTheme.textMuted),
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  _metricBox(
+                    label: 'Empresa',
+                    value: _money(total('company_total')),
+                    icon: Icons.business_center_outlined,
+                    color: Colors.indigo,
+                    subtitle: 'Líquido após comissões',
+                  ),
+                  _metricBox(
+                    label: 'Operadores',
+                    value: _money(total('operator_total')),
+                    icon: Icons.badge_outlined,
+                    color: Colors.orange.shade800,
+                    subtitle: 'Comissões a repassar',
+                  ),
+                  _metricBox(
+                    label: 'Afiliados',
+                    value: _money(total('affiliate_total')),
+                    icon: Icons.group_outlined,
+                    color: Colors.teal.shade700,
+                    subtitle: 'Indicações concluídas',
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              if (items.isEmpty)
+                const Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(
+                      child: Text('Nenhuma comissão no período selecionado.'),
+                    ),
+                  ),
+                )
+              else
+                Card(
+                  child: Column(
+                    children: [
+                      for (final item in items)
+                        ListTile(
+                          leading: const Icon(Icons.receipt_long_outlined),
+                          title: Text(
+                            item['reservation_number']?.toString() ?? 'Reserva',
+                          ),
+                          subtitle: Text(
+                            '${item['scheduled_date'] ?? ''} · ${item['seller_name'] ?? 'Sem operador'}\n'
+                            'Afiliado: ${item['affiliate_code'] ?? '—'}',
+                          ),
+                          isThreeLine: true,
+                          trailing: SizedBox(
+                            width: 115,
+                            child: Text(
+                              'Operador\n${_money((item['operator_commission'] as num? ?? 0).toDouble())}\n'
+                              'Afiliado ${_money((item['affiliate_commission'] as num? ?? 0).toDouble())}',
+                              textAlign: TextAlign.end,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildEntriesTab(
     AsyncValue<List<Map<String, dynamic>>> entriesAsync,
     FinancialFilterParams params,

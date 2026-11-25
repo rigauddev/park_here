@@ -113,6 +113,27 @@ final partnerFilteredFinancialSummaryProvider =
       );
     });
 
+/// Tourism commissions are a financial source of their own.  Keeping it in
+/// the provider layer lets the Finance Pro screen use the same date filter as
+/// consolidated, service and convenience reports.
+final partnerTourismCommissionsProvider =
+    FutureProvider.family<Map<String, dynamic>, FinancialFilterParams>((
+      ref,
+      params,
+    ) async {
+      final token = ref.read(authProvider).accessToken;
+      if (token == null) throw Exception('Sessao expirada. Entre novamente.');
+
+      final query = <String>[];
+      if (params.startDate != null) query.add('start=${params.startDate}');
+      if (params.endDate != null) query.add('end=${params.endDate}');
+      final suffix = query.isEmpty ? '' : '?${query.join('&')}';
+      return ApiService().getAuthorizedMap(
+        '/tourism/commissions/report$suffix',
+        token,
+      );
+    });
+
 final partnerCostCentersProvider = FutureProvider<List<Map<String, dynamic>>>((
   ref,
 ) async {

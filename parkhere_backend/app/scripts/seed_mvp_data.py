@@ -584,6 +584,12 @@ async def seed_homologation_valenca():
                 tourism_partner_boat_two.id, tourism_partner_boat_three.id,
             ]),
             fuel_liters_per_trip=85, crew_capacity=2,
+            itinerary=json.dumps([
+                {"label": "Embarque · Porto Central", "estimated_minutes": 0},
+                {"label": "Navegação · Ilha das Pedras", "estimated_minutes": 30},
+                {"label": "Parada · Ilha do Farol", "estimated_minutes": 60},
+                {"label": "Retorno · Porto Central", "estimated_minutes": 120},
+            ]),
             photos=json.dumps(["https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?w=1200", "https://images.unsplash.com/photo-1507527276853-7e0ea8f6a2c1?w=1200"]), questionnaire=json.dumps([
                 {"key": "observacoes", "label": "Observações"},
             ]),
@@ -597,6 +603,11 @@ async def seed_homologation_valenca():
                 tourism_boat.id, tourism_boat_two.id, tourism_partner_boat_one.id,
             ]),
             fuel_liters_per_trip=20, crew_capacity=2,
+            itinerary=json.dumps([
+                {"label": "Embarque · Porto Central", "estimated_minutes": 0},
+                {"label": "Travessia", "estimated_minutes": 45},
+                {"label": "Desembarque · Ilha", "estimated_minutes": 90},
+            ]),
             photos=json.dumps(["https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=1200", "https://images.unsplash.com/photo-1500534623283-312aade485b7?w=1200"]), questionnaire=json.dumps([
                 {"key": "documento", "label": "Documento do passageiro"},
             ]),
@@ -607,6 +618,11 @@ async def seed_homologation_valenca():
             description="Caminhada guiada pelo centro histórico e pelos mirantes de Valença.",
             capacity_per_day=15, duration_minutes=180, fleet_id=tourism_van.id,
             fleet_ids=json.dumps([tourism_van.id]),
+            itinerary=json.dumps([
+                {"label": "Encontro · Centro histórico", "estimated_minutes": 0},
+                {"label": "Mirante da cidade", "estimated_minutes": 55},
+                {"label": "Retorno", "estimated_minutes": 180},
+            ]),
             photos=json.dumps([
                 "https://images.unsplash.com/photo-1500534623283-312aade485b7?w=1200",
                 "https://images.unsplash.com/photo-1526772662000-3f88f10405ff?w=1200",
@@ -633,13 +649,13 @@ async def seed_homologation_valenca():
         await db.flush()
         tourism_seed_day = datetime.now(ZoneInfo("America/Bahia")).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
         db.add_all([
-            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_boat.id, departure_at=tourism_seed_day.replace(hour=8), capacity=12, notes="Saída da manhã"),
-            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_boat_two.id, departure_at=tourism_seed_day.replace(hour=8), capacity=14, notes="Saída da manhã"),
-            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_partner_boat_one.id, departure_at=tourism_seed_day.replace(hour=8), capacity=18, notes="Operação parceira · saída da manhã"),
-            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_partner_boat_two.id, departure_at=tourism_seed_day.replace(hour=14), capacity=10, notes="Operação parceira · saída da tarde"),
-            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_partner_boat_three.id, departure_at=tourism_seed_day.replace(hour=14), capacity=30, notes="Operação parceira · saída da tarde"),
-            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_crossing_offer.id, fleet_id=tourism_boat.id, departure_at=tourism_seed_day.replace(hour=10), capacity=12, notes="Travessia Porto Central"),
-            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_land_offer.id, fleet_id=tourism_van.id, departure_at=tourism_seed_day.replace(hour=9), capacity=15, notes="Roteiro histórico"),
+            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_boat.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=8), capacity=12, notes="Saída da manhã"),
+            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_boat_two.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=8), capacity=14, notes="Saída da manhã"),
+            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_partner_boat_one.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=8), capacity=18, notes="Operação parceira · saída da manhã"),
+            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_partner_boat_two.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=14), capacity=10, notes="Operação parceira · saída da tarde"),
+            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_partner_boat_three.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=14), capacity=30, notes="Operação parceira · saída da tarde"),
+            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_crossing_offer.id, fleet_id=tourism_boat.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=10), capacity=12, notes="Travessia Porto Central"),
+            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_land_offer.id, fleet_id=tourism_van.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=9), capacity=15, notes="Roteiro histórico"),
         ])
         # Conveniência/Lanchonete de homologação: catálogo, estoque e uma
         # comanda em aberto para o operador validar o PDV sem criar dados

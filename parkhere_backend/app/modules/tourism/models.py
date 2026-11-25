@@ -43,6 +43,9 @@ class TourismOffer(BaseModel):
     capacity_per_day = Column(Integer, nullable=False, default=1)
     photos = Column(Text, nullable=True)
     questionnaire = Column(Text, nullable=True)
+    # Modelo de roteiro configurado pelo gestor. Cada saída registra o avanço
+    # em ``tourism_trip_stops`` sem alterar o roteiro publicado.
+    itinerary = Column(Text, nullable=True)
     fleet_id = Column(String(36), ForeignKey("tourism_fleet.id"), nullable=True, index=True)
     # Lista de veículos/embarcações aptos a executar o passeio. ``fleet_id``
     # permanece como compatibilidade para os passeios antigos de veículo único.
@@ -59,6 +62,7 @@ class TourismDeparture(BaseModel):
     unit_id = Column(String(36), ForeignKey("tourism_units.id"), nullable=False, index=True)
     offer_id = Column(String(36), ForeignKey("tourism_offers.id"), nullable=False, index=True)
     fleet_id = Column(String(36), ForeignKey("tourism_fleet.id"), nullable=True, index=True)
+    operator_id = Column(String(36), ForeignKey("users.id"), nullable=True, index=True)
     departure_at = Column(DateTime(timezone=True), nullable=False, index=True)
     capacity = Column(Integer, nullable=False, default=1)
     status = Column(String(24), nullable=False, default="open")
@@ -123,6 +127,9 @@ class TourismReservationParticipant(BaseModel):
     seller_id = Column(String(36), ForeignKey("users.id"), nullable=True, index=True)
     affiliate_code = Column(String(40), nullable=True, index=True)
     paid_at = Column(DateTime(timezone=True), nullable=True)
+    checkin_code = Column(String(48), nullable=True, unique=True, index=True)
+    checked_in_at = Column(DateTime(timezone=True), nullable=True)
+    checked_in_by_id = Column(String(36), ForeignKey("users.id"), nullable=True)
 
 
 class TourismPaymentIntent(BaseModel):
@@ -202,4 +209,35 @@ class TourismTripStop(BaseModel):
     offer_id = Column(String(36), ForeignKey("tourism_offers.id"), nullable=False, index=True)
     trip_date = Column(Date, nullable=False)
     label = Column(String(160), nullable=False)
+    latitude = Column(Float, nullable=True)
+    longitude = Column(Float, nullable=True)
     recorded_by = Column(String(36), ForeignKey("users.id"), nullable=False)
+
+
+class TourismVehicleCheckin(BaseModel):
+    """Operational vehicle inspection tied to one concrete tourism departure."""
+
+    __tablename__ = "tourism_vehicle_checkins"
+    departure_id = Column(String(36), ForeignKey("tourism_departures.id"), nullable=False, unique=True, index=True)
+    tenant_id = Column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    unit_id = Column(String(36), ForeignKey("tourism_units.id"), nullable=False, index=True)
+    fleet_id = Column(String(36), ForeignKey("tourism_fleet.id"), nullable=False, index=True)
+    operator_id = Column(String(36), ForeignKey("users.id"), nullable=False)
+    photo_urls = Column(Text, nullable=True)
+    checklist = Column(Text, nullable=True)
+    fuel_before_liters = Column(Float, nullable=True)
+    fuel_refueled_liters = Column(Float, nullable=True)
+    meter_reading = Column(Float, nullable=True)
+    notes = Column(Text, nullable=True)
+    checked_in_at = Column(DateTime(timezone=True), nullable=False)
+    checked_out_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class TourismOperationIncident(BaseModel):
+    __tablename__ = "tourism_operation_incidents"
+    departure_id = Column(String(36), ForeignKey("tourism_departures.id"), nullable=False, index=True)
+    reservation_id = Column(String(36), ForeignKey("tourism_reservations.id"), nullable=True, index=True)
+    tenant_id = Column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    reported_by_id = Column(String(36), ForeignKey("users.id"), nullable=False)
+    description = Column(Text, nullable=False)
+    photo_urls = Column(Text, nullable=True)
