@@ -30,6 +30,7 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
   String? departureId;
   int peopleCount = 1;
   String mode = 'agent';
+  String paymentMethod = 'pix';
   bool loading = false;
   Map<String, int> availability = {};
   bool accepted = false;
@@ -154,6 +155,7 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
         if (departureId != null) 'departure_id': departureId,
         'party_size': peopleCount,
         'booking_mode': mode,
+        if (mode == 'pay') 'payment_method': paymentMethod,
         'answers': const <String, dynamic>{},
         'passengers': passengers
             .map(
@@ -419,13 +421,34 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
         onChanged: remaining == 0
             ? null
             : (value) => setState(() => mode = value.toString()),
-        title: const Text('Pagar e confirmar'),
+        title: const Text('Gerar pagamento'),
         subtitle: Text(
           total > 0
-              ? 'Valor estimado: R\$ ${total.toStringAsFixed(2)}'
+              ? 'Valor estimado: R\$ ${total.toStringAsFixed(2)}. A confirmação virá do provedor.'
               : 'Valor será confirmado pelo parceiro.',
         ),
       ),
+      if (mode == 'pay')
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: DropdownButtonFormField<String>(
+            initialValue: paymentMethod,
+            decoration: const InputDecoration(labelText: 'Forma de pagamento'),
+            items: const [
+              DropdownMenuItem(value: 'pix', child: Text('PIX')),
+              DropdownMenuItem(
+                value: 'credit_card',
+                child: Text('Cartão de crédito'),
+              ),
+              DropdownMenuItem(
+                value: 'debit_card',
+                child: Text('Cartão de débito'),
+              ),
+            ],
+            onChanged: (value) =>
+                setState(() => paymentMethod = value ?? 'pix'),
+          ),
+        ),
     ]);
     if (remaining == 0)
       children.add(

@@ -388,10 +388,19 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
         ? (remaining ?? 0)
         : ((departures.first['remaining'] as num?)?.toInt() ?? 0);
     String mode = 'agent';
+    String paymentMethod = 'pix';
     if (!mounted) return;
     final values =
         await showDialog<
-          (int, String, List<Map<String, String>>, String, String, String?)
+          (
+            int,
+            String,
+            List<Map<String, String>>,
+            String,
+            String,
+            String?,
+            String,
+          )
         >(
           context: context,
           builder: (dialogContext) => StatefulBuilder(
@@ -578,6 +587,31 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                         'Cria a intenção; a confirmação depende do provedor.',
                       ),
                     ),
+                    if (mode == 'pay')
+                      DropdownButtonFormField<String>(
+                        initialValue: paymentMethod,
+                        decoration: const InputDecoration(
+                          labelText: 'Forma de pagamento',
+                        ),
+                        items: const [
+                          DropdownMenuItem(value: 'pix', child: Text('PIX')),
+                          DropdownMenuItem(
+                            value: 'credit_card',
+                            child: Text('Cartão de crédito'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'debit_card',
+                            child: Text('Cartão de débito'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'in_person',
+                            child: Text('Presencial / maquininha'),
+                          ),
+                        ],
+                        onChanged: (value) => setDialogState(
+                          () => paymentMethod = value ?? 'pix',
+                        ),
+                      ),
                     if (effectiveRemaining == 0)
                       RadioListTile(
                         value: 'waitlist',
@@ -611,6 +645,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                     affiliateCode.text.trim().toUpperCase(),
                     promotionCode.text.trim().toUpperCase(),
                     departureId,
+                    paymentMethod,
                   )),
                   child: const Text('Continuar'),
                 ),
@@ -629,6 +664,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
         if (values.$4.isNotEmpty) 'affiliate_code': values.$4,
         if (values.$5.isNotEmpty) 'promotion_code': values.$5,
         if (values.$6 != null) 'departure_id': values.$6,
+        if (values.$2 == 'pay') 'payment_method': values.$7,
         'booking_mode': values.$2,
       }, _token!);
       if (!mounted) return;

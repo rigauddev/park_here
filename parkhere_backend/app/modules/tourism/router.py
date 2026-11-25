@@ -121,6 +121,7 @@ class ReservationCreate(BaseModel):
     customer_user_id: str | None = None
     departure_id: str | None = None
     booking_mode: str = Field(default="agent", pattern=r"^(agent|pay|waitlist)$")
+    payment_method: str = Field(default="pix", pattern=r"^(pix|credit_card|debit_card|in_person)$")
     passengers: list[dict] = Field(default_factory=list, max_length=100)
     affiliate_code: str | None = Field(default=None, max_length=40)
     promotion_code: str | None = Field(default=None, max_length=40)
@@ -706,7 +707,7 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
     payment_intent = None
     if data.booking_mode == "pay":
         payment_intent = await _create_tourism_payment_intent(
-            db, row, method="pix", amount=agreed_amount
+            db, row, method=data.payment_method, amount=agreed_amount
         )
     await db.commit(); await db.refresh(row)
     customer_name = getattr(customer, "name", None) or "Cliente"

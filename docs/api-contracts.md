@@ -1820,7 +1820,9 @@ perder a autoria da venda nem a comissão correspondente.
 Ao criar uma reserva com `booking_mode: "pay"`, a resposta retorna
 `payment_intent` com `id`, `status: "requires_payment"`, `provider`, `method`,
 `amount`, `currency`, `external_reference`, `qr_code` e `checkout_url` quando
-disponíveis. O app não chama um endpoint de confirmação diretamente.
+disponíveis. O payload aceita `payment_method` (`pix`, `credit_card`,
+`debit_card` ou `in_person`); o app não chama um endpoint de confirmação
+diretamente.
 
 `POST /tourism/reservations/{id}/payment-intents` permite ao cliente dono da
 reserva ou à equipe autorizada gerar uma nova intenção, com:
