@@ -834,6 +834,17 @@ async def departure_operation(
         "departure": _departure_payload(departure, fleet=fleet),
         "unit": _unit_payload(unit), "offer": _offer_payload(offer),
         "operation": _operation_payload(operation), "participants": participants,
+        "reservations": [
+            {
+                "id": reservation.id,
+                "reservation_number": reservation.reservation_number or reservation.id[:8].upper(),
+                "party_size": reservation.party_size,
+                "status": reservation.status,
+                "payment_status": reservation.payment_status,
+            }
+            for reservation in reservations
+            if reservation.status not in {"checked_in", "completed", "cancelled"}
+        ],
         "participant_total": len(participants),
         "participant_checked_in": sum(1 for person in participants if person["checked_in_at"]),
         "incidents": [{

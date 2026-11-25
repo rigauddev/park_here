@@ -943,6 +943,148 @@ class _TourismDepartureOperationPageState
     }
   }
 
+  Future<void> _addParticipant(Map<String, dynamic> data) async {
+    if (_token == null) return;
+    final reservations = (data['reservations'] as List? ?? const [])
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
+    if (reservations.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Não há reserva aberta para receber um participante nesta saída.',
+          ),
+        ),
+      );
+      return;
+    }
+    String reservationId = reservations.first['id'].toString();
+    final name = TextEditingController();
+    final birthDate = TextEditingController();
+    final cpf = TextEditingController();
+    final phone = TextEditingController();
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Adicionar participante'),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DropdownButtonFormField<String>(
+                    initialValue: reservationId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Reserva'),
+                    items: reservations
+                        .map(
+                          (reservation) => DropdownMenuItem(
+                            value: reservation['id'].toString(),
+                            child: Text(
+                              '${reservation['reservation_number']} · ${reservation['party_size']} participante(s)',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (value) => setDialogState(
+                      () => reservationId = value ?? reservationId,
+                    ),
+                  ),
+                  TextField(
+                    controller: name,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(
+                      labelText: 'Nome completo *',
+                    ),
+                  ),
+                  TextField(
+                    controller: birthDate,
+                    keyboardType: TextInputType.datetime,
+                    decoration: const InputDecoration(
+                      labelText: 'Data de nascimento (opcional)',
+                      hintText: 'dd/mm/aaaa',
+                    ),
+                  ),
+                  TextField(
+                    controller: cpf,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'CPF (opcional)',
+                    ),
+                  ),
+                  TextField(
+                    controller: phone,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'Contato (opcional)',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (name.text.trim().isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Informe o nome do participante.'),
+                    ),
+                  );
+                  return;
+                }
+                Navigator.pop(dialogContext, true);
+              },
+              child: const Text('Adicionar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved != true) return;
+    try {
+      await _api.postAuthorized(
+        '/tourism/reservations/$reservationId/participants',
+        {
+          'passengers': [
+            {
+              'name': name.text.trim(),
+              'birth_date': birthDate.text.trim(),
+              'cpf': cpf.text.trim(),
+              'phone': phone.text.trim(),
+            },
+          ],
+        },
+        _token!,
+      );
+      _refresh();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Participante incluído; gere a intenção de pagamento para concluir a reserva.',
+            ),
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível incluir: $error')),
+        );
+      }
+    }
+  }
+
   Future<void> _updatePosition() async {
     if (_token == null) return;
     final label = TextEditingController(text: 'Posição atual do operador');
@@ -1473,6 +1615,11 @@ class _TourismDepartureOperationPageState
                       onPressed: _incident,
                       icon: const Icon(Icons.report_outlined),
                       label: const Text('Registrar ocorrência'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => _addParticipant(data),
+                      icon: const Icon(Icons.person_add_alt_1_outlined),
+                      label: const Text('Adicionar participante'),
                     ),
                     FilledButton.tonalIcon(
                       onPressed: operation == null ? null : _finish,
