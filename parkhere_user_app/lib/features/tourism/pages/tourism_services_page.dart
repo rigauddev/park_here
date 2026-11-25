@@ -360,6 +360,15 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
     final availability = await _availability(offer, date);
     final remaining =
         availability['${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}'];
+    List<Map<String, dynamic>> departures = [];
+    try {
+      departures = (await _api.getAuthorized(
+        '/tourism/offers/${offer['id']}/departures?start=${_dayKey(date)}&end=${_dayKey(date)}',
+        _token!,
+      )).cast<Map<String, dynamic>>();
+    } catch (_) {
+      // Offers created before departures keep the date-only availability flow.
+    }
     final price = (offer['price'] as num?)?.toDouble() ?? 0;
     final affiliateCode = TextEditingController();
     final promotionCode = TextEditingController();
@@ -372,11 +381,17 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
       ],
     ];
     var peopleCount = 1;
+    String? departureId = departures.isEmpty
+        ? null
+        : departures.first['id']?.toString();
+    var effectiveRemaining = departures.isEmpty
+        ? (remaining ?? 0)
+        : ((departures.first['remaining'] as num?)?.toInt() ?? 0);
     String mode = 'agent';
     if (!mounted) return;
     final values =
         await showDialog<
-          (int, String, List<Map<String, String>>, String, String)
+          (int, String, List<Map<String, String>>, String, String, String?)
         >(
           context: context,
           builder: (dialogContext) => StatefulBuilder(
@@ -398,6 +413,41 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                           color: remaining == 0 ? Colors.red : Colors.green,
                         ),
                       ),
+                    if (departures.isNotEmpty)
+                      DropdownButtonFormField<String>(
+                        initialValue: departureId,
+                        decoration: const InputDecoration(
+                          labelText: 'Saída / embarcação',
+                        ),
+                        items: departures.map((departure) {
+                          final departureAt = DateTime.tryParse(
+                            departure['departure_at']?.toString() ?? '',
+                          );
+                          final time = departureAt == null
+                              ? '--:--'
+                              : '${departureAt.hour.toString().padLeft(2, '0')}:${departureAt.minute.toString().padLeft(2, '0')}';
+                          return DropdownMenuItem(
+                            value: departure['id']?.toString(),
+                            child: Text(
+                              '$time · ${departure['remaining'] ?? 0} vaga(s) · ${departure['notes'] ?? 'saída'}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          );
+                        }).toList(),
+                        onChanged: (value) => setDialogState(() {
+                          departureId = value;
+                          final selected = departures.firstWhere(
+                            (departure) => departure['id']?.toString() == value,
+                          );
+                          effectiveRemaining =
+                              (selected['remaining'] as num?)?.toInt() ?? 0;
+                          while (peopleCount > effectiveRemaining &&
+                              peopleCount > 1) {
+                            peopleCount--;
+                            passengerFields.removeLast();
+                          }
+                        }),
+                      ),
                     Row(
                       children: [
                         const Expanded(
@@ -418,7 +468,8 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                         ),
                         IconButton(
                           onPressed:
-                              remaining != null && peopleCount >= remaining
+                              effectiveRemaining >= 0 &&
+                                  peopleCount >= effectiveRemaining
                               ? null
                               : () => setDialogState(() {
                                   peopleCount++;
@@ -519,13 +570,15 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                     RadioListTile(
                       value: 'pay',
                       groupValue: mode,
-                      onChanged: remaining == 0
+                      onChanged: effectiveRemaining == 0
                           ? null
                           : (v) => setDialogState(() => mode = v.toString()),
-                      title: const Text('Pagar e confirmar'),
-                      subtitle: const Text('Pagamento integral por pessoa'),
+                      title: const Text('Gerar pagamento'),
+                      subtitle: const Text(
+                        'Cria a intenção; a confirmação depende do provedor.',
+                      ),
                     ),
-                    if (remaining == 0)
+                    if (effectiveRemaining == 0)
                       RadioListTile(
                         value: 'waitlist',
                         groupValue: mode,
@@ -557,6 +610,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                         .toList(),
                     affiliateCode.text.trim().toUpperCase(),
                     promotionCode.text.trim().toUpperCase(),
+                    departureId,
                   )),
                   child: const Text('Continuar'),
                 ),
@@ -574,6 +628,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
         'passengers': values.$3,
         if (values.$4.isNotEmpty) 'affiliate_code': values.$4,
         if (values.$5.isNotEmpty) 'promotion_code': values.$5,
+        if (values.$6 != null) 'departure_id': values.$6,
         'booking_mode': values.$2,
       }, _token!);
       if (!mounted) return;
