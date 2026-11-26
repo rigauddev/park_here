@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
@@ -23,6 +24,7 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
       TextEditingController(),
       TextEditingController(),
       TextEditingController(),
+      TextEditingController(),
     ],
   ];
   DateTime? date;
@@ -34,6 +36,7 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
   bool loading = false;
   Map<String, int> availability = {};
   bool accepted = false;
+  final lifeVestRequested = <bool>[false];
 
   @override
   void dispose() {
@@ -112,6 +115,56 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
   double get total =>
       ((widget.offer['price'] as num?)?.toDouble() ?? 0) * peopleCount;
 
+  bool _isValidCpf(String value) {
+    final digits = value.replaceAll(RegExp(r'\D'), '');
+    if (digits.length != 11 || RegExp(r'^(\d)\1{10}$').hasMatch(digits))
+      return false;
+    for (final length in [9, 10]) {
+      var sum = 0;
+      for (var index = 0; index < length; index++) {
+        sum += int.parse(digits[index]) * (length + 1 - index);
+      }
+      var check = (sum * 10) % 11;
+      if (check == 10) check = 0;
+      if (check != int.parse(digits[length])) return false;
+    }
+    return true;
+  }
+
+  String? _passengerValidationError() {
+    final fullName = RegExp(r"^[A-Za-zÀ-ÖØ-öø-ÿ' -]{3,160}$");
+    final email = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
+    final datePattern = RegExp(r'^\d{2}/\d{2}/\d{4}$');
+    for (var index = 0; index < passengers.length; index++) {
+      final fields = passengers[index];
+      final name = fields[0].text.trim();
+      if (!fullName.hasMatch(name) || name.split(RegExp(r'\s+')).length < 2) {
+        return 'Informe o nome completo válido do passageiro ${index + 1}.';
+      }
+      final rawDate = fields[1].text.trim();
+      if (!datePattern.hasMatch(rawDate) ||
+          DateTime.tryParse(
+                '${rawDate.substring(6)}-${rawDate.substring(3, 5)}-${rawDate.substring(0, 2)}',
+              ) ==
+              null) {
+        return 'Informe uma data de nascimento válida (dd/mm/aaaa).';
+      }
+      if (!_isValidCpf(fields[2].text))
+        return 'Informe um CPF válido para $name.';
+      final phoneDigits = fields[3].text.replaceAll(RegExp(r'\D'), '');
+      if (index == 0 && phoneDigits.length < 10)
+        return 'Informe o telefone do titular.';
+      if (phoneDigits.isNotEmpty &&
+          (phoneDigits.length < 10 || phoneDigits.length > 13)) {
+        return 'Informe um telefone válido para $name.';
+      }
+      final emailValue = fields[4].text.trim();
+      if (emailValue.isNotEmpty && !email.hasMatch(emailValue))
+        return 'Informe um e-mail válido para $name.';
+    }
+    return null;
+  }
+
   Future<void> submit() async {
     if (date == null || !accepted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -129,20 +182,11 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
       );
       return;
     }
-    if (passengers.any(
-          (item) =>
-              item[0].text.trim().isEmpty ||
-              item[1].text.trim().isEmpty ||
-              item[2].text.trim().isEmpty,
-        ) ||
-        passengers.first[3].text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Preencha nome, nascimento e CPF de todos; o contato do titular é obrigatório.',
-          ),
-        ),
-      );
+    final passengerError = _passengerValidationError();
+    if (passengerError != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(passengerError)));
       return;
     }
     final token = (await LocalStorageService().getTokens())['access'];
@@ -164,6 +208,9 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
                 'birth_date': item[1].text.trim(),
                 'cpf': item[2].text.trim(),
                 'phone': item[3].text.trim(),
+                'email': item[4].text.trim(),
+                'life_vest_requested':
+                    lifeVestRequested[passengers.indexOf(item)],
               },
             )
             .toList(),
@@ -317,7 +364,11 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
                     departureId = value;
                     while (peopleCount > remaining && peopleCount > 1) {
                       peopleCount--;
-                      passengers.removeLast();
+                      final removed = passengers.removeLast();
+                      for (final controller in removed) {
+                        controller.dispose();
+                      }
+                      lifeVestRequested.removeLast();
                     }
                   }),
                 ),
@@ -330,7 +381,11 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
                         ? null
                         : () => setState(() {
                             peopleCount--;
-                            passengers.removeLast();
+                            final removed = passengers.removeLast();
+                            for (final controller in removed) {
+                              controller.dispose();
+                            }
+                            lifeVestRequested.removeLast();
                           }),
                     icon: const Icon(Icons.remove_circle_outline),
                   ),
@@ -348,7 +403,9 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
                               TextEditingController(),
                               TextEditingController(),
                               TextEditingController(),
+                              TextEditingController(),
                             ]);
+                            lifeVestRequested.add(false);
                           }),
                     icon: const Icon(Icons.add_circle_outline),
                   ),
@@ -367,6 +424,11 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
                       ),
                       TextField(
                         controller: fields[0],
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(
+                            RegExp(r"[A-Za-zÀ-ÖØ-öø-ÿ' -]"),
+                          ),
+                        ],
                         decoration: const InputDecoration(
                           labelText: 'Nome completo',
                         ),
@@ -374,6 +436,10 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
                       TextField(
                         controller: fields[1],
                         keyboardType: TextInputType.datetime,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(RegExp(r'[0-9/]')),
+                          LengthLimitingTextInputFormatter(10),
+                        ],
                         decoration: const InputDecoration(
                           labelText: 'Data de nascimento',
                         ),
@@ -381,15 +447,42 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
                       TextField(
                         controller: fields[2],
                         keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                          LengthLimitingTextInputFormatter(11),
+                        ],
                         decoration: const InputDecoration(labelText: 'CPF'),
                       ),
                       TextField(
                         controller: fields[3],
                         keyboardType: TextInputType.phone,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(
+                            RegExp(r'[0-9+() -]'),
+                          ),
+                          LengthLimitingTextInputFormatter(18),
+                        ],
                         decoration: InputDecoration(
                           labelText: entry.key == 0
                               ? 'Contato do titular *'
                               : 'Contato (opcional)',
+                        ),
+                      ),
+                      TextField(
+                        controller: fields[4],
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: const InputDecoration(
+                          labelText: 'E-mail (opcional)',
+                        ),
+                      ),
+                      CheckboxListTile(
+                        value: lifeVestRequested[entry.key],
+                        onChanged: (value) => setState(
+                          () => lifeVestRequested[entry.key] = value ?? false,
+                        ),
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text(
+                          'Solicitar colete salva-vidas no embarque',
                         ),
                       ),
                     ],

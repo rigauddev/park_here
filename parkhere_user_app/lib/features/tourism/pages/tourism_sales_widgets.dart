@@ -77,6 +77,7 @@ class _PassengerSaleState extends State<_PassengerSale> {
                     index == 0 ? 'Contato do titular *' : 'Contato (opcional)',
                     165.0,
                   ),
+                  ('email', 'E-mail (opcional)', 220.0),
                 ])
                   SizedBox(
                     width: width,
@@ -86,23 +87,54 @@ class _PassengerSaleState extends State<_PassengerSale> {
                       onSaved: (v) => p[field] = v!.trim(),
                       validator: (v) {
                         final text = v?.trim() ?? '';
-                        if (text.isEmpty && field != 'phone')
+                        if (text.isEmpty &&
+                            field != 'phone' &&
+                            field != 'email')
                           return 'Obrigatório';
                         if (field == 'phone' && index == 0 && text.isEmpty) {
                           return 'Contato obrigatório';
                         }
-                        if (field == 'cpf' &&
-                            text.replaceAll(RegExp(r'\D'), '').length != 11)
-                          return 'Informe 11 dígitos';
+                        if (field == 'name' &&
+                            (!RegExp(
+                                  r"^[A-Za-zÀ-ÖØ-öø-ÿ' -]{3,160}$",
+                                ).hasMatch(text) ||
+                                text.split(RegExp(r'\s+')).length < 2)) {
+                          return 'Informe o nome completo';
+                        }
+                        if (field == 'cpf' && !_isValidCpf(text)) {
+                          return 'CPF inválido';
+                        }
                         if (field == 'birth_date' &&
                             !RegExp(r'^\d{2}/\d{2}/\d{4}$').hasMatch(text))
                           return 'Use dd/mm/aaaa';
+                        if (field == 'phone' && text.isNotEmpty) {
+                          final digits = text.replaceAll(RegExp(r'\D'), '');
+                          if (digits.length < 10 || digits.length > 13)
+                            return 'Telefone inválido';
+                        }
+                        if (field == 'email' &&
+                            text.isNotEmpty &&
+                            !RegExp(
+                              r'^[^\s@]+@[^\s@]+\.[^\s@]+$',
+                            ).hasMatch(text)) {
+                          return 'E-mail inválido';
+                        }
                         return null;
                       },
                     ),
                   ),
               ],
             ),
+          ),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Solicitar colete salva-vidas no embarque'),
+            value: p['life_vest_requested'] == 'true',
+            onChanged: busy
+                ? null
+                : (value) => setState(
+                    () => p['life_vest_requested'] = '${value ?? false}',
+                  ),
           ),
         ],
         TextFormField(
@@ -124,6 +156,22 @@ class _PassengerSaleState extends State<_PassengerSale> {
       ],
     ),
   );
+}
+
+bool _isValidCpf(String value) {
+  final digits = value.replaceAll(RegExp(r'\D'), '');
+  if (digits.length != 11 || RegExp(r'^(\d)\1{10}$').hasMatch(digits))
+    return false;
+  for (final length in [9, 10]) {
+    var sum = 0;
+    for (var index = 0; index < length; index++) {
+      sum += int.parse(digits[index]) * (length + 1 - index);
+    }
+    var check = (sum * 10) % 11;
+    if (check == 10) check = 0;
+    if (check != int.parse(digits[length])) return false;
+  }
+  return true;
 }
 
 class _TourSalesReport extends StatefulWidget {

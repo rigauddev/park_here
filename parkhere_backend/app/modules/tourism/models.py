@@ -46,6 +46,12 @@ class TourismOffer(BaseModel):
     # Modelo de roteiro configurado pelo gestor. Cada saída registra o avanço
     # em ``tourism_trip_stops`` sem alterar o roteiro publicado.
     itinerary = Column(Text, nullable=True)
+    # Texto público configurável para quem já confirmou a reserva. Não inclui
+    # dados internos de operação ou a taxa da plataforma.
+    boarding_instructions = Column(Text, nullable=True)
+    # O operador não pode reduzir preço livremente: cada passeio define o teto
+    # que pode ser usado, desde que a permissão específica esteja habilitada.
+    max_discount_percent = Column(Float, nullable=False, default=0)
     fleet_id = Column(String(36), ForeignKey("tourism_fleet.id"), nullable=True, index=True)
     # Lista de veículos/embarcações aptos a executar o passeio. ``fleet_id``
     # permanece como compatibilidade para os passeios antigos de veículo único.
@@ -63,6 +69,7 @@ class TourismDeparture(BaseModel):
     offer_id = Column(String(36), ForeignKey("tourism_offers.id"), nullable=False, index=True)
     fleet_id = Column(String(36), ForeignKey("tourism_fleet.id"), nullable=True, index=True)
     operator_id = Column(String(36), ForeignKey("users.id"), nullable=True, index=True)
+    departure_number = Column(String(24), nullable=True, unique=True, index=True)
     departure_at = Column(DateTime(timezone=True), nullable=False, index=True)
     capacity = Column(Integer, nullable=False, default=1)
     status = Column(String(24), nullable=False, default="open")
@@ -121,6 +128,8 @@ class TourismReservationParticipant(BaseModel):
     birth_date = Column(Date, nullable=True)
     cpf = Column(String(14), nullable=True, index=True)
     phone = Column(String(30), nullable=True)
+    email = Column(String(255), nullable=True)
+    life_vest_requested = Column(Boolean, nullable=False, default=False)
     promotion_code = Column(String(40), nullable=True, index=True)
     payment_amount = Column(Float, nullable=False, default=0)
     payment_status = Column(String(24), nullable=False, default="pending")
@@ -153,6 +162,9 @@ class TourismPaymentIntent(BaseModel):
     currency = Column(String(3), nullable=False, default="BRL")
     external_reference = Column(String(120), nullable=False, unique=True, index=True)
     provider_payment_id = Column(String(120), nullable=True, index=True)
+    # Referência impressa/devolvida pela maquininha. Registrar a referência não
+    # confirma o pagamento: somente a conciliação/webhook muda o status.
+    transaction_reference = Column(String(120), nullable=True, index=True)
     qr_code = Column(Text, nullable=True)
     checkout_url = Column(String(500), nullable=True)
     proof_url = Column(String(500), nullable=True)

@@ -15,7 +15,7 @@ Ideia:
 Use $parkhere-backend-api.
 Leia docs/product-overview.md, docs/features.md e docs/architecture.md.
 Tarefa: implemente a funcionalidade abaixo no FastAPI seguindo a arquitetura modular do repo. Inclua modelos, schemas, rotas, service, migration Alembic quando necessario e testes ou validacao minima.
-Ao concluir, atualize docs/api-contracts.md quando request/response mudar, atualize seed quando houver novo campo/cenario, limpe caches/artefatos que nao devem ser versionados e atualize docs/roadmap quando houver impacto de produto.
+Ao concluir, atualize docs/api-contracts.md quando request/response mudar, atualize seed quando houver novo campo/cenario, limpe caches/artefatos que nao devem ser versionados e atualize docs/roadmap quando houver impacto de produto. O seed de homologação deve permanecer sem reservas pré-criadas, mas conter todos os parceiros, taxas, permissões, frota, serviços, operadores, clientes e ao menos três afiliados necessários para validar manualmente cada fluxo novo.
 Funcionalidade:
 ```
 

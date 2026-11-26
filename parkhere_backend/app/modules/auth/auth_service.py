@@ -336,7 +336,9 @@ class AuthService:
 
         # MVP: código fixo para testes locais. V2: enviar OTP real por email/SMS.
         mfa_code = "000000"
-        print(f"Login MFA code for {user.email}: {mfa_code}")
+        # Never log OTPs, MFA tokens, e-mail addresses or phone numbers. The
+        # local fixed code is temporary homologation behavior and must remain
+        # protected by the normal short-lived MFA token.
         mfa_token = create_mfa_token(user.id, mfa_code)
 
         return {
@@ -414,11 +416,9 @@ class AuthService:
 
         otp = generate_otp()
 
-        print(f"📲 SMS enviado para {user.email}: Seu código de verificação é: {otp}")
 
         new_mfa_token = create_mfa_token(user.id, otp)
 
-        print("📲 SMS enviado para {user.phone}: Seu código de verificação é: {otp}", {new_mfa_token})
 
         if method == "email":
             await EmailService.send_template(
@@ -434,7 +434,5 @@ class AuthService:
                 user.phone,
                 f"Seu código ParkFinder é: {otp}"
             )
-
-        print(f"📲 SMS enviado para {user.phone}: Seu código ParkFinder é: {otp}")
 
         return {"mfa_token": new_mfa_token}

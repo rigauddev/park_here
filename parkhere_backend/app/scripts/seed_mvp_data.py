@@ -584,6 +584,8 @@ async def seed_homologation_valenca():
                 tourism_partner_boat_two.id, tourism_partner_boat_three.id,
             ]),
             fuel_liters_per_trip=85, crew_capacity=2,
+            boarding_instructions="Apresente-se no Porto Central 30 minutos antes do embarque. Documento com foto é obrigatório. Colete salva-vidas disponível mediante solicitação.",
+            max_discount_percent=10,
             itinerary=json.dumps([
                 {"label": "Embarque · Porto Central", "estimated_minutes": 0},
                 {"label": "Navegação · Ilha das Pedras", "estimated_minutes": 30},
@@ -603,6 +605,8 @@ async def seed_homologation_valenca():
                 tourism_boat.id, tourism_boat_two.id, tourism_partner_boat_one.id,
             ]),
             fuel_liters_per_trip=20, crew_capacity=2,
+            boarding_instructions="Chegue ao Porto Central 20 minutos antes do horário. Apresente documento e QR de embarque.",
+            max_discount_percent=5,
             itinerary=json.dumps([
                 {"label": "Embarque · Porto Central", "estimated_minutes": 0},
                 {"label": "Travessia", "estimated_minutes": 45},
@@ -617,6 +621,8 @@ async def seed_homologation_valenca():
             price=120, offer_type="passeio terrestre",
             description="Caminhada guiada pelo centro histórico e pelos mirantes de Valença.",
             capacity_per_day=15, duration_minutes=180, fleet_id=tourism_van.id,
+            boarding_instructions="Encontre o guia no Centro Histórico 15 minutos antes do início.",
+            max_discount_percent=10,
             fleet_ids=json.dumps([tourism_van.id]),
             itinerary=json.dumps([
                 {"label": "Encontro · Centro histórico", "estimated_minutes": 0},
@@ -648,14 +654,15 @@ async def seed_homologation_valenca():
         ])
         await db.flush()
         tourism_seed_day = datetime.now(ZoneInfo("America/Bahia")).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+        tourism_date_code = tourism_seed_day.strftime("%Y%m%d")
         db.add_all([
-            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_boat.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=8), capacity=12, notes="Saída da manhã"),
-            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_boat_two.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=8), capacity=14, notes="Saída da manhã"),
-            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_partner_boat_one.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=8), capacity=18, notes="Operação parceira · saída da manhã"),
-            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_partner_boat_two.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=14), capacity=10, notes="Operação parceira · saída da tarde"),
-            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_partner_boat_three.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=14), capacity=30, notes="Operação parceira · saída da tarde"),
-            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_crossing_offer.id, fleet_id=tourism_boat.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=10), capacity=12, notes="Travessia Porto Central"),
-            TourismDeparture(unit_id=tourism_unit.id, offer_id=tourism_land_offer.id, fleet_id=tourism_van.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=9), capacity=15, notes="Roteiro histórico"),
+            TourismDeparture(departure_number=f"PS-{tourism_date_code}-01", unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_boat.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=8), capacity=12, notes="Saída da manhã"),
+            TourismDeparture(departure_number=f"PS-{tourism_date_code}-02", unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_boat_two.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=8), capacity=14, notes="Saída da manhã"),
+            TourismDeparture(departure_number=f"PS-{tourism_date_code}-03", unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_partner_boat_one.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=8), capacity=18, notes="Operação parceira · saída da manhã"),
+            TourismDeparture(departure_number=f"PS-{tourism_date_code}-04", unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_partner_boat_two.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=14), capacity=10, notes="Operação parceira · saída da tarde"),
+            TourismDeparture(departure_number=f"PS-{tourism_date_code}-05", unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_partner_boat_three.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=14), capacity=30, notes="Operação parceira · saída da tarde"),
+            TourismDeparture(departure_number=f"PS-{tourism_date_code}-06", unit_id=tourism_unit.id, offer_id=tourism_crossing_offer.id, fleet_id=tourism_boat.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=10), capacity=12, notes="Travessia Porto Central"),
+            TourismDeparture(departure_number=f"PS-{tourism_date_code}-07", unit_id=tourism_unit.id, offer_id=tourism_land_offer.id, fleet_id=tourism_van.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=9), capacity=15, notes="Roteiro histórico"),
         ])
         # Conveniência/Lanchonete de homologação: catálogo, estoque e uma
         # comanda em aberto para o operador validar o PDV sem criar dados
@@ -811,8 +818,12 @@ async def seed_homologation_valenca():
             RentalPlan(company_id=hybrid_rental.id, group_id=hybrid_groups[1].id, name="Diária motocicleta", description="Plano diário para motocicleta.", vehicle_type="motorcycle", price_per_day=79, price_per_week=490, price_per_month=1600, deposit_amount=250, mileage_limit_per_day=180, included_items=["Capacete"]),
         ])
 
+        # Afiliados independentes para validar indicação e comissão turística.
+        # Não recebem reservas prontas: o cenário deve ser criado manualmente.
         guide_tenants = [
-            Tenant(name="Guia Valença Histórico", cnpj="33333444000155", email="guia@servicehub.test", plan=PlanEnum.FREE, status=TenantStatusEnum.ACTIVE),
+            Tenant(name="Guia Valença Histórico", cnpj="33333444000155", email="guia1@servicehub.test", plan=PlanEnum.FREE, status=TenantStatusEnum.ACTIVE),
+            Tenant(name="Guia Costa do Dendê", cnpj="33333444000156", email="guia2@servicehub.test", plan=PlanEnum.FREE, status=TenantStatusEnum.ACTIVE),
+            Tenant(name="Guia Ilhas da Bahia", cnpj="33333444000157", email="guia3@servicehub.test", plan=PlanEnum.FREE, status=TenantStatusEnum.ACTIVE),
         ]
         db.add_all(guide_tenants)
         await db.flush()
@@ -836,9 +847,9 @@ async def seed_homologation_valenca():
                 tenant_id=guide_tenant.id,
                 name=f"Guia Turístico {index}",
                 firt_name="Guia",
-                email="guia@servicehub.test",
+                email=f"guia{index}@servicehub.test",
                 password_hash=hash_password("123456"),
-                phone="75977770001",
+                phone=f"7597777000{index}",
                 cpf=f"9000000000{index:02d}",
                 phone_verified=True,
                 email_verified=True,

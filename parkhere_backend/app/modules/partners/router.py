@@ -183,6 +183,7 @@ OPERATOR_PERMISSION_LABELS = {
     "reservations.view": "Ver reservas recebidas",
     "reservations.create": "Criar reserva operacional",
     "reservations.edit": "Editar reservas",
+    "tourism.reservations.edit_amount": "Editar valor de reserva turística dentro do desconto permitido",
     "reservations.delete": "Excluir/cancelar reservas",
     "reservations.cancel_own": "Cancelar reservas criadas pelo operador",
     "checkin.own": "Realizar check-in de reservas criadas pelo operador",
@@ -195,7 +196,11 @@ OPERATOR_PERMISSION_LABELS = {
     "convenience.edit": "Cadastrar e editar produtos",
     "convenience.delete": "Excluir produtos",
 }
-DEFAULT_OPERATOR_PERMISSIONS = list(OPERATOR_PERMISSION_LABELS.keys())
+# Alterar valor comercial é excepcional e começa desabilitado para operador.
+DEFAULT_OPERATOR_PERMISSIONS = [
+    permission for permission in OPERATOR_PERMISSION_LABELS
+    if permission != "tourism.reservations.edit_amount"
+]
 OWNER_PERMISSIONS = [
     "partner.company.manage",
     "partner.users.manage",

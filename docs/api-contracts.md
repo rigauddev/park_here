@@ -1732,6 +1732,48 @@ seed; cada reserva deve ser criada durante o teste.
 Gestores e operadores do parceiro também podem criar a reserva informando
 `customer_user_id`; clientes continuam criando para a própria conta.
 
+### Turismo — passageiros, embarque e intenção de pagamento
+
+`POST /tourism/reservations` e `POST /tourism/reservations/{id}/participants`
+validam cada passageiro antes de persistir: nome completo somente com letras
+(3–160 caracteres), CPF com dígitos verificadores, data de nascimento em
+`dd/mm/aaaa` ou ISO, telefone brasileiro quando informado e e-mail opcional
+válido. O telefone do primeiro passageiro é obrigatório quando a equipe cria a
+reserva sem um cliente já associado.
+
+Cada participante aceita `email` opcional e `life_vest_requested`. O pedido de
+colete pode ser atualizado pelo titular autenticado com:
+
+```http
+PATCH /tourism/reservations/{reservation_id}/participants/{participant_id}/life-vest
+{ "life_vest_requested": true }
+```
+
+Cada saída concreta tem `departure_number` (`PS-AAAAMMDD-XXXXXX`), separado do
+`reservation_number` (`SH-XXXXXXXX`). Assim uma reserva de grupo pode conter
+vários passageiros, enquanto várias saídas/embarcações do mesmo passeio no
+mesmo dia mantêm suas próprias capacidades.
+
+`GET /tourism/reservations/{id}/details` retorna uma projeção mínima para a
+tela de detalhes: passeio, fotos, itinerário, instruções de embarque, saída,
+passageiros, total, pago, restante e intenções de pagamento. Para cliente,
+não inclui comissões, taxa da plataforma, dados de outros tenants nem contexto
+operacional interno. Equipe autorizada recebe somente o contexto operacional
+da própria unidade.
+
+`POST /tourism/reservations/{id}/payment-intents` aceita
+`method`, `amount` e, para `in_person`, `transaction_reference`. A referência
+é exibida no comprovante, mas **não confirma** pagamento: a confirmação segue
+reservada ao webhook/conciliação autenticada do provedor. Nenhum número de
+cartão ou CVV é aceito por este contrato.
+
+Cada passeio pode definir `max_discount_percent`. Gestor pode ajustar uma
+pré-reserva com `PATCH /tourism/reservations/{id}/amount`; operador só recebe
+essa possibilidade quando o perfil inclui
+`tourism.reservations.edit_amount`, que começa desabilitado por padrão. O
+backend rejeita preço fora do intervalo autorizado e rejeita ajuste após o
+primeiro pagamento.
+
 Operadores podem ser autorizados em qualquer módulo pelo gestor usando
 `GET/PUT /partners/operators/{operator_id}/service-units`. O payload usa
 `service_type` e `service_unit_id`; assim unidades de turismo, locação e
