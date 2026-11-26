@@ -1,5 +1,9 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
@@ -972,7 +976,11 @@ class _TourismDepartureOperationPageState
     }
   }
 
-  Future<void> _sendBoardingPass(Map<String, dynamic> participant) async {
+  Future<void> _sendBoardingPass(
+    Map<String, dynamic> participant, {
+    required Map<String, dynamic> departure,
+    required Map<String, dynamic> offer,
+  }) async {
     if (_token == null) return;
     try {
       final result = await _api.postAuthorized(
@@ -1005,6 +1013,84 @@ class _TourismDepartureOperationPageState
         );
       }
     }
+  }
+
+  Future<void> _shareBoardingPass(
+    Map<String, dynamic> participant, {
+    required Map<String, dynamic> departure,
+    required Map<String, dynamic> offer,
+  }) async {
+    if (_token == null) return;
+    final result = await _api.postAuthorized(
+      '/tourism/departures/${widget.departureId}/participants/${participant['id']}/boarding-pass',
+      const {},
+      _token!,
+    );
+    final document = pw.Document();
+    document.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.a6,
+        build: (_) => pw.Container(
+          padding: const pw.EdgeInsets.all(18),
+          decoration: pw.BoxDecoration(
+            border: pw.Border.all(color: PdfColors.blue900, width: 2),
+          ),
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Text(
+                'ServiceHub',
+                style: pw.TextStyle(
+                  fontSize: 22,
+                  fontWeight: pw.FontWeight.bold,
+                  color: PdfColors.blue900,
+                ),
+              ),
+              pw.Text(
+                'CARTÃO DE EMBARQUE',
+                style: const pw.TextStyle(
+                  fontSize: 11,
+                  color: PdfColors.grey700,
+                ),
+              ),
+              pw.SizedBox(height: 14),
+              pw.Text(
+                participant['name']?.toString() ?? 'Passageiro',
+                style: pw.TextStyle(
+                  fontSize: 18,
+                  fontWeight: pw.FontWeight.bold,
+                ),
+              ),
+              pw.Text(offer['name']?.toString() ?? 'Passeio'),
+              pw.SizedBox(height: 8),
+              pw.Text(
+                'Saída: ${departure['departure_number'] ?? widget.departureId}',
+              ),
+              pw.Text('Embarcação: ${departure['fleet_name'] ?? 'A definir'}'),
+              pw.Text('Data/hora: ${departure['departure_at'] ?? ''}'),
+              pw.SizedBox(height: 12),
+              pw.Center(
+                child: pw.BarcodeWidget(
+                  barcode: pw.Barcode.qrCode(),
+                  data: result['qr_payload'].toString(),
+                  width: 130,
+                  height: 130,
+                ),
+              ),
+              pw.SizedBox(height: 10),
+              pw.Text(
+                'Apresente este QR Code no embarque. Válido por 24 horas.',
+                style: const pw.TextStyle(fontSize: 9),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await Printing.sharePdf(
+      bytes: Uint8List.fromList(await document.save()),
+      filename: 'cartao-embarque-${participant['id']}.pdf',
+    );
   }
 
   Future<void> _addParticipant(Map<String, dynamic> data) async {
@@ -1580,8 +1666,21 @@ class _TourismDepartureOperationPageState
                         children: [
                           IconButton(
                             tooltip: 'Reenviar cartão de embarque',
-                            onPressed: () => _sendBoardingPass(person),
+                            onPressed: () => _sendBoardingPass(
+                              person,
+                              departure: departure,
+                              offer: offer,
+                            ),
                             icon: const Icon(Icons.send_outlined),
+                          ),
+                          IconButton(
+                            tooltip: 'Gerar cartão em PDF',
+                            onPressed: () => _shareBoardingPass(
+                              person,
+                              departure: departure,
+                              offer: offer,
+                            ),
+                            icon: const Icon(Icons.picture_as_pdf_outlined),
                           ),
                           if (person['checked_in_at'] == null)
                             IconButton(
