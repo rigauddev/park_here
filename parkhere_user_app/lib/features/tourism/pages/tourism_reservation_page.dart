@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
+import '../../../core/widgets/form_input_formatters.dart';
 
 class TourismReservationPage extends StatefulWidget {
   final Map<String, dynamic> offer;
@@ -436,10 +437,7 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
                       TextField(
                         controller: fields[1],
                         keyboardType: TextInputType.datetime,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.allow(RegExp(r'[0-9/]')),
-                          LengthLimitingTextInputFormatter(10),
-                        ],
+                        inputFormatters: [BrazilianInputFormatters.date],
                         decoration: const InputDecoration(
                           labelText: 'Data de nascimento',
                         ),
@@ -447,25 +445,18 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
                       TextField(
                         controller: fields[2],
                         keyboardType: TextInputType.number,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                          LengthLimitingTextInputFormatter(11),
-                        ],
+                        inputFormatters: [BrazilianInputFormatters.cpf],
                         decoration: const InputDecoration(labelText: 'CPF'),
                       ),
                       TextField(
                         controller: fields[3],
                         keyboardType: TextInputType.phone,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.allow(
-                            RegExp(r'[0-9+() -]'),
-                          ),
-                          LengthLimitingTextInputFormatter(18),
-                        ],
+                        inputFormatters: [BrazilianInputFormatters.phoneBr],
                         decoration: InputDecoration(
                           labelText: entry.key == 0
                               ? 'Contato do titular *'
                               : 'Contato (opcional)',
+                          prefixText: '+55 ',
                         ),
                       ),
                       TextField(
