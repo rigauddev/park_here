@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
 import '../../../core/services/location_service.dart';
@@ -971,6 +972,41 @@ class _TourismDepartureOperationPageState
     }
   }
 
+  Future<void> _sendBoardingPass(Map<String, dynamic> participant) async {
+    if (_token == null) return;
+    try {
+      final result = await _api.postAuthorized(
+        '/tourism/departures/${widget.departureId}/participants/${participant['id']}/boarding-pass',
+        const {},
+        _token!,
+      );
+      final whatsapp = result['whatsapp_url']?.toString();
+      if (whatsapp != null && whatsapp.isNotEmpty) {
+        await launchUrl(
+          Uri.parse(whatsapp),
+          mode: LaunchMode.externalApplication,
+        );
+      }
+      if (!mounted) return;
+      final emailSent = result['email_sent'] == true;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            emailSent
+                ? 'Cartão emitido e enviado por e-mail. WhatsApp aberto para envio.'
+                : 'Cartão emitido. Envie o link pelo WhatsApp.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível emitir o cartão: $error')),
+        );
+      }
+    }
+  }
+
   Future<void> _addParticipant(Map<String, dynamic> data) async {
     if (_token == null) return;
     final reservations = (data['reservations'] as List? ?? const [])
@@ -1539,12 +1575,22 @@ class _TourismDepartureOperationPageState
                             ? 'parcial'
                             : 'pendente'} · ${person['checked_in_at'] == null ? 'Aguardando check-in' : 'Embarcado'}',
                       ),
-                      trailing: person['checked_in_at'] == null
-                          ? IconButton(
+                      trailing: Wrap(
+                        spacing: 2,
+                        children: [
+                          IconButton(
+                            tooltip: 'Reenviar cartão de embarque',
+                            onPressed: () => _sendBoardingPass(person),
+                            icon: const Icon(Icons.send_outlined),
+                          ),
+                          if (person['checked_in_at'] == null)
+                            IconButton(
+                              tooltip: 'Confirmar check-in manualmente',
                               onPressed: () => _checkinParticipant(person),
                               icon: const Icon(Icons.how_to_reg),
-                            )
-                          : null,
+                            ),
+                        ],
+                      ),
                     ),
                 ],
               ),

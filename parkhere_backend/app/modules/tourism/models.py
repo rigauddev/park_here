@@ -137,6 +137,11 @@ class TourismReservationParticipant(BaseModel):
     affiliate_code = Column(String(40), nullable=True, index=True)
     paid_at = Column(DateTime(timezone=True), nullable=True)
     checkin_code = Column(String(48), nullable=True, unique=True, index=True)
+    # A web boarding pass uses a separate, short-lived opaque token. Only its
+    # digest is persisted so an accidental database read cannot board someone.
+    boarding_token_hash = Column(String(128), nullable=True, index=True)
+    boarding_token_expires_at = Column(DateTime(timezone=True), nullable=True)
+    boarding_sent_at = Column(DateTime(timezone=True), nullable=True)
     checked_in_at = Column(DateTime(timezone=True), nullable=True)
     checked_in_by_id = Column(String(36), ForeignKey("users.id"), nullable=True)
 

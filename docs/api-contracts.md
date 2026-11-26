@@ -1970,3 +1970,17 @@ da reserva e à equipe autorizada da respectiva unidade.
 Leitura automática de valor, pagador e recebedor requer OCR e validação
 humana em etapa posterior; o MVP não infere nem confirma pagamento a partir
 da imagem enviada.
+
+### Cartão de embarque turístico
+
+`POST /tourism/departures/{departure_id}/participants/{participant_id}/boarding-pass`
+é exclusivo da equipe autorizada da saída. Emite uma credencial web de 24 horas
+para um passageiro, devolvendo `boarding_url`, `qr_payload`, `expires_at` e,
+quando houver telefone, `whatsapp_url`. O QR contém somente a URL com token
+opaco; CPF, e-mail, telefone, pagamento e outros dados pessoais não integram
+o código. O banco guarda apenas o hash do token em
+`tourism_reservation_participants`, permitindo revogação por nova emissão.
+
+Se o passageiro informou e-mail, a emissão tenta enviar a mensagem; falha de
+SMTP não invalida a credencial e fica indicada por `email_sent: false`. A
+validação definitiva do QR continua no endpoint operacional da saída.

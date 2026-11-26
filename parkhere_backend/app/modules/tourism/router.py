@@ -2,7 +2,8 @@ import json
 import urllib.parse
 import secrets
 import re
-from datetime import date, datetime, timezone
+import hashlib
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
+from app.core.email_service import EmailService
 from app.modules.users.models.user_model import User
 from app.modules.users.models.user_model_role_enum import UserRoleEnum
 from app.modules.partners.models import PartnerProfile
@@ -1059,23 +1061,86 @@ async def scan_participant_code(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    code = (data.participant_code or "").strip().upper()
-    if not code:
+    raw_code = (data.participant_code or "").strip()
+    if not raw_code:
         raise HTTPException(status_code=422, detail="Informe o código do participante")
+    parsed = urllib.parse.urlparse(raw_code)
+    boarding_token = urllib.parse.parse_qs(parsed.query).get("token", [None])[0]
+    code = raw_code.upper()
     departure, _, _ = await _departure_for_operation(departure_id, db, current_user)
-    participant = await db.scalar(select(TourismReservationParticipant).join(
+    participant_query = select(TourismReservationParticipant).join(
         TourismReservation, TourismReservation.id == TourismReservationParticipant.reservation_id,
     ).where(
         TourismReservation.departure_id == departure.id,
-        TourismReservationParticipant.checkin_code == code,
         TourismReservationParticipant.deleted_at.is_(None),
-    ))
+    )
+    if boarding_token:
+        participant_query = participant_query.where(
+            TourismReservationParticipant.boarding_token_hash == hashlib.sha256(boarding_token.encode()).hexdigest(),
+            TourismReservationParticipant.boarding_token_expires_at >= datetime.now(timezone.utc),
+        )
+    else:
+        participant_query = participant_query.where(TourismReservationParticipant.checkin_code == code)
+    participant = await db.scalar(participant_query)
     if participant is None:
         raise HTTPException(status_code=404, detail="QR Code não pertence a esta saída")
     participant.checked_in_at = participant.checked_in_at or datetime.now(timezone.utc)
     participant.checked_in_by_id = current_user.id
     await db.commit(); await db.refresh(participant)
     return _participant_payload(participant)
+
+
+@router.post("/departures/{departure_id}/participants/{participant_id}/boarding-pass")
+async def issue_boarding_pass(
+    departure_id: str,
+    participant_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Issue a 24-hour opaque web credential for one passenger.
+
+    The raw token is returned once for rendering the QR/link. The database only
+    stores its hash, so neither the QR payload nor the database exposes CPF.
+    """
+    departure, unit, offer = await _departure_for_operation(departure_id, db, current_user)
+    participant = await db.scalar(select(TourismReservationParticipant).join(
+        TourismReservation, TourismReservation.id == TourismReservationParticipant.reservation_id,
+    ).where(
+        TourismReservationParticipant.id == participant_id,
+        TourismReservation.departure_id == departure.id,
+        TourismReservationParticipant.deleted_at.is_(None),
+    ))
+    if participant is None:
+        raise HTTPException(status_code=404, detail="Passageiro não encontrado nesta saída")
+    raw_token = secrets.token_urlsafe(24)
+    participant.boarding_token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+    participant.boarding_token_expires_at = datetime.now(timezone.utc) + timedelta(hours=24)
+    participant.boarding_sent_at = datetime.now(timezone.utc)
+    await db.commit()
+    base_url = settings.PUBLIC_APP_URL.rstrip("/")
+    boarding_url = f"{base_url}/boarding?token={urllib.parse.quote(raw_token)}"
+    message = (
+        f"Seu cartão de embarque ServiceHub para {offer.name} está disponível. "
+        f"Saída {departure.departure_number or departure.id[:8].upper()}. "
+        f"Apresente o QR Code: {boarding_url}"
+    )
+    email_sent = False
+    if participant.email:
+        email_sent = EmailService.send_email(
+            participant.email,
+            "Seu cartão de embarque ServiceHub",
+            f"<p>Olá, {participant.name}.</p><p>{message}</p>",
+            inline_logo=True,
+        )
+    phone = "".join(char for char in (participant.phone or "") if char.isdigit())
+    return {
+        "participant_id": participant.id,
+        "expires_at": participant.boarding_token_expires_at.isoformat(),
+        "boarding_url": boarding_url,
+        "qr_payload": boarding_url,
+        "email_sent": email_sent,
+        "whatsapp_url": f"https://wa.me/{phone}?text={urllib.parse.quote(message)}" if phone else None,
+    }
 
 
 @router.post("/departures/{departure_id}/incidents", status_code=201)
