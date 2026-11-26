@@ -362,6 +362,8 @@ def _reservation_payload(
     offer: TourismOffer | None = None,
     customer: User | None = None,
     participants: list[TourismReservationParticipant] | None = None,
+    departure: TourismDeparture | None = None,
+    fleet: TourismFleetItem | None = None,
 ) -> dict:
     answers = json.loads(row.answers or "{}")
     payment_state = "paid" if row.payment_status == "paid" else ("partial" if row.payment_mode == "partial" else "pending")
@@ -375,6 +377,10 @@ def _reservation_payload(
             "customer_user_id": row.customer_user_id,
             "scheduled_date": row.scheduled_date.isoformat(),
             "departure_id": row.departure_id,
+            "departure_number": (
+                departure.departure_number if departure else None
+            ),
+            "fleet_name": fleet.name if fleet else None,
             "party_size": row.party_size, "answers": answers,
             "agreed_amount": row.agreed_amount, "payment_mode": row.payment_mode,
             "payment_status": row.payment_status, "status": row.status,
@@ -1197,17 +1203,24 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
 
 @router.get("/reservations")
 async def list_reservations(db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
-    stmt = (select(TourismReservation, TourismOffer, User)
+    stmt = (select(TourismReservation, TourismOffer, User, TourismDeparture, TourismFleetItem)
             .join(TourismOffer, TourismOffer.id == TourismReservation.offer_id)
             .outerjoin(User, User.id == TourismReservation.customer_user_id)
+            .outerjoin(TourismDeparture, TourismDeparture.id == TourismReservation.departure_id)
+            .outerjoin(TourismFleetItem, TourismFleetItem.id == TourismDeparture.fleet_id)
             .order_by(TourismReservation.created_at.desc()))
     if current_user.role == UserRoleEnum.CUSTOMER: stmt = stmt.where(TourismReservation.customer_user_id == current_user.id)
     elif current_user.role != UserRoleEnum.SUPER_ADMIN: stmt = stmt.where(TourismReservation.tenant_id == current_user.tenant_id)
     if current_user.role == UserRoleEnum.OPERATOR:
         stmt = stmt.where(TourismReservation.unit_id.in_(_assigned_tourism_units(current_user)))
     result_rows = (await db.execute(stmt)).all()
-    participants = await _participants_for_reservations(db, [row.id for row, _, _ in result_rows])
-    return [_reservation_payload(row, offer, customer, participants.get(row.id, [])) for row, offer, customer in result_rows]
+    participants = await _participants_for_reservations(db, [row.id for row, _, _, _, _ in result_rows])
+    return [
+        _reservation_payload(
+            row, offer, customer, participants.get(row.id, []), departure, fleet,
+        )
+        for row, offer, customer, departure, fleet in result_rows
+    ]
 
 
 @router.get("/reservations/{reservation_id}/details")

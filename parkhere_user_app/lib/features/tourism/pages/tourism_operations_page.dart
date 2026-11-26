@@ -12,7 +12,7 @@ class TourismOperationsPage extends StatefulWidget {
 }
 
 class _TourismOperationsPageState extends State<TourismOperationsPage> {
-  String? _selectedOfferId;
+  String? _selectedDepartureId;
   final _api = ApiService();
   Future<List<Map<String, dynamic>>>? _future;
 
@@ -344,17 +344,19 @@ class _TourismOperationsPageState extends State<TourismOperationsPage> {
                 date.month == now.month &&
                 date.day == now.day;
           }).toList();
-          final offers = {
+          final departures = {
             for (final row in today)
-              if (row['offer_id'] is String)
-                row['offer_id'] as String:
-                    row['offer_name']?.toString() ?? 'Passeio',
+              if (row['departure_id'] is String)
+                row['departure_id'] as String:
+                    '${row['offer_name'] ?? 'Passeio'} · '
+                    '${row['departure_number'] ?? 'saída'} · '
+                    '${row['fleet_name'] ?? 'embarcação a definir'}',
           };
-          final selected = offers.containsKey(_selectedOfferId)
-              ? _selectedOfferId
-              : offers.keys.firstOrNull;
+          final selected = departures.containsKey(_selectedDepartureId)
+              ? _selectedDepartureId
+              : departures.keys.firstOrNull;
           final manifest = today
-              .where((row) => row['offer_id'] == selected)
+              .where((row) => row['departure_id'] == selected)
               .toList();
           final people = today.fold<int>(
             0,
@@ -415,24 +417,25 @@ class _TourismOperationsPageState extends State<TourismOperationsPage> {
                   ],
                 ),
                 const SizedBox(height: 16),
-                if (offers.isNotEmpty)
+                if (departures.isNotEmpty)
                   DropdownButtonFormField<String>(
                     key: ValueKey(selected),
                     initialValue: selected,
                     isExpanded: true,
                     decoration: const InputDecoration(
-                      labelText: 'Passeio do dia',
+                      labelText: 'Saída do passeio',
                     ),
                     items: [
-                      for (final e in offers.entries)
+                      for (final e in departures.entries)
                         DropdownMenuItem(
                           value: e.key,
                           child: Text(e.value, overflow: TextOverflow.ellipsis),
                         ),
                     ],
-                    onChanged: (id) => setState(() => _selectedOfferId = id),
+                    onChanged: (id) =>
+                        setState(() => _selectedDepartureId = id),
                   ),
-                if (offers.isNotEmpty) const _RouteCard(),
+                if (departures.isNotEmpty) const _RouteCard(),
                 const SizedBox(height: 12),
                 LayoutBuilder(
                   builder: (context, constraints) {
@@ -792,13 +795,38 @@ class _ParticipantsCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('Participantes', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 4),
+          const Text('Check-in e pagamento da saída selecionada'),
           for (final row in reservations)
             for (final person
                 in (row['passengers'] as List? ?? []).whereType<Map>())
               ListTile(
-                leading: const Icon(Icons.person_outline),
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  person['checked_in_at'] == null
+                      ? Icons.pending_outlined
+                      : Icons.verified_outlined,
+                  color: person['checked_in_at'] == null
+                      ? Colors.orange
+                      : Colors.green,
+                ),
                 title: Text(person['name']?.toString() ?? 'Passageiro'),
-                subtitle: Text(row['reservation_number'] ?? ''),
+                subtitle: Text(
+                  '${row['reservation_number'] ?? ''} · '
+                  '${person['checked_in_at'] == null ? 'Check-in pendente' : 'Check-in realizado'}',
+                ),
+                trailing: Chip(
+                  label: Text(
+                    person['payment_status'] == 'paid'
+                        ? 'Pago'
+                        : person['payment_status'] == 'partial'
+                        ? 'Parcial'
+                        : 'Pendente',
+                  ),
+                  backgroundColor: person['payment_status'] == 'paid'
+                      ? Colors.green.shade50
+                      : Colors.orange.shade50,
+                ),
               ),
         ],
       ),
