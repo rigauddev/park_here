@@ -357,6 +357,51 @@ async def _create_tourism_payment_intent(
     return row
 
 
+@router.post("/payment-intents/{intent_id}/proof")
+async def upload_payment_proof(
+    intent_id: str,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Store a manual-payment proof for review; it never confirms payment."""
+    intent = await db.scalar(select(TourismPaymentIntent).where(
+        TourismPaymentIntent.id == intent_id,
+        TourismPaymentIntent.deleted_at.is_(None),
+    ))
+    if intent is None:
+        raise HTTPException(status_code=404, detail="Intenção de pagamento não encontrada")
+    reservation = await db.get(TourismReservation, intent.reservation_id)
+    if reservation is None:
+        raise HTTPException(status_code=404, detail="Reserva não encontrada")
+    if current_user.role == UserRoleEnum.CUSTOMER:
+        if reservation.customer_user_id != current_user.id:
+            raise HTTPException(status_code=403, detail="Pagamento não pertence ao usuário")
+    elif current_user.role != UserRoleEnum.SUPER_ADMIN:
+        await _unit_for_user(db, reservation.unit_id, current_user)
+
+    allowed = {"image/jpeg": ".jpg", "image/png": ".png", "application/pdf": ".pdf"}
+    extension = allowed.get(file.content_type or "")
+    if extension is None:
+        raise HTTPException(status_code=422, detail="Envie comprovante em JPG, PNG ou PDF")
+    content = await file.read()
+    if not content or len(content) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=422, detail="O comprovante deve ter até 10 MB")
+    folder = Path("/app/storage/tourism_payment_proofs") / reservation.id
+    folder.mkdir(parents=True, exist_ok=True)
+    filename = f"{intent.id}-{secrets.token_hex(6)}{extension}"
+    (folder / filename).write_bytes(content)
+    intent.proof_url = f"/storage/tourism_payment_proofs/{reservation.id}/{filename}"
+    reservation.payment_proof_url = intent.proof_url
+    await db.commit()
+    return {
+        "intent_id": intent.id,
+        "proof_url": intent.proof_url,
+        "status": intent.status,
+        "message": "Comprovante recebido e aguardando validação.",
+    }
+
+
 def _reservation_payload(
     row: TourismReservation,
     offer: TourismOffer | None = None,

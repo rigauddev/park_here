@@ -1957,3 +1957,16 @@ Ele continua devolvendo blocos independentes `parking`, `rental`, `tourism`,
 `convenience` e `consolidated`. A tela Financeiro Pro usa esses blocos em abas
 separadas; `GET /tourism/commissions/report?start=&end=` alimenta a aba de
 comissões com filtros de período compartilhados.
+
+### Comprovante de pagamento turístico
+
+`POST /tourism/payment-intents/{intent_id}/proof` recebe `multipart/form-data`
+com `file` em JPG, PNG ou PDF (até 10 MB). O comprovante fica associado à
+intenção e à reserva, mas **não altera** `payment_status` nem confirma a
+reserva. A confirmação continua exclusiva do provedor/webhook ou de uma
+conciliação administrativa auditável. O arquivo é acessível apenas ao cliente
+da reserva e à equipe autorizada da respectiva unidade.
+
+Leitura automática de valor, pagador e recebedor requer OCR e validação
+humana em etapa posterior; o MVP não infere nem confirma pagamento a partir
+da imagem enviada.
