@@ -38,6 +38,7 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
   Map<String, int> availability = {};
   bool accepted = false;
   final lifeVestRequested = <bool>[false];
+  final phoneCountryCodes = <String>['+55'];
 
   @override
   void dispose() {
@@ -208,7 +209,8 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
                 'name': item[0].text.trim(),
                 'birth_date': item[1].text.trim(),
                 'cpf': item[2].text.trim(),
-                'phone': item[3].text.trim(),
+                'phone':
+                    '${phoneCountryCodes[passengers.indexOf(item)]}${item[3].text.trim()}',
                 'email': item[4].text.trim(),
                 'life_vest_requested':
                     lifeVestRequested[passengers.indexOf(item)],
@@ -370,6 +372,7 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
                         controller.dispose();
                       }
                       lifeVestRequested.removeLast();
+                      phoneCountryCodes.removeLast();
                     }
                   }),
                 ),
@@ -387,6 +390,7 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
                               controller.dispose();
                             }
                             lifeVestRequested.removeLast();
+                            phoneCountryCodes.removeLast();
                           }),
                     icon: const Icon(Icons.remove_circle_outline),
                   ),
@@ -407,6 +411,7 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
                               TextEditingController(),
                             ]);
                             lifeVestRequested.add(false);
+                            phoneCountryCodes.add('+55');
                           }),
                     icon: const Icon(Icons.add_circle_outline),
                   ),
@@ -448,16 +453,15 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
                         inputFormatters: [BrazilianInputFormatters.cpf],
                         decoration: const InputDecoration(labelText: 'CPF'),
                       ),
-                      TextField(
+                      CountryPhoneField(
                         controller: fields[3],
-                        keyboardType: TextInputType.phone,
-                        inputFormatters: [BrazilianInputFormatters.phoneBr],
-                        decoration: InputDecoration(
-                          labelText: entry.key == 0
-                              ? 'Contato do titular *'
-                              : 'Contato (opcional)',
-                          prefixText: '+55 ',
-                        ),
+                        labelText: entry.key == 0
+                            ? 'Contato do titular *'
+                            : 'Contato (opcional)',
+                        required: entry.key == 0,
+                        onCountryCodeChanged: (code) {
+                          phoneCountryCodes[entry.key] = code;
+                        },
                       ),
                       TextField(
                         controller: fields[4],
