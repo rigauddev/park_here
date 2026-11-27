@@ -47,6 +47,7 @@ htmlcov/
 
 # Docker/local data
 mysql_data/
+parkhere_backend/storage/
 *.sqlite
 *.db
 
