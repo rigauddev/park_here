@@ -7,7 +7,10 @@ import '../../../core/services/local_storage_service.dart';
 import '../../../core/theme/app_theme.dart';
 
 class ParkingDashboardPage extends StatefulWidget {
-  const ParkingDashboardPage({super.key});
+  /// Legacy file name; this dashboard is used by every partner service.
+  const ParkingDashboardPage({super.key, this.initialServiceType = 'all'});
+
+  final String initialServiceType;
 
   @override
   State<ParkingDashboardPage> createState() => _ParkingDashboardPageState();
@@ -16,7 +19,7 @@ class ParkingDashboardPage extends StatefulWidget {
 class _ParkingDashboardPageState extends State<ParkingDashboardPage> {
   DateTimeRange? _period;
   String? _parkingId;
-  String _serviceType = 'all';
+  late String _serviceType;
   late Future<Map<String, dynamic>> _future;
 
   bool get _isEnglish => Localizations.localeOf(context).languageCode == 'en';
@@ -24,6 +27,9 @@ class _ParkingDashboardPageState extends State<ParkingDashboardPage> {
   @override
   void initState() {
     super.initState();
+    _serviceType = widget.initialServiceType == 'tourism_company'
+        ? 'tourism'
+        : widget.initialServiceType;
     _future = _load();
   }
 
@@ -51,7 +57,15 @@ class _ParkingDashboardPageState extends State<ParkingDashboardPage> {
 
   @override
   Widget build(BuildContext context) {
-    final title = _isEnglish ? 'Partner overview' : 'Visão geral da empresa';
+    final title = _isEnglish
+        ? 'Business overview'
+        : switch (_serviceType) {
+            'tourism' => 'Dashboard de turismo',
+            'vehicle_rental' => 'Dashboard da locadora',
+            'sports_field' => 'Dashboard de campos e quadras',
+            'parking' => 'Dashboard do estacionamento',
+            _ => 'Visão geral da empresa',
+          };
     return Scaffold(
       appBar: AppBar(
         title: Text(title),
@@ -337,10 +351,11 @@ class _DashboardBody extends StatelessWidget {
                                   a['amount'] as num,
                                 ),
                               ));
-                        if (rows.isEmpty)
+                        if (rows.isEmpty) {
                           return const Text(
                             'Nenhuma venda paga atribuída neste período.',
                           );
+                        }
                         return Column(
                           children: [
                             for (final r in rows)
@@ -542,6 +557,28 @@ class _FilterBar extends StatelessWidget {
         ),
       ),
     ];
+    final availableServiceTypes = <String>{
+      for (final unit in units)
+        if ((unit['service_type'] as String?)?.isNotEmpty ?? false)
+          unit['service_type'] as String,
+      if (serviceType != 'all') serviceType,
+    };
+    final serviceItems = <DropdownMenuItem<String>>[
+      DropdownMenuItem(
+        value: 'all',
+        child: Text(isEnglish ? 'All services' : 'Todos os serviços'),
+      ),
+      for (final type in [
+        'parking',
+        'tourism',
+        'vehicle_rental',
+        'sports_field',
+        'guide',
+        'hotel',
+      ])
+        if (availableServiceTypes.contains(type))
+          DropdownMenuItem(value: type, child: Text(_serviceLabel(type))),
+    ];
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -572,42 +609,7 @@ class _FilterBar extends StatelessWidget {
                   labelText: isEnglish ? 'Service' : 'Serviço',
                   prefixIcon: const Icon(Icons.tune_rounded),
                 ),
-                items: [
-                  DropdownMenuItem(
-                    value: 'all',
-                    child: Text(
-                      isEnglish ? 'All services' : 'Todos os serviços',
-                    ),
-                  ),
-                  DropdownMenuItem(
-                    value: 'parking',
-                    child: Text(isEnglish ? 'Parking' : 'Estacionamento'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'guide',
-                    child: Text(isEnglish ? 'Guide' : 'Guia turístico'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'tourism',
-                    child: Text(isEnglish ? 'Tourism' : 'Agência de turismo'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'vehicle_rental',
-                    child: Text(
-                      isEnglish ? 'Vehicle rental' : 'Locação de veículos',
-                    ),
-                  ),
-                  DropdownMenuItem(
-                    value: 'sports_field',
-                    child: Text(
-                      isEnglish ? 'Sports fields' : 'Campos e quadras',
-                    ),
-                  ),
-                  DropdownMenuItem(
-                    value: 'hotel',
-                    child: Text(isEnglish ? 'Hotels' : 'Hotéis'),
-                  ),
-                ],
+                items: serviceItems,
                 onChanged: (value) => onServiceChanged(value ?? 'all'),
               ),
             ),
@@ -634,6 +636,17 @@ class _FilterBar extends StatelessWidget {
       ),
     );
   }
+
+  String _serviceLabel(String type) => switch (type) {
+    'parking' => isEnglish ? 'Parking' : 'Estacionamento',
+    'tourism' ||
+    'tourism_company' => isEnglish ? 'Tourism' : 'Agência de turismo',
+    'vehicle_rental' => isEnglish ? 'Vehicle rental' : 'Locação de veículos',
+    'sports_field' => isEnglish ? 'Sports fields' : 'Campos e quadras',
+    'guide' => isEnglish ? 'Guide' : 'Guia turístico',
+    'hotel' => isEnglish ? 'Hotels' : 'Hotéis',
+    _ => type,
+  };
 }
 
 class _SectionGrid extends StatelessWidget {

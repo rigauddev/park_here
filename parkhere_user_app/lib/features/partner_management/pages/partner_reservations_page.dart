@@ -451,6 +451,7 @@ String _serviceLabel(String value) => switch (value) {
   'sports_field' => 'Campos e quadras',
   'tourism_company' => 'Serviços turísticos',
   'tour_guide' => 'Guia turístico',
+  'affiliate' => 'Afiliado',
   _ => value,
 };
 

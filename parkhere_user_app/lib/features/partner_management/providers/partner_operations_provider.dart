@@ -51,6 +51,32 @@ final partnerFinancialReportProvider =
       ];
     });
 
+/// Normalized Finance Pro reservation ledger. The legacy report above is
+/// intentionally kept only for backwards compatibility with parking screens.
+final partnerFinancialReservationsProvider =
+    FutureProvider.family<List<Map<String, dynamic>>, FinancialFilterParams>((
+      ref,
+      params,
+    ) async {
+      final token = ref.read(authProvider).accessToken;
+      if (token == null) throw Exception('Sessao expirada. Entre novamente.');
+      final query = <String>[];
+      if (params.startDate != null) query.add('start_date=${params.startDate}');
+      if (params.endDate != null) query.add('end_date=${params.endDate}');
+      if (params.serviceType != null) {
+        query.add('service_type=${params.serviceType}');
+      }
+      final suffix = query.isEmpty ? '' : '?${query.join('&')}';
+      final response = await ApiService().getAuthorizedMap(
+        '/partners/financial/reservations$suffix',
+        token,
+      );
+      final items = response['items'];
+      return items is List
+          ? items.whereType<Map<String, dynamic>>().toList()
+          : <Map<String, dynamic>>[];
+    });
+
 class FinancialFilterParams {
   final int? periodDays;
   final String? startDate;
@@ -101,10 +127,12 @@ final partnerFilteredFinancialSummaryProvider =
       } else if (params.periodDays != null) {
         queryParams.add('period_days=${params.periodDays}');
       }
-      if (params.parkingId != null)
+      if (params.parkingId != null) {
         queryParams.add('parking_id=${params.parkingId}');
-      if (params.serviceType != null)
+      }
+      if (params.serviceType != null) {
         queryParams.add('service_type=${params.serviceType}');
+      }
 
       final qs = queryParams.isNotEmpty ? '?${queryParams.join('&')}' : '';
       return ApiService().getAuthorizedMap(
@@ -146,6 +174,17 @@ final partnerCostCentersProvider = FutureProvider<List<Map<String, dynamic>>>((
   );
   return res.whereType<Map<String, dynamic>>().toList();
 });
+
+final partnerFinancialAccountsProvider =
+    FutureProvider<List<Map<String, dynamic>>>((ref) async {
+      final token = ref.read(authProvider).accessToken;
+      if (token == null) throw Exception('Sessao expirada. Entre novamente.');
+      final res = await ApiService().getAuthorized(
+        '/partners/financial/accounts',
+        token,
+      );
+      return res.whereType<Map<String, dynamic>>().toList();
+    });
 
 final partnerFinancialEntriesProvider =
     FutureProvider.family<List<Map<String, dynamic>>, FinancialFilterParams>((
@@ -337,6 +376,7 @@ Future<Map<String, dynamic>> createPartnerFinancialEntry({
   String? parkingId,
   String? notes,
   String? accountName,
+  String? accountId,
   DateTime? entryDate,
 }) async {
   return ApiService().postAuthorized('/partners/financial/entries', {
@@ -350,8 +390,37 @@ Future<Map<String, dynamic>> createPartnerFinancialEntry({
     if (notes != null && notes.isNotEmpty) 'notes': notes,
     if (accountName != null && accountName.trim().isNotEmpty)
       'account_name': accountName.trim(),
+    if (accountId != null && accountId.trim().isNotEmpty)
+      'account_id': accountId,
     if (entryDate != null) 'entry_date': entryDate.toIso8601String(),
   }, token);
+}
+
+Future<Map<String, dynamic>> createPartnerFinancialAccount({
+  required String token,
+  required String name,
+  required String accountType,
+  double openingBalance = 0,
+  String? serviceType,
+  String? serviceUnitId,
+}) async {
+  return ApiService().postAuthorized('/partners/financial/accounts', {
+    'name': name,
+    'account_type': accountType,
+    'opening_balance': openingBalance,
+    if (serviceType != null) 'service_type': serviceType,
+    if (serviceUnitId != null) 'service_unit_id': serviceUnitId,
+  }, token);
+}
+
+Future<void> deactivatePartnerFinancialAccount({
+  required String token,
+  required String accountId,
+}) async {
+  await ApiService().deleteAuthorized(
+    '/partners/financial/accounts/$accountId',
+    token,
+  );
 }
 
 Future<Map<String, dynamic>> createPartnerCostCenter({

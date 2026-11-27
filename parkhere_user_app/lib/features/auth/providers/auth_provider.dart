@@ -222,7 +222,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     String? phone,
     required bool hasInsurance,
     String? insuranceProvider,
-    String? website,
+    String? instagram,
     List<Map<String, dynamic>> documents = const [],
   }) {
     return _api.post('/partners/signup', {
@@ -238,7 +238,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       'insurance_provider': insuranceProvider?.trim().isEmpty == true
           ? null
           : insuranceProvider?.trim(),
-      'website': website?.trim().isEmpty == true ? null : website?.trim(),
+      'instagram': instagram?.trim().isEmpty == true ? null : instagram?.trim(),
       'documents': documents,
     });
   }

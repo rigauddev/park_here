@@ -1,17 +1,24 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
-import 'dart:typed_data';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/widgets/api_feedback.dart';
+import '../../../core/i18n/app_localizations.dart';
 import '../providers/auth_provider.dart';
 
 enum RegisterAccountType { customer, partner }
 
-enum PartnerServiceType { parking, vehicleRental, tourGuide, tourismCompany }
+enum PartnerServiceType {
+  parking,
+  vehicleRental,
+  tourGuide,
+  tourismCompany,
+  affiliate,
+}
 
 class RegisterPage extends ConsumerStatefulWidget {
   final RegisterAccountType initialType;
@@ -38,7 +45,22 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
   final responsibleNameController = TextEditingController();
   final phoneController = TextEditingController();
   final insuranceCompanyController = TextEditingController();
-  final websiteController = TextEditingController();
+  final instagramController = TextEditingController();
+  final _scrollController = ScrollController();
+  final Map<String, FocusNode> _fieldFocusNodes = {
+    'name': FocusNode(),
+    'cpf': FocusNode(),
+    'email': FocusNode(),
+    'company_name': FocusNode(),
+    'document_number': FocusNode(),
+    'responsible_name': FocusNode(),
+    'phone': FocusNode(),
+    'insurance_provider': FocusNode(),
+    'instagram': FocusNode(),
+    'password': FocusNode(),
+    'password_confirmation': FocusNode(),
+  };
+  Map<String, String> _fieldErrors = {};
 
   late RegisterAccountType accountType;
   PartnerServiceType? serviceType;
@@ -67,6 +89,8 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
         return 'tour_guide';
       case PartnerServiceType.tourismCompany:
         return 'tourism_company';
+      case PartnerServiceType.affiliate:
+        return 'affiliate';
     }
   }
 
@@ -89,7 +113,11 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     responsibleNameController.dispose();
     phoneController.dispose();
     insuranceCompanyController.dispose();
-    websiteController.dispose();
+    instagramController.dispose();
+    _scrollController.dispose();
+    for (final node in _fieldFocusNodes.values) {
+      node.dispose();
+    }
     super.dispose();
   }
 
@@ -110,12 +138,18 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                 borderRadius: BorderRadius.circular(24),
               ),
               child: SingleChildScrollView(
+                controller: _scrollController,
                 padding: const EdgeInsets.all(24),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      isPartner ? "Cadastrar Parceiro" : "Criar Conta Cliente",
+                      isPartner
+                          ? _t('Cadastrar parceiro', 'Register partner')
+                          : _t(
+                              'Criar conta de cliente',
+                              'Create customer account',
+                            ),
                       style: const TextStyle(
                         fontSize: 26,
                         fontWeight: FontWeight.bold,
@@ -130,8 +164,11 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                       ),
                       label: Text(
                         isPartner
-                            ? 'Cadastro de parceiro'
-                            : 'Cadastro de cliente',
+                            ? _t('Cadastro de parceiro', 'Partner registration')
+                            : _t(
+                                'Cadastro de cliente',
+                                'Customer registration',
+                              ),
                       ),
                     ),
                     const SizedBox(height: 22),
@@ -152,10 +189,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                               borderRadius: BorderRadius.circular(14),
                             ),
                           ),
-                          onPressed:
-                              isLoading || (isPartner && serviceType == null)
-                              ? null
-                              : _submit,
+                          onPressed: isLoading ? null : _submit,
                           child: isLoading
                               ? const SizedBox(
                                   height: 20,
@@ -167,8 +201,11 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                                 )
                               : Text(
                                   isPartner
-                                      ? "Enviar cadastro para análise"
-                                      : "Criar conta",
+                                      ? _t(
+                                          'Enviar cadastro para análise',
+                                          'Submit registration for review',
+                                        )
+                                      : _t('Criar conta', 'Create account'),
                                   style: const TextStyle(color: Colors.white),
                                 ),
                         ),
@@ -177,7 +214,12 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                     const SizedBox(height: 12),
                     TextButton(
                       onPressed: () => Navigator.pop(context),
-                      child: const Text("Já possui conta? Entrar"),
+                      child: Text(
+                        _t(
+                          'Já possui conta? Entrar',
+                          'Already have an account? Sign in',
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -192,16 +234,36 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
   Widget _customerFields() {
     return Column(
       children: [
-        _field(nameController, "Nome completo"),
-        _field(cpfController, "CPF", keyboardType: TextInputType.number),
-        _field(phoneController, "Telefone", keyboardType: TextInputType.phone),
+        _field(
+          nameController,
+          _t('Nome completo', 'Full name'),
+          fieldKey: 'name',
+          textCapitalization: TextCapitalization.words,
+        ),
+        _field(
+          cpfController,
+          'CPF',
+          fieldKey: 'cpf',
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        ),
+        _field(
+          phoneController,
+          _t('Telefone', 'Phone'),
+          fieldKey: 'phone',
+          keyboardType: TextInputType.phone,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        ),
         OutlinedButton.icon(
           onPressed: isLoading ? null : _pickProfilePhoto,
           icon: const Icon(Icons.photo_camera_outlined),
           label: Text(
             profilePhoto == null
-                ? 'Adicionar foto de perfil (opcional)'
-                : 'Foto selecionada',
+                ? _t(
+                    'Adicionar foto de perfil (opcional)',
+                    'Add profile photo (optional)',
+                  )
+                : _t('Foto selecionada', 'Photo selected'),
           ),
         ),
       ],
@@ -224,47 +286,69 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
       children: [
         DropdownButtonFormField<PartnerServiceType>(
           initialValue: serviceType,
-          decoration: const InputDecoration(
-            labelText: "Tipo de serviço",
-            border: OutlineInputBorder(),
+          isExpanded: true,
+          decoration: _inputDecoration(
+            _t('Tipo de serviço', 'Service type'),
+            errorText: _fieldErrors['service_type'],
           ),
-          items: const [
+          items: [
             DropdownMenuItem(
               value: PartnerServiceType.parking,
-              child: Text("Estacionamento"),
+              child: Text(_t('Estacionamento', 'Parking')),
             ),
             DropdownMenuItem(
               value: PartnerServiceType.vehicleRental,
-              child: Text("Locação veicular"),
+              child: Text(_t('Locação veicular', 'Vehicle rental')),
             ),
             DropdownMenuItem(
               value: PartnerServiceType.tourGuide,
-              child: Text("Guia turístico / Tourist guide"),
+              child: Text(_t('Guia turístico', 'Tour guide')),
             ),
             DropdownMenuItem(
               value: PartnerServiceType.tourismCompany,
-              child: Text("Serviços turísticos / Passeios"),
+              child: Text(_t('Agência de turismo', 'Tourism agency')),
+            ),
+            DropdownMenuItem(
+              value: PartnerServiceType.affiliate,
+              child: Text(_t('Afiliado', 'Affiliate')),
             ),
           ],
           onChanged: (value) {
-            if (value != null) setState(() => serviceType = value);
+            if (value != null) {
+              setState(() {
+                serviceType = value;
+                _fieldErrors.remove('service_type');
+              });
+            }
           },
         ),
         if (serviceType == null)
-          const Padding(
-            padding: EdgeInsets.only(top: 16),
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
             child: Text(
-              'Selecione o módulo para carregar o cadastro correspondente.',
+              _t(
+                'Selecione o tipo de serviço para continuar o cadastro.',
+                'Select a service type to continue registration.',
+              ),
             ),
           ),
         if (serviceType != null) ...[
           const SizedBox(height: 12),
-          _field(companyNameController, "Nome da empresa"),
+          _field(
+            companyNameController,
+            _t('Nome da empresa', 'Company name'),
+            fieldKey: 'company_name',
+            textCapitalization: TextCapitalization.words,
+            maxLength: 40,
+            helperText: _t(
+              'Máximo de 40 caracteres.',
+              'Maximum 40 characters.',
+            ),
+          ),
           DropdownButtonFormField<String>(
             initialValue: documentType,
-            decoration: const InputDecoration(
-              labelText: "Documento do parceiro / Partner document",
-              border: OutlineInputBorder(),
+            decoration: _inputDecoration(
+              _t('Documento do parceiro', 'Partner document'),
             ),
             items: const [
               DropdownMenuItem(value: 'cnpj', child: Text('CNPJ')),
@@ -277,70 +361,212 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
           const SizedBox(height: 12),
           _field(
             documentController,
-            documentType == 'cnpj' ? "CNPJ" : "CPF",
+            documentType == 'cnpj' ? 'CNPJ' : 'CPF',
+            fieldKey: 'document_number',
             keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           ),
-          _field(responsibleNameController, "Responsável legal"),
+          _field(
+            responsibleNameController,
+            _t('Responsável legal', 'Legal representative'),
+            fieldKey: 'responsible_name',
+            textCapitalization: TextCapitalization.words,
+          ),
           _field(
             phoneController,
-            "Telefone de contato / Contact phone",
+            _t('Telefone de contato', 'Contact phone'),
+            fieldKey: 'phone',
             keyboardType: TextInputType.phone,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           ),
           SwitchListTile(
             value: hasInsurance,
             onChanged: (value) => setState(() => hasInsurance = value),
-            title: const Text("Estabelecimento possui seguro?"),
+            title: Text(
+              _t(
+                'O estabelecimento possui seguro?',
+                'Does the business have insurance?',
+              ),
+            ),
             contentPadding: EdgeInsets.zero,
           ),
           if (hasInsurance)
-            _field(insuranceCompanyController, "Qual seguradora/apólice?"),
-          _field(websiteController, "Site"),
+            _field(
+              insuranceCompanyController,
+              _t('Seguradora ou apólice', 'Insurer or policy'),
+              fieldKey: 'insurance_provider',
+            ),
+          _field(
+            instagramController,
+            _t('Instagram (opcional)', 'Instagram (optional)'),
+            fieldKey: 'instagram',
+            prefixIcon: const Icon(Icons.alternate_email),
+            helperText: _t(
+              '@empresa ou instagram.com/empresa',
+              '@business or instagram.com/business',
+            ),
+          ),
           const SizedBox(height: 8),
-          _partnerDocumentPicker(
+          _partnerDocumentCard(
             'alvara',
             documentType == 'cnpj'
-                ? 'Alvará (obrigatório para CNPJ)'
-                : 'Alvará (opcional)',
+                ? _t('Alvará do estabelecimento', 'Business license')
+                : _t(
+                    'Alvará do estabelecimento (opcional)',
+                    'Business license (optional)',
+                  ),
+            required: documentType == 'cnpj',
+            icon: Icons.account_balance_outlined,
           ),
           DropdownButtonFormField<String>(
             initialValue: personalDocumentType,
-            decoration: const InputDecoration(
-              labelText: 'Documento do responsável',
-              border: OutlineInputBorder(),
+            decoration: _inputDecoration(
+              _t('Documento do responsável', 'Representative document'),
+              errorText: _fieldErrors['personal_document'],
             ),
             items: const [
               DropdownMenuItem(value: 'rg', child: Text('RG')),
               DropdownMenuItem(value: 'cnh', child: Text('CNH')),
             ],
             onChanged: (value) {
-              if (value != null) setState(() => personalDocumentType = value);
+              if (value != null && value != personalDocumentType) {
+                setState(() {
+                  personalDocumentType = value;
+                  partnerDocuments.remove('personal');
+                  partnerDocuments.remove('personal_front');
+                  partnerDocuments.remove('personal_back');
+                  _fieldErrors.remove('personal_document');
+                });
+              }
             },
           ),
           const SizedBox(height: 10),
-          _partnerDocumentPicker('personal', 'RG ou CNH (obrigatório)'),
+          _personalDocumentCaptureCard(),
           if (hasInsurance)
-            _partnerDocumentPicker(
+            _partnerDocumentCard(
               'insurance_policy',
-              'Documento do seguro (obrigatório)',
+              _t('Documento do seguro', 'Insurance document'),
+              required: true,
+              icon: Icons.health_and_safety_outlined,
             ),
         ],
       ],
     );
   }
 
-  Widget _partnerDocumentPicker(String key, String label) {
+  Widget _partnerDocumentCard(
+    String key,
+    String label, {
+    required bool required,
+    required IconData icon,
+  }) {
     final selected = partnerDocuments[key];
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: OutlinedButton.icon(
-        onPressed: isLoading ? null : () => _pickPartnerDocument(key),
-        icon: Icon(selected == null ? Icons.attach_file : Icons.check_circle),
-        label: Text(
-          selected == null
-              ? 'Anexar $label (PDF/JPG/PNG)'
-              : '${selected.name} anexado',
+      padding: const EdgeInsets.only(bottom: 14),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border.all(
+            color: _fieldErrors[key] == null
+                ? const Color(0xFFB8C8DD)
+                : Theme.of(context).colorScheme.error,
+            width: _fieldErrors[key] == null ? 1 : 1.5,
+          ),
+          borderRadius: BorderRadius.circular(16),
+          color: const Color(0xFFF8FBFF),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(icon, color: const Color(0xFF0A5DCE)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  if (required)
+                    Text(
+                      '* ${_t('obrigatório', 'required')}',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (selected == null)
+                Text(
+                  _t(
+                    'Envie PDF, JPG ou PNG. Você poderá substituir o arquivo antes de enviar.',
+                    'Upload a PDF, JPG or PNG. You can replace it before submitting.',
+                  ),
+                )
+              else
+                _documentPreview(selected),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: isLoading ? null : () => _pickPartnerDocument(key),
+                icon: Icon(
+                  selected == null ? Icons.upload_file_outlined : Icons.sync,
+                ),
+                label: Text(
+                  selected == null
+                      ? _t('Selecionar arquivo', 'Select file')
+                      : _t('Substituir arquivo', 'Replace file'),
+                ),
+              ),
+              if (_fieldErrors[key] != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  _fieldErrors[key]!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
+    );
+  }
+
+  Widget _documentPreview(PlatformFile selected) {
+    final isImage = RegExp(
+      r'\.(jpe?g|png)$',
+      caseSensitive: false,
+    ).hasMatch(selected.name);
+    return Row(
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: SizedBox(
+            width: 72,
+            height: 52,
+            child: isImage && selected.bytes != null
+                ? Image.memory(selected.bytes!, fit: BoxFit.cover)
+                : const ColoredBox(
+                    color: Color(0xFFE6EEF8),
+                    child: Icon(
+                      Icons.picture_as_pdf_outlined,
+                      color: Color(0xFFD83333),
+                    ),
+                  ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            selected.name,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        const Icon(Icons.check_circle, color: Colors.green),
+      ],
     );
   }
 
@@ -351,7 +577,230 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
       allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png'],
     );
     if (result == null || result.files.single.bytes == null || !mounted) return;
-    setState(() => partnerDocuments[key] = result.files.single);
+    setState(() {
+      partnerDocuments[key] = result.files.single;
+      _fieldErrors.remove(key);
+    });
+  }
+
+  Widget _personalDocumentCaptureCard() {
+    final complete = partnerDocuments['personal'];
+    final front = partnerDocuments['personal_front'];
+    final back = partnerDocuments['personal_back'];
+    final label = personalDocumentType == 'rg' ? 'RG' : 'CNH';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border.all(
+            color: _fieldErrors['personal_document'] == null
+                ? const Color(0xFFB8C8DD)
+                : Theme.of(context).colorScheme.error,
+            width: _fieldErrors['personal_document'] == null ? 1 : 1.5,
+          ),
+          borderRadius: BorderRadius.circular(16),
+          color: const Color(0xFFF8FBFF),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.badge_outlined, color: Color(0xFF0A5DCE)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      '$label ${_t('do responsável', 'of the representative')}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  Text(
+                    '* ${_t('obrigatório', 'required')}',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _t(
+                  'Use a câmera para registrar frente e verso com o gabarito, ou selecione um arquivo já salvo.',
+                  'Use the camera to capture front and back with the guide, or select a saved file.',
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (complete != null) _documentPreview(complete),
+              if (complete == null && (front != null || back != null))
+                Row(
+                  children: [
+                    Expanded(
+                      child: _documentSidePreview(_t('Frente', 'Front'), front),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _documentSidePreview(_t('Verso', 'Back'), back),
+                    ),
+                  ],
+                ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: isLoading ? null : _pickPersonalDocumentFile,
+                    icon: const Icon(Icons.upload_file_outlined),
+                    label: Text(_t('Enviar arquivo', 'Upload file')),
+                  ),
+                  FilledButton.icon(
+                    onPressed: isLoading ? null : _captureDocumentSides,
+                    icon: const Icon(Icons.camera_alt_outlined),
+                    label: Text(
+                      _t('Capturar frente e verso', 'Capture front and back'),
+                    ),
+                  ),
+                ],
+              ),
+              if (_fieldErrors['personal_document'] != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  _fieldErrors['personal_document']!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _documentSidePreview(String label, PlatformFile? file) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: file == null ? const Color(0xFFEFF4FA) : const Color(0xFFE7F7EC),
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.all(8),
+      child: Column(
+        children: [
+          Icon(
+            file == null ? Icons.crop_free : Icons.check_circle,
+            color: file == null ? const Color(0xFF55718F) : Colors.green,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '$label ${file == null ? _t('pendente', 'pending') : _t('capturada', 'captured')}',
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Future<void> _pickPersonalDocumentFile() async {
+    await _pickPartnerDocument('personal');
+    if (!mounted || partnerDocuments['personal'] == null) return;
+    setState(() {
+      partnerDocuments.remove('personal_front');
+      partnerDocuments.remove('personal_back');
+      _fieldErrors.remove('personal_document');
+    });
+  }
+
+  Future<void> _captureDocumentSides() async {
+    final front = await _captureDocumentSide(
+      _t('Frente do $personalDocumentType', 'Front of $personalDocumentType'),
+    );
+    if (front == null || !mounted) return;
+    final back = await _captureDocumentSide(
+      _t('Verso do $personalDocumentType', 'Back of $personalDocumentType'),
+    );
+    if (back == null || !mounted) return;
+    setState(() {
+      partnerDocuments['personal_front'] = front;
+      partnerDocuments['personal_back'] = back;
+      partnerDocuments.remove('personal');
+      _fieldErrors.remove('personal_document');
+    });
+  }
+
+  Future<PlatformFile?> _captureDocumentSide(String sideLabel) async {
+    final shouldOpenCamera = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => Padding(
+        padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              sideLabel,
+              style: Theme.of(
+                sheetContext,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 10),
+            AspectRatio(
+              aspectRatio: 1.58,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0B2143),
+                  border: Border.all(color: const Color(0xFF25D6E8), width: 2),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.badge_outlined,
+                        color: Colors.white,
+                        size: 48,
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        sideLabel.toUpperCase(),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        _t(
+                          'Posicione todo o documento dentro do gabarito.',
+                          'Fit the entire document inside the guide.',
+                        ),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Color(0xFFD9E8F9)),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: () => Navigator.pop(sheetContext, true),
+              icon: const Icon(Icons.camera_alt),
+              label: Text(_t('Abrir câmera', 'Open camera')),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (shouldOpenCamera != true) return null;
+    final captured = await ImagePicker().pickImage(
+      source: ImageSource.camera,
+      imageQuality: 85,
+    );
+    if (captured == null) return null;
+    final bytes = await captured.readAsBytes();
+    return PlatformFile(name: captured.name, size: bytes.length, bytes: bytes);
   }
 
   Widget _passwordFields() {
@@ -359,7 +808,11 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
       children: [
         _field(
           passwordController,
-          "Senha (mín. 8, maiúscula, minúscula e símbolo)",
+          _t(
+            'Senha (mín. 8, maiúscula, minúscula e símbolo)',
+            'Password (min. 8, upper/lowercase and symbol)',
+          ),
+          fieldKey: 'password',
           obscureText: obscurePassword,
           suffixIcon: IconButton(
             icon: Icon(
@@ -370,7 +823,8 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
         ),
         _field(
           confirmPasswordController,
-          "Confirmar senha",
+          _t('Confirmar senha', 'Confirm password'),
+          fieldKey: 'password_confirmation',
           obscureText: obscureConfirmation,
           suffixIcon: IconButton(
             icon: Icon(
@@ -389,13 +843,20 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
       children: [
         TextField(
           controller: emailController,
+          focusNode: _fieldFocusNodes['email'],
           enabled: !emailVerified,
           keyboardType: TextInputType.emailAddress,
+          onChanged: (_) {
+            if (_fieldErrors.containsKey('email')) {
+              setState(() => _fieldErrors.remove('email'));
+            }
+          },
           decoration: InputDecoration(
             labelText: accountType == RegisterAccountType.partner
-                ? "E-mail de acesso"
-                : "E-mail",
+                ? _t('E-mail de acesso', 'Access email')
+                : _t('E-mail', 'Email'),
             prefixIcon: const Icon(Icons.mail_outline),
+            errorText: _fieldErrors['email'],
             suffixIcon: emailVerified
                 ? const Icon(Icons.check_circle, color: Colors.green)
                 : null,
@@ -407,9 +868,9 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
             TextField(
               controller: emailCodeController,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: "Código recebido (teste: 000000)",
-                prefixIcon: Icon(Icons.verified_user_outlined),
+              decoration: InputDecoration(
+                labelText: _t('Código recebido', 'Received code'),
+                prefixIcon: const Icon(Icons.verified_user_outlined),
               ),
             ),
           const SizedBox(height: 12),
@@ -425,7 +886,9 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                 emailToken == null ? Icons.mark_email_read : Icons.verified,
               ),
               label: Text(
-                emailToken == null ? "Validar e-mail" : "Confirmar codigo",
+                emailToken == null
+                    ? _t('Validar e-mail', 'Validate email')
+                    : _t('Confirmar código', 'Confirm code'),
               ),
             ),
           ),
@@ -437,33 +900,69 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
   Widget _field(
     TextEditingController controller,
     String label, {
+    String? fieldKey,
     bool obscureText = false,
     TextInputType? keyboardType,
     int maxLines = 1,
+    int? maxLength,
     Widget? suffixIcon,
+    Widget? prefixIcon,
+    String? helperText,
+    TextCapitalization textCapitalization = TextCapitalization.none,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: TextField(
         controller: controller,
+        focusNode: fieldKey == null ? null : _fieldFocusNodes[fieldKey],
         obscureText: obscureText,
         keyboardType: keyboardType,
         maxLines: obscureText ? 1 : maxLines,
-        decoration: InputDecoration(
-          labelText: label,
+        maxLength: maxLength,
+        textCapitalization: textCapitalization,
+        inputFormatters: inputFormatters,
+        onChanged: (_) {
+          if (fieldKey != null && _fieldErrors.containsKey(fieldKey)) {
+            setState(() => _fieldErrors.remove(fieldKey));
+          }
+        },
+        decoration: _inputDecoration(
+          label,
+          errorText: fieldKey == null ? null : _fieldErrors[fieldKey],
           suffixIcon: suffixIcon,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+          prefixIcon: prefixIcon,
+          helperText: helperText,
         ),
       ),
     );
   }
 
+  InputDecoration _inputDecoration(
+    String label, {
+    String? errorText,
+    Widget? suffixIcon,
+    Widget? prefixIcon,
+    String? helperText,
+  }) => InputDecoration(
+    labelText: label,
+    errorText: errorText,
+    helperText: helperText,
+    suffixIcon: suffixIcon,
+    prefixIcon: prefixIcon,
+    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+  );
+
   Future<void> _submit() async {
+    final validationErrors = _validateFields();
+    if (validationErrors.isNotEmpty) {
+      setState(() => _fieldErrors = validationErrors);
+      _focusFirstError(validationErrors);
+      return;
+    }
     setState(() => isLoading = true);
 
     try {
-      _validate();
-
       if (accountType == RegisterAccountType.partner) {
         final selectedServiceType = serviceTypeApiValue;
         if (selectedServiceType == null) {
@@ -482,7 +981,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
               phone: phoneController.text,
               hasInsurance: hasInsurance,
               insuranceProvider: insuranceCompanyController.text,
-              website: websiteController.text,
+              instagram: instagramController.text,
               documents: _partnerDocumentPayload(),
             );
       } else {
@@ -509,8 +1008,11 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
       await ApiFeedback.show(
         context,
         accountType == RegisterAccountType.partner
-            ? 'Cadastro enviado para análise documental e vistoria.'
-            : 'Conta criada com sucesso!',
+            ? _t(
+                'Cadastro enviado para análise documental e vistoria.',
+                'Registration submitted for document review and inspection.',
+              )
+            : _t('Conta criada com sucesso!', 'Account created successfully!'),
         isError: false,
       );
 
@@ -518,7 +1020,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
       Navigator.pop(context);
     } catch (e) {
       if (!mounted) return;
-      await ApiFeedback.show(context, e.toString());
+      await ApiFeedback.show(context, _localizedApiError(e.toString()));
     } finally {
       if (mounted) setState(() => isLoading = false);
     }
@@ -526,7 +1028,13 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
 
   Future<void> _requestEmailCode() async {
     if (emailController.text.trim().isEmpty) {
-      _showMessage("Informe o e-mail antes de continuar");
+      setState(
+        () => _fieldErrors['email'] = _t(
+          'Informe o e-mail.',
+          'Enter your email.',
+        ),
+      );
+      _focusFirstError(_fieldErrors);
       return;
     }
 
@@ -537,9 +1045,19 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
           .requestEmailValidationCode(emailController.text);
       if (!mounted) return;
       setState(() => emailToken = token);
-      _showMessage("Codigo enviado para validacao do e-mail");
+      _showMessage(
+        _t(
+          'Código enviado para validação do e-mail.',
+          'Email validation code sent.',
+        ),
+      );
     } catch (_) {
-      _showMessage("Nao foi possivel validar o e-mail");
+      _showMessage(
+        _t(
+          'Não foi possível validar o e-mail.',
+          'Could not validate the email.',
+        ),
+      );
     } finally {
       if (mounted) setState(() => isLoading = false);
     }
@@ -548,7 +1066,9 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
   Future<void> _verifyEmailCode() async {
     final token = emailToken;
     if (token == null || emailCodeController.text.trim().isEmpty) {
-      _showMessage("Informe o codigo recebido");
+      _showMessage(
+        _t('Informe o código recebido.', 'Enter the received code.'),
+      );
       return;
     }
 
@@ -559,9 +1079,16 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
           .verifyEmailValidationCode(token, emailCodeController.text.trim());
       if (!mounted) return;
       setState(() => emailVerified = true);
-      _showMessage("E-mail validado. Continue o cadastro.");
+      _showMessage(
+        _t(
+          'E-mail validado. Continue o cadastro.',
+          'Email validated. Continue registration.',
+        ),
+      );
     } catch (_) {
-      _showMessage("Codigo invalido ou expirado");
+      _showMessage(
+        _t('Código inválido ou expirado.', 'Invalid or expired code.'),
+      );
     } finally {
       if (mounted) setState(() => isLoading = false);
     }
@@ -574,68 +1101,100 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
-  void _validate() {
+  Map<String, String> _validateFields() {
+    final errors = <String, String>{};
     final isPartner = accountType == RegisterAccountType.partner;
-    final requiredControllers = isPartner
-        ? [
-            companyNameController,
-            documentController,
-            responsibleNameController,
-            phoneController,
-            emailController,
-            passwordController,
-            confirmPasswordController,
-          ]
-        : [
-            nameController,
-            cpfController,
-            phoneController,
-            emailController,
-            passwordController,
-            confirmPasswordController,
-          ];
-
-    if (requiredControllers.any(
-      (controller) => controller.text.trim().isEmpty,
-    )) {
-      throw Exception("Preencha todos os campos obrigatórios");
+    void required(String key, TextEditingController controller) {
+      if (controller.text.trim().isEmpty) {
+        errors[key] = _t(
+          'Este campo é obrigatório.',
+          'This field is required.',
+        );
+      }
     }
 
+    required('email', emailController);
+    required('password', passwordController);
+    required('password_confirmation', confirmPasswordController);
+    if (isPartner) {
+      required('company_name', companyNameController);
+      required('document_number', documentController);
+      required('responsible_name', responsibleNameController);
+      required('phone', phoneController);
+    } else {
+      required('name', nameController);
+      required('cpf', cpfController);
+      required('phone', phoneController);
+    }
     if (!emailVerified) {
-      throw Exception("Valide o e-mail antes de concluir o cadastro");
+      errors['email'] = _t(
+        'Valide o e-mail antes de concluir.',
+        'Validate the email before finishing.',
+      );
     }
-
     if (isPartner && serviceType == null) {
-      throw Exception("Selecione o módulo de serviço do parceiro");
+      errors['service_type'] = _t(
+        'Selecione o tipo de serviço.',
+        'Select a service type.',
+      );
     }
-
     if (needsInsuranceInfo &&
         hasInsurance &&
         insuranceCompanyController.text.trim().isEmpty) {
-      throw Exception("Informe qual seguro o estabelecimento possui");
-    }
-
-    if (isPartner) {
-      if (documentType == 'cnpj' && partnerDocuments['alvara'] == null) {
-        throw Exception('Anexe o alvará do estabelecimento.');
-      }
-      if (partnerDocuments['personal'] == null) {
-        throw Exception('Anexe RG ou CNH do responsável.');
-      }
-      if (hasInsurance && partnerDocuments['insurance_policy'] == null) {
-        throw Exception('Anexe o documento do seguro informado.');
-      }
-    }
-
-    if (passwordController.text != confirmPasswordController.text) {
-      throw Exception("As senhas não coincidem");
-    }
-
-    if (!_isStrongPassword(passwordController.text)) {
-      throw Exception(
-        "Senha deve ter no mínimo 8 caracteres, letra maiúscula, letra minúscula e caractere especial. Ex: Rig@ud2026",
+      errors['insurance_provider'] = _t(
+        'Informe a seguradora ou a apólice.',
+        'Enter the insurer or policy.',
       );
     }
+    if (isPartner) {
+      if (documentType == 'cnpj' && partnerDocuments['alvara'] == null) {
+        errors['alvara'] = _t(
+          'Anexe o alvará do estabelecimento.',
+          'Attach the business license.',
+        );
+      }
+      final hasCompleteDocument = partnerDocuments['personal'] != null;
+      final hasDocumentSides =
+          partnerDocuments['personal_front'] != null &&
+          partnerDocuments['personal_back'] != null;
+      if (!hasCompleteDocument && !hasDocumentSides) {
+        errors['personal_document'] = _t(
+          'Anexe o documento completo ou capture frente e verso.',
+          'Attach the complete document or capture front and back.',
+        );
+      }
+      if (hasInsurance && partnerDocuments['insurance_policy'] == null) {
+        errors['insurance_policy'] = _t(
+          'Anexe o documento do seguro informado.',
+          'Attach the insurance document.',
+        );
+      }
+    }
+    if (companyNameController.text.trim().length > 40) {
+      errors['company_name'] = _t(
+        'Use no máximo 40 caracteres.',
+        'Use at most 40 characters.',
+      );
+    }
+    if (emailController.text.trim().isNotEmpty &&
+        !RegExp(
+          r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+        ).hasMatch(emailController.text.trim())) {
+      errors['email'] = _t('Informe um e-mail válido.', 'Enter a valid email.');
+    }
+    if (passwordController.text != confirmPasswordController.text) {
+      errors['password_confirmation'] = _t(
+        'As senhas não coincidem.',
+        'Passwords do not match.',
+      );
+    }
+    if (!_isStrongPassword(passwordController.text)) {
+      errors['password'] = _t(
+        'Use ao menos 8 caracteres, maiúscula, minúscula e símbolo.',
+        'Use at least 8 characters, uppercase, lowercase and a symbol.',
+      );
+    }
+    return errors;
   }
 
   List<Map<String, dynamic>> _partnerDocumentPayload() {
@@ -644,7 +1203,12 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
       final file = entry.value;
       final bytes = file.bytes;
       if (bytes == null) continue;
-      final type = entry.key == 'personal' ? personalDocumentType : entry.key;
+      final type = switch (entry.key) {
+        'personal' => personalDocumentType,
+        'personal_front' => '${personalDocumentType}_front',
+        'personal_back' => '${personalDocumentType}_back',
+        _ => entry.key,
+      };
       payload.add({
         'document_type': type,
         'file_name': file.name,
@@ -660,5 +1224,68 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     final hasLower = RegExp(r'[a-z]').hasMatch(password);
     final hasSpecial = RegExp(r'[^A-Za-z0-9]').hasMatch(password);
     return hasMinLength && hasUpper && hasLower && hasSpecial;
+  }
+
+  void _focusFirstError(Map<String, String> errors) {
+    const focusOrder = [
+      'service_type',
+      'company_name',
+      'document_number',
+      'responsible_name',
+      'phone',
+      'email',
+      'insurance_provider',
+      'password',
+      'password_confirmation',
+    ];
+    String? key;
+    for (final candidate in focusOrder) {
+      if (errors.containsKey(candidate)) {
+        key = candidate;
+        break;
+      }
+    }
+    final node = key == null ? null : _fieldFocusNodes[key];
+    if (node != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        node.requestFocus();
+        if (_scrollController.hasClients) {
+          _scrollController.animateTo(
+            _scrollController.offset > 120 ? 0 : _scrollController.offset,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOut,
+          );
+        }
+      });
+    }
+  }
+
+  String _t(String portuguese, String english) =>
+      context.strings.isEnglish ? english : portuguese;
+
+  String _localizedApiError(String error) {
+    final normalized = error.toLowerCase();
+    if (normalized.contains('email already') ||
+        normalized.contains('e-mail já')) {
+      return _t(
+        'Este e-mail já está cadastrado.',
+        'This email is already registered.',
+      );
+    }
+    if (normalized.contains('telefone já') ||
+        normalized.contains('phone already')) {
+      return _t(
+        'Este telefone já está cadastrado.',
+        'This phone number is already registered.',
+      );
+    }
+    if (normalized.contains('tipo de servico') ||
+        normalized.contains('service type')) {
+      return _t(
+        'Selecione um tipo de serviço válido.',
+        'Select a valid service type.',
+      );
+    }
+    return error.replaceFirst('Exception: ', '');
   }
 }

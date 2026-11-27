@@ -856,6 +856,7 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
       {
         'parking': 'Estacionamentos',
         'tour_guide': 'Guias turísticos',
+        'affiliate': 'Afiliados',
         'car_wash': 'Lava-jatos',
         'hotel': 'Hotéis',
         'restaurant': 'Restaurantes',

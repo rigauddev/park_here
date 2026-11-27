@@ -49,6 +49,7 @@ class PartnerServiceUnit {
     'parking' => 'Estacionamento',
     'vehicle_rental' => 'Locadora de veículos',
     'tour_guide' => 'Guia turístico',
+    'affiliate' => 'Afiliado',
     'sports_field' => 'Campos esportivos',
     'tourism_company' => 'Serviços turísticos',
     _ => serviceType,
@@ -155,6 +156,8 @@ class PartnerProfileModel {
         return 'Lava jato';
       case 'tour_guide':
         return 'Guia turistico';
+      case 'affiliate':
+        return 'Afiliado';
       case 'vehicle_rental':
         return 'Locação de veículos';
       case 'tourism_company':

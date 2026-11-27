@@ -246,6 +246,76 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       area == _MainArea.wallet ||
       area == _MainArea.help;
 
+  List<PartnerServiceUnit> _partnerServiceUnits() =>
+      ref.read(partnerProfileProvider).asData?.value.serviceUnits ??
+      const <PartnerServiceUnit>[];
+
+  String? _primaryPartnerServiceType() {
+    final units = _partnerServiceUnits();
+    if (units.isEmpty) return null;
+    final matrix = units.where((unit) => unit.unitKind == 'matrix');
+    return (matrix.isNotEmpty ? matrix.first : units.first).serviceType;
+  }
+
+  _MainArea _defaultPartnerOperationalArea({required bool reservations}) {
+    return switch (_primaryPartnerServiceType()) {
+      'vehicle_rental' =>
+        reservations
+            ? _MainArea.rentalReservations
+            : _MainArea.rentalManagement,
+      'tourism_company' || 'tourism' =>
+        reservations
+            ? _MainArea.tourismReservations
+            : _MainArea.tourismManagement,
+      'sports_field' => _MainArea.sportsOperations,
+      _ => reservations ? _MainArea.reservations : _MainArea.map,
+    };
+  }
+
+  String _appBarTitle(bool isPartner, bool isGuide, bool isAdmin) {
+    if (isAdmin) return 'Gestão ServiceHub';
+    if (isGuide) return 'ServiceHub · Guia';
+    if (!isPartner) return 'ServiceHub';
+    final serviceName = switch (_primaryPartnerServiceType()) {
+      'vehicle_rental' => 'Locadora',
+      'tourism_company' || 'tourism' => 'Turismo',
+      'sports_field' => 'Campos e quadras',
+      'parking' => 'Estacionamento',
+      _ => 'Serviços',
+    };
+    return 'ServiceHub · $serviceName';
+  }
+
+  Widget _partnerServiceManagementPage({required bool isOperator}) {
+    final units = _partnerServiceUnits();
+    switch (_defaultPartnerOperationalArea(reservations: false)) {
+      case _MainArea.rentalManagement:
+        return RentalManagementPage(operatorMode: isOperator);
+      case _MainArea.tourismManagement:
+        return const TourismServicesPage(
+          managementMode: true,
+          salesMode: false,
+        );
+      case _MainArea.sportsOperations:
+        final unit = units.firstWhere(
+          (item) => item.serviceType == 'sports_field',
+          orElse: () => units.isNotEmpty
+              ? units.first
+              : const PartnerServiceUnit(
+                  id: '',
+                  serviceType: 'sports_field',
+                  name: 'Campos e quadras',
+                  unitKind: 'matrix',
+                  parentUnitId: null,
+                  isActive: false,
+                ),
+        );
+        return SportsFieldOperationsPage(unitId: unit.id, unitName: unit.name);
+      default:
+        return const PartnerManagementHomePage();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isWebLayout = MediaQuery.sizeOf(context).width >= 900;
@@ -291,7 +361,7 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       ),
     );
     final topBar = AppBar(
-      title: const Text('ServiceHub'),
+      title: Text(_appBarTitle(isPartner, isGuide, isAdmin)),
       automaticallyImplyLeading: false,
       actions: isOperator
           ? [
@@ -540,28 +610,36 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       case _MainArea.map:
         if (isGuide) return const GuideAffiliationsPage();
         if (isPartner) {
-          final units =
-              ref.read(partnerProfileProvider).asData?.value.serviceUnits ??
-              const <PartnerServiceUnit>[];
+          final units = _partnerServiceUnits();
           if (units.isEmpty) {
             return const Center(
               child: Text("Aguardando unidades do parceiro."),
             );
           }
-          if (!units.any((unit) => unit.serviceType == 'parking') &&
-              units.any(
-                (unit) =>
-                    unit.serviceType == 'tourism_company' ||
-                    unit.serviceType == 'tourism',
-              )) {
-            return const TourismOperationsPage();
+          switch (_defaultPartnerOperationalArea(reservations: false)) {
+            case _MainArea.rentalManagement:
+              return RentalManagementPage(operatorMode: isOperator);
+            case _MainArea.tourismManagement:
+              return const TourismOperationsPage();
+            case _MainArea.sportsOperations:
+              final unit = units.firstWhere(
+                (item) => item.serviceType == 'sports_field',
+                orElse: () => units.first,
+              );
+              return SportsFieldOperationsPage(
+                unitId: unit.id,
+                unitName: unit.name,
+              );
+            default:
+              return const PartnerParkingMapPage();
           }
-          return const PartnerParkingMapPage();
         }
         return const HomeMapPage();
       case _MainArea.services:
         if (isGuide) return const GuideServicesPage();
-        if (isPartner) return const PartnerManagementHomePage();
+        if (isPartner) {
+          return _partnerServiceManagementPage(isOperator: isOperator);
+        }
         return _ServicesHubPage(
           key: ValueKey(_servicesInitialIndex),
           initialIndex: _servicesInitialIndex,
@@ -569,26 +647,32 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       case _MainArea.reservations:
         if (isGuide) return const GuideDashboardPage();
         if (isPartner) {
-          final units =
-              ref.read(partnerProfileProvider).asData?.value.serviceUnits ??
-              const <PartnerServiceUnit>[];
+          final units = _partnerServiceUnits();
           if (units.isEmpty) {
             return const Center(
               child: Text("Aguardando unidades do parceiro."),
             );
           }
-          if (!units.any((unit) => unit.serviceType == 'parking') &&
-              units.any(
-                (unit) =>
-                    unit.serviceType == 'tourism_company' ||
-                    unit.serviceType == 'tourism',
-              )) {
-            return const TourismServicesPage(
-              managementMode: true,
-              salesMode: true,
-            );
+          switch (_defaultPartnerOperationalArea(reservations: true)) {
+            case _MainArea.rentalReservations:
+              return const RentalReservationsPage();
+            case _MainArea.tourismReservations:
+              return const TourismServicesPage(
+                managementMode: true,
+                salesMode: true,
+              );
+            case _MainArea.sportsOperations:
+              final unit = units.firstWhere(
+                (item) => item.serviceType == 'sports_field',
+                orElse: () => units.first,
+              );
+              return SportsFieldOperationsPage(
+                unitId: unit.id,
+                unitName: unit.name,
+              );
+            default:
+              return const PartnerReservationsPage();
           }
-          return const PartnerReservationsPage();
         }
         return const ReservationPage();
       case _MainArea.vehicles:
@@ -599,8 +683,17 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       case _MainArea.management:
         if (isGuide) return const GuideDashboardPage();
         return isPartnerOwner
-            ? const PartnerManagementHomePage()
-            : const PartnerParkingMapPage();
+            ? _partnerServiceManagementPage(isOperator: isOperator)
+            : _pageFor(
+                _defaultPartnerOperationalArea(reservations: false),
+                isPartner,
+                isPartnerOwner,
+                isGuide,
+                isAdmin,
+                isOperator,
+                operatorHasShiftToday,
+                adminSection,
+              );
       case _MainArea.users:
         return isPartnerOwner ? const PartnerUsersPage() : const ProfilePage();
       case _MainArea.shifts:
@@ -610,7 +703,9 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       case _MainArea.dashboard:
         if (isGuide) return const GuideDashboardPage();
         return isPartnerOwner
-            ? const ParkingDashboardPage()
+            ? ParkingDashboardPage(
+                initialServiceType: _primaryPartnerServiceType() ?? 'all',
+              )
             : const PartnerParkingMapPage();
       case _MainArea.financial:
         return isPartnerOwner
@@ -666,8 +761,9 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
     bool operatorHasShiftToday,
   ) {
     if (isAdmin) return _adminSection.clamp(0, 6);
-    if (area == _MainArea.tourismReservations)
+    if (area == _MainArea.tourismReservations) {
       return isPartnerOwner ? 2 : (operatorHasShiftToday ? 1 : 0);
+    }
     if (area == _MainArea.tourismManagement) return isPartnerOwner ? 1 : 0;
     if (isGuide) return area == _MainArea.map ? 1 : 0;
     if (isOperator && !operatorHasShiftToday) {
@@ -775,9 +871,9 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
     if (isPartner && !isPartnerOwner) {
       switch (index) {
         case 0:
-          return _MainArea.map;
+          return _defaultPartnerOperationalArea(reservations: false);
         case 1:
-          return _MainArea.reservations;
+          return _defaultPartnerOperationalArea(reservations: true);
         case 2:
           return _MainArea.profile;
         default:
@@ -789,22 +885,13 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       case 0:
         return isPartner ? _MainArea.management : _MainArea.services;
       case 1:
-        return _MainArea.map;
+        return isPartner
+            ? _defaultPartnerOperationalArea(reservations: false)
+            : _MainArea.map;
       case 2:
-        if (isPartner) {
-          final units =
-              ref.read(partnerProfileProvider).asData?.value.serviceUnits ??
-              const <PartnerServiceUnit>[];
-          if (!units.any((unit) => unit.serviceType == 'parking') &&
-              units.any(
-                (unit) =>
-                    unit.serviceType == 'tourism_company' ||
-                    unit.serviceType == 'tourism',
-              )) {
-            return _MainArea.tourismReservations;
-          }
-        }
-        return _MainArea.reservations;
+        return isPartner
+            ? _defaultPartnerOperationalArea(reservations: true)
+            : _MainArea.reservations;
       case 3:
         return isPartner ? _MainArea.financial : _MainArea.profile;
       case 4:
@@ -817,8 +904,9 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
   void _selectArea(_MainArea area, [int? serviceTabIndex]) {
     final previous = (_selectedArea, _servicesInitialIndex, _adminSection);
     if (area == _selectedArea &&
-        (serviceTabIndex == null || serviceTabIndex == _servicesInitialIndex))
+        (serviceTabIndex == null || serviceTabIndex == _servicesInitialIndex)) {
       return;
+    }
     ModalRoute.of(context)?.addLocalHistoryEntry(
       LocalHistoryEntry(
         onRemove: () {
@@ -883,290 +971,318 @@ class _WebMenu extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final navigationTheme = Theme.of(context).copyWith(
+      listTileTheme: const ListTileThemeData(
+        iconColor: Colors.white70,
+        textColor: Colors.white,
+        selectedColor: Colors.white,
+        selectedTileColor: Color(0x3321D4FD),
+      ),
+    );
     return Container(
       width: expanded ? 280 : 72,
-      color: Colors.white,
-      child: SafeArea(
-        child: ListView(
-          padding: EdgeInsets.all(expanded ? 16 : 4),
-          children: [
-            if (isAdmin)
-              _MenuCategory(
-                expanded: expanded,
-                title: 'Gestão do sistema',
-                items: const [
-                  _MenuItem(
-                    Icons.dashboard_outlined,
-                    'Visão geral',
-                    _MainArea.management,
-                    serviceTabIndex: 0,
-                  ),
-                  _MenuItem(
-                    Icons.approval_outlined,
-                    'Aprovações',
-                    _MainArea.management,
-                    serviceTabIndex: 1,
-                  ),
-                  _MenuItem(
-                    Icons.payments_outlined,
-                    'Taxas e planos',
-                    _MainArea.management,
-                    serviceTabIndex: 2,
-                  ),
-                  _MenuItem(
-                    Icons.extension_outlined,
-                    'Funcionalidades',
-                    _MainArea.management,
-                    serviceTabIndex: 3,
-                  ),
-                  _MenuItem(
-                    Icons.business_outlined,
-                    'Parceiros',
-                    _MainArea.management,
-                    serviceTabIndex: 4,
-                  ),
-                  _MenuItem(
-                    Icons.people_outline,
-                    'Clientes',
-                    _MainArea.management,
-                    serviceTabIndex: 5,
-                  ),
-                  _MenuItem(
-                    Icons.admin_panel_settings_outlined,
-                    'Perfis e permissões',
-                    _MainArea.management,
-                    serviceTabIndex: 7,
-                  ),
-                ],
-                selectedArea: selectedArea,
-                onSelected: onSelected,
-              ),
-            if (isAdmin) const Divider(height: 24),
-            if (expanded)
-              Text('ServiceHub', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 18),
-            if (!isAdmin && isPartner && !isGuide)
-              _MenuCategory(
-                expanded: expanded,
-                title: 'Gestão do parceiro',
-                items: [
-                  if (isPartner && isPartnerOwner)
+      decoration: const BoxDecoration(color: Color(0xFF061B42)),
+      child: Theme(
+        data: navigationTheme,
+        child: SafeArea(
+          child: ListView(
+            padding: EdgeInsets.all(expanded ? 16 : 4),
+            children: [
+              if (isAdmin)
+                _MenuCategory(
+                  expanded: expanded,
+                  title: 'Gestão do sistema',
+                  items: const [
                     _MenuItem(
-                      Icons.business_center_outlined,
-                      'Minha empresa',
+                      Icons.dashboard_outlined,
+                      'Visão geral',
                       _MainArea.management,
+                      serviceTabIndex: 0,
                     ),
-                  if (isPartner && isPartnerOwner && !isGuide)
                     _MenuItem(
-                      Icons.group_outlined,
-                      'Usuarios',
-                      _MainArea.users,
+                      Icons.approval_outlined,
+                      'Aprovações',
+                      _MainArea.management,
+                      serviceTabIndex: 1,
                     ),
-                ],
-                selectedArea: selectedArea,
-                onSelected: onSelected,
-              ),
-            if (!isAdmin && isPartner && isPartnerOwner && !isGuide)
-              _MenuCategory(
-                expanded: expanded,
-                title: 'Funcionalidades',
-                items: [
-                  _MenuItem(
-                    Icons.dashboard_outlined,
-                    'Dashboard',
-                    _MainArea.dashboard,
-                  ),
-                  _MenuItem(
-                    Icons.lock_outline,
-                    'Financeiro',
-                    _MainArea.financial,
-                  ),
-                  _MenuItem(
-                    Icons.people_alt_outlined,
-                    'Departamento pessoal',
-                    _MainArea.hr,
-                  ),
-                ],
-                selectedArea: selectedArea,
-                onSelected: onSelected,
-              ),
-            if (!isAdmin && isPartner && !isGuide)
-              _MenuCategory(
-                expanded: expanded,
-                title: 'Operacional',
-                items: [
-                  if (!isOperator || operatorHasShiftToday)
-                    ..._operationalItems(serviceUnits),
-                ],
-                selectedArea: selectedArea,
-                onSelected: onSelected,
-              ),
-            if (!isAdmin &&
-                isPartner &&
-                !isGuide &&
-                serviceUnits.any(
-                  (unit) =>
-                      unit.serviceType == 'parking' ||
-                      unit.serviceType == 'vehicle_rental',
-                ) &&
-                (isPartnerOwner || (isOperator && operatorHasShiftToday)))
-              _MenuCategory(
-                expanded: expanded,
-                title: 'Conveniência',
-                items: [
-                  _MenuItem(
-                    Icons.point_of_sale_outlined,
-                    'Ponto de venda',
-                    _MainArea.conveniencePos,
-                  ),
-                  if (isPartnerOwner)
                     _MenuItem(
-                      Icons.inventory_2_outlined,
-                      'Produtos',
-                      _MainArea.convenienceProducts,
+                      Icons.payments_outlined,
+                      'Taxas e planos',
+                      _MainArea.management,
+                      serviceTabIndex: 2,
                     ),
-                ],
-                selectedArea: selectedArea,
-                onSelected: onSelected,
-              ),
-            if (!isAdmin && !isPartner)
-              _MenuCategory(
-                expanded: expanded,
-                title: 'Navegação',
-                items: [
-                  _MenuItem(Icons.map_outlined, 'Mapa', _MainArea.map),
-                  _MenuItem(
-                    Icons.confirmation_number_outlined,
-                    'Reservas',
-                    _MainArea.reservations,
-                  ),
-                ],
-                selectedArea: selectedArea,
-                onSelected: onSelected,
-              ),
-            if (!isAdmin && isPartner && isGuide)
-              _MenuCategory(
-                expanded: expanded,
-                title: 'Navegação',
-                items: [
-                  _MenuItem(
-                    Icons.local_parking_outlined,
-                    'Estacionamentos',
-                    _MainArea.map,
-                  ),
-                  _MenuItem(
-                    Icons.tour_outlined,
-                    'Meus serviços',
-                    _MainArea.services,
-                  ),
-                ],
-                selectedArea: selectedArea,
-                onSelected: onSelected,
-              ),
-            if (!isPartner)
-              _MenuCategory(
-                expanded: expanded,
-                title: 'Serviços',
-                items: [
-                  _MenuItem(
-                    Icons.local_parking,
-                    'Estacionamento',
-                    _MainArea.services,
-                    serviceTabIndex: 0,
-                  ),
-                  _MenuItem(
-                    Icons.tour_outlined,
-                    'Guia turístico',
-                    _MainArea.services,
-                    serviceTabIndex: 1,
-                  ),
-                  _MenuItem(
-                    Icons.directions_car_filled,
-                    'Locação de veículos',
-                    _MainArea.services,
-                    serviceTabIndex: 2,
-                  ),
-                ],
-                selectedArea: selectedArea,
-                onSelected: onSelected,
-              ),
-            if (!isAdmin)
-              _MenuCategory(
-                expanded: expanded,
-                title: 'Conta',
-                items: [
-                  _MenuItem(Icons.person_outline, 'Perfil', _MainArea.profile),
-                  if (!isPartner)
                     _MenuItem(
-                      Icons.directions_car_outlined,
-                      'Veículos',
-                      _MainArea.vehicles,
+                      Icons.extension_outlined,
+                      'Funcionalidades',
+                      _MainArea.management,
+                      serviceTabIndex: 3,
                     ),
-                  _MenuItem(
-                    Icons.account_balance_wallet_outlined,
-                    isPartner ? 'Conta de repasse' : 'Minha carteira',
-                    _MainArea.wallet,
-                  ),
-                  if (isPartner)
                     _MenuItem(
-                      Icons.access_time_outlined,
-                      'Meu ponto',
+                      Icons.business_outlined,
+                      'Parceiros',
+                      _MainArea.management,
+                      serviceTabIndex: 4,
+                    ),
+                    _MenuItem(
+                      Icons.people_outline,
+                      'Clientes',
+                      _MainArea.management,
+                      serviceTabIndex: 5,
+                    ),
+                    _MenuItem(
+                      Icons.admin_panel_settings_outlined,
+                      'Perfis e permissões',
+                      _MainArea.management,
+                      serviceTabIndex: 7,
+                    ),
+                  ],
+                  selectedArea: selectedArea,
+                  onSelected: onSelected,
+                ),
+              if (isAdmin) const Divider(height: 24),
+              if (expanded)
+                const Padding(
+                  padding: EdgeInsets.only(left: 12),
+                  child: Text(
+                    'ServiceHub',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 18),
+              if (!isAdmin && isPartner && !isGuide)
+                _MenuCategory(
+                  expanded: expanded,
+                  title: 'Gestão do parceiro',
+                  items: [
+                    if (isPartner && isPartnerOwner)
+                      _MenuItem(
+                        Icons.business_center_outlined,
+                        'Minha empresa',
+                        _MainArea.management,
+                      ),
+                    if (isPartner && isPartnerOwner && !isGuide)
+                      _MenuItem(
+                        Icons.group_outlined,
+                        'Usuarios',
+                        _MainArea.users,
+                      ),
+                  ],
+                  selectedArea: selectedArea,
+                  onSelected: onSelected,
+                ),
+              if (!isAdmin && isPartner && isPartnerOwner && !isGuide)
+                _MenuCategory(
+                  expanded: expanded,
+                  title: 'Funcionalidades',
+                  items: [
+                    _MenuItem(
+                      Icons.dashboard_outlined,
+                      'Dashboard',
+                      _MainArea.dashboard,
+                    ),
+                    _MenuItem(
+                      Icons.lock_outline,
+                      'Financeiro',
+                      _MainArea.financial,
+                    ),
+                    _MenuItem(
+                      Icons.people_alt_outlined,
+                      'Departamento pessoal',
                       _MainArea.hr,
                     ),
-                  if (isPartner)
+                  ],
+                  selectedArea: selectedArea,
+                  onSelected: onSelected,
+                ),
+              if (!isAdmin && isPartner && !isGuide)
+                _OperationalServiceSections(
+                  expanded: expanded,
+                  groups: (!isOperator || operatorHasShiftToday)
+                      ? _operationalGroups(serviceUnits)
+                      : const [],
+                  selectedArea: selectedArea,
+                  onSelected: onSelected,
+                ),
+              if (!isAdmin &&
+                  isPartner &&
+                  !isGuide &&
+                  serviceUnits.any(
+                    (unit) =>
+                        unit.serviceType == 'parking' ||
+                        unit.serviceType == 'vehicle_rental',
+                  ) &&
+                  (isPartnerOwner || (isOperator && operatorHasShiftToday)))
+                _MenuCategory(
+                  expanded: expanded,
+                  title: 'Conveniência',
+                  items: [
                     _MenuItem(
-                      Icons.calendar_month_outlined,
-                      'Minha escala',
-                      _MainArea.shifts,
+                      Icons.point_of_sale_outlined,
+                      'Ponto de venda',
+                      _MainArea.conveniencePos,
                     ),
-                  if (!isPartner)
+                    if (isPartnerOwner)
+                      _MenuItem(
+                        Icons.inventory_2_outlined,
+                        'Produtos',
+                        _MainArea.convenienceProducts,
+                      ),
+                  ],
+                  selectedArea: selectedArea,
+                  onSelected: onSelected,
+                ),
+              if (!isAdmin && !isPartner)
+                _MenuCategory(
+                  expanded: expanded,
+                  title: 'Navegação',
+                  items: [
+                    _MenuItem(Icons.map_outlined, 'Mapa', _MainArea.map),
                     _MenuItem(
                       Icons.confirmation_number_outlined,
                       'Reservas',
                       _MainArea.reservations,
                     ),
+                  ],
+                  selectedArea: selectedArea,
+                  onSelected: onSelected,
+                ),
+              if (!isAdmin && isPartner && isGuide)
+                _MenuCategory(
+                  expanded: expanded,
+                  title: 'Navegação',
+                  items: [
+                    _MenuItem(
+                      Icons.local_parking_outlined,
+                      'Estacionamentos',
+                      _MainArea.map,
+                    ),
+                    _MenuItem(
+                      Icons.tour_outlined,
+                      'Meus serviços',
+                      _MainArea.services,
+                    ),
+                  ],
+                  selectedArea: selectedArea,
+                  onSelected: onSelected,
+                ),
+              if (!isPartner)
+                _MenuCategory(
+                  expanded: expanded,
+                  title: 'Serviços',
+                  items: [
+                    _MenuItem(
+                      Icons.local_parking,
+                      'Estacionamento',
+                      _MainArea.services,
+                      serviceTabIndex: 0,
+                    ),
+                    _MenuItem(
+                      Icons.tour_outlined,
+                      'Guia turístico',
+                      _MainArea.services,
+                      serviceTabIndex: 1,
+                    ),
+                    _MenuItem(
+                      Icons.directions_car_filled,
+                      'Locação de veículos',
+                      _MainArea.services,
+                      serviceTabIndex: 2,
+                    ),
+                  ],
+                  selectedArea: selectedArea,
+                  onSelected: onSelected,
+                ),
+              if (!isAdmin)
+                _MenuCategory(
+                  expanded: expanded,
+                  title: 'Conta',
+                  items: [
+                    _MenuItem(
+                      Icons.person_outline,
+                      'Perfil',
+                      _MainArea.profile,
+                    ),
+                    if (!isPartner)
+                      _MenuItem(
+                        Icons.directions_car_outlined,
+                        'Veículos',
+                        _MainArea.vehicles,
+                      ),
+                    _MenuItem(
+                      Icons.account_balance_wallet_outlined,
+                      isPartner ? 'Conta de repasse' : 'Minha carteira',
+                      _MainArea.wallet,
+                    ),
+                    if (isPartner)
+                      _MenuItem(
+                        Icons.access_time_outlined,
+                        'Meu ponto',
+                        _MainArea.hr,
+                      ),
+                    if (isPartner)
+                      _MenuItem(
+                        Icons.calendar_month_outlined,
+                        'Minha escala',
+                        _MainArea.shifts,
+                      ),
+                    if (!isPartner)
+                      _MenuItem(
+                        Icons.confirmation_number_outlined,
+                        'Reservas',
+                        _MainArea.reservations,
+                      ),
+                  ],
+                  selectedArea: selectedArea,
+                  onSelected: onSelected,
+                ),
+              _MenuCategory(
+                expanded: expanded,
+                title: context.strings.isEnglish ? 'Support' : 'Ajuda',
+                items: [
+                  _MenuItem(
+                    Icons.help_outline,
+                    context.strings.isEnglish
+                        ? 'Help center'
+                        : 'Central de ajuda',
+                    _MainArea.help,
+                  ),
                 ],
                 selectedArea: selectedArea,
                 onSelected: onSelected,
               ),
-            _MenuCategory(
-              expanded: expanded,
-              title: context.strings.isEnglish ? 'Support' : 'Ajuda',
-              items: [
-                _MenuItem(
-                  Icons.help_outline,
-                  context.strings.isEnglish
-                      ? 'Help center'
-                      : 'Central de ajuda',
-                  _MainArea.help,
+              if (!expanded)
+                IconButton(
+                  tooltip: 'Sair',
+                  onPressed: () => _logout(context, ref),
+                  icon: const Icon(Icons.logout),
                 ),
-              ],
-              selectedArea: selectedArea,
-              onSelected: onSelected,
-            ),
-            if (!expanded)
-              IconButton(
-                tooltip: 'Sair',
-                onPressed: () => _logout(context, ref),
-                icon: const Icon(Icons.logout),
-              ),
-            if (expanded)
-              ListTile(
-                leading: const Icon(Icons.logout, color: Colors.red),
-                title: const Text('Sair', style: TextStyle(color: Colors.red)),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+              if (expanded)
+                ListTile(
+                  leading: const Icon(Icons.logout, color: Colors.red),
+                  title: const Text(
+                    'Sair',
+                    style: TextStyle(color: Colors.red),
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  onTap: () => _logout(context, ref),
                 ),
-                onTap: () => _logout(context, ref),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 
-  List<_MenuItem> _operationalItems(List<PartnerServiceUnit> units) {
-    final items = <_MenuItem>[];
+  List<_OperationalServiceGroup> _operationalGroups(
+    List<PartnerServiceUnit> units,
+  ) {
+    final sections = <_OperationalServiceGroup>[];
     final groups = <String, List<PartnerServiceUnit>>{};
     for (final unit in units) {
       groups.putIfAbsent(unit.serviceType, () => []).add(unit);
@@ -1175,18 +1291,26 @@ class _WebMenu extends ConsumerWidget {
       final label = entry.value.length == 1
           ? entry.value.first.name
           : _operationalServiceLabel(entry.key);
+      final items = <_MenuItem>[];
+      final icon = switch (entry.key) {
+        'parking' => Icons.local_parking_outlined,
+        'vehicle_rental' => Icons.directions_car_filled_outlined,
+        'sports_field' => Icons.sports_soccer_outlined,
+        'tourism_company' || 'tourism' => Icons.tour_outlined,
+        _ => Icons.miscellaneous_services_outlined,
+      };
       if (entry.key == 'parking') {
         items.add(
           _MenuItem(
             Icons.local_parking_outlined,
-            '$label / Mapa de serviços',
+            'Mapa de serviços',
             _MainArea.map,
           ),
         );
         items.add(
           _MenuItem(
             Icons.confirmation_number_outlined,
-            '$label / Reservas',
+            'Reservas',
             _MainArea.reservations,
           ),
         );
@@ -1194,14 +1318,14 @@ class _WebMenu extends ConsumerWidget {
         items.add(
           _MenuItem(
             Icons.directions_car_filled_outlined,
-            '$label / Operação da frota',
+            'Operação da frota',
             _MainArea.rentalManagement,
           ),
         );
         items.add(
           _MenuItem(
             Icons.assignment_outlined,
-            '$label / Reservas',
+            'Reservas',
             _MainArea.rentalReservations,
           ),
         );
@@ -1209,7 +1333,7 @@ class _WebMenu extends ConsumerWidget {
         items.add(
           _MenuItem(
             Icons.sports_soccer_outlined,
-            '$label / Operação dos campos',
+            'Operação dos campos',
             _MainArea.sportsOperations,
           ),
         );
@@ -1217,37 +1341,42 @@ class _WebMenu extends ConsumerWidget {
         items.add(
           _MenuItem(
             Icons.tour_outlined,
-            '$label / Operação do passeio',
+            'Operação do passeio',
             _MainArea.tourismManagement,
           ),
         );
         items.add(
           _MenuItem(
             Icons.assignment_outlined,
-            '$label / Reservas',
+            'Reservas',
             _MainArea.tourismReservations,
           ),
         );
       } else if (entry.key == 'tour_guide') {
         items.add(
-          _MenuItem(
-            Icons.handshake_outlined,
-            '$label / Afiliações',
-            _MainArea.map,
-          ),
+          _MenuItem(Icons.handshake_outlined, 'Afiliações', _MainArea.map),
         );
       }
+      if (items.isNotEmpty) {
+        sections.add(_OperationalServiceGroup(label, icon, items));
+      }
     }
-    if (items.isEmpty) {
-      items.add(
-        const _MenuItem(
-          Icons.miscellaneous_services_outlined,
+    if (sections.isEmpty) {
+      sections.add(
+        const _OperationalServiceGroup(
           'Serviços',
-          _MainArea.map,
+          Icons.miscellaneous_services_outlined,
+          [
+            _MenuItem(
+              Icons.miscellaneous_services_outlined,
+              'Serviços',
+              _MainArea.map,
+            ),
+          ],
         ),
       );
     }
-    return items;
+    return sections;
   }
 
   String _operationalServiceLabel(String serviceType) => switch (serviceType) {
@@ -1295,220 +1424,239 @@ class _MobileDrawer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Drawer(
-      child: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Text('ServiceHub', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 16),
-            if (isAdmin) ...[
-              const Divider(),
-              ListTile(
-                leading: const Icon(Icons.dashboard_outlined),
-                title: const Text('Visão geral'),
-                onTap: () => onSelected(_MainArea.management, 0),
-              ),
-              ListTile(
-                leading: const Icon(Icons.business_outlined),
-                title: const Text('Parceiros'),
-                onTap: () => onSelected(_MainArea.management, 4),
-              ),
-              ListTile(
-                leading: const Icon(Icons.people_outline),
-                title: const Text('Clientes'),
-                onTap: () => onSelected(_MainArea.management, 5),
-              ),
-              ListTile(
-                leading: const Icon(Icons.approval_outlined),
-                title: const Text('Aprovações'),
-                onTap: () => onSelected(_MainArea.management, 1),
-              ),
-              ListTile(
-                leading: const Icon(Icons.payments_outlined),
-                title: const Text('Taxas e planos'),
-                onTap: () => onSelected(_MainArea.management, 2),
-              ),
-              ListTile(
-                leading: const Icon(Icons.extension_outlined),
-                title: const Text('Funcionalidades'),
-                onTap: () => onSelected(_MainArea.management, 3),
-              ),
-            ] else ...[
-              if (isPartner && !isGuide) ...[
-                _MobileMenuGroup(
-                  title: 'Gestão do parceiro',
-                  icon: Icons.business_center_outlined,
-                  children: [
-                    if (isPartnerOwner)
-                      _MobileMenuItem(
-                        icon: Icons.business_center_outlined,
-                        title: 'Minha empresa',
-                        onTap: () => onSelected(_MainArea.management),
-                      ),
-                    if (isPartnerOwner)
-                      _MobileMenuItem(
-                        icon: Icons.group_outlined,
-                        title: 'Usuários',
-                        onTap: () => onSelected(_MainArea.users),
-                      ),
-                  ],
+      backgroundColor: const Color(0xFF061B42),
+      child: Theme(
+        data: Theme.of(context).copyWith(
+          listTileTheme: const ListTileThemeData(
+            iconColor: Colors.white70,
+            textColor: Colors.white,
+            selectedColor: Colors.white,
+          ),
+          expansionTileTheme: const ExpansionTileThemeData(
+            iconColor: Colors.white70,
+            collapsedIconColor: Colors.white70,
+            textColor: Colors.white,
+            collapsedTextColor: Colors.white,
+          ),
+        ),
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              const Text(
+                'ServiceHub',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
                 ),
-                if (isPartnerOwner)
-                  _MobileMenuGroup(
-                    title: 'Funcionalidades',
-                    icon: Icons.extension_outlined,
-                    children: [
-                      _MobileMenuItem(
-                        icon: Icons.dashboard_outlined,
-                        title: 'Dashboard',
-                        onTap: () => onSelected(_MainArea.dashboard),
-                      ),
-                      _MobileMenuItem(
-                        icon: Icons.lock_outline,
-                        title: 'Financeiro',
-                        onTap: () => onSelected(_MainArea.financial),
-                      ),
-                      _MobileMenuItem(
-                        icon: Icons.people_alt_outlined,
-                        title: 'Departamento pessoal',
-                        onTap: () => onSelected(_MainArea.hr),
-                      ),
-                    ],
-                  ),
-                _MobileMenuGroup(
-                  title: 'Operacional',
-                  icon: Icons.local_parking_outlined,
-                  children: [
-                    if (!isOperator || operatorHasShiftToday)
-                      ..._mobileOperationalItems(serviceUnits, onSelected),
-                  ],
+              ),
+              const SizedBox(height: 16),
+              if (isAdmin) ...[
+                const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.dashboard_outlined),
+                  title: const Text('Visão geral'),
+                  onTap: () => onSelected(_MainArea.management, 0),
                 ),
-                if (convenienceEnabled &&
-                    serviceUnits.any(
-                      (unit) =>
-                          unit.serviceType == 'parking' ||
-                          unit.serviceType == 'vehicle_rental',
-                    ) &&
-                    (isPartnerOwner || (isOperator && operatorHasShiftToday)))
+                ListTile(
+                  leading: const Icon(Icons.business_outlined),
+                  title: const Text('Parceiros'),
+                  onTap: () => onSelected(_MainArea.management, 4),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.people_outline),
+                  title: const Text('Clientes'),
+                  onTap: () => onSelected(_MainArea.management, 5),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.approval_outlined),
+                  title: const Text('Aprovações'),
+                  onTap: () => onSelected(_MainArea.management, 1),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.payments_outlined),
+                  title: const Text('Taxas e planos'),
+                  onTap: () => onSelected(_MainArea.management, 2),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.extension_outlined),
+                  title: const Text('Funcionalidades'),
+                  onTap: () => onSelected(_MainArea.management, 3),
+                ),
+              ] else ...[
+                if (isPartner && !isGuide) ...[
                   _MobileMenuGroup(
-                    title: 'Conveniência',
-                    icon: Icons.storefront_outlined,
+                    title: 'Gestão do parceiro',
+                    icon: Icons.business_center_outlined,
                     children: [
-                      _MobileMenuItem(
-                        icon: Icons.point_of_sale_outlined,
-                        title: 'Ponto de venda',
-                        onTap: () => onSelected(_MainArea.conveniencePos),
-                      ),
                       if (isPartnerOwner)
                         _MobileMenuItem(
-                          icon: Icons.inventory_2_outlined,
-                          title: 'Produtos',
-                          onTap: () =>
-                              onSelected(_MainArea.convenienceProducts),
+                          icon: Icons.business_center_outlined,
+                          title: 'Minha empresa',
+                          onTap: () => onSelected(_MainArea.management),
+                        ),
+                      if (isPartnerOwner)
+                        _MobileMenuItem(
+                          icon: Icons.group_outlined,
+                          title: 'Usuários',
+                          onTap: () => onSelected(_MainArea.users),
                         ),
                     ],
                   ),
-              ] else if (isGuide) ...[
-                ListTile(
-                  leading: const Icon(Icons.local_parking_outlined),
-                  title: const Text('Estacionamentos'),
-                  onTap: () => onSelected(_MainArea.map),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.tour_outlined),
-                  title: const Text('Meus serviços'),
-                  onTap: () => onSelected(_MainArea.services),
-                ),
-              ] else ...[
-                ListTile(
-                  leading: const Icon(Icons.local_parking),
-                  title: const Text('Estacionamento'),
-                  onTap: () => onSelected(_MainArea.services, 0),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.local_car_wash),
-                  title: const Text('Lava jato'),
-                  onTap: () => onSelected(_MainArea.services, 1),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.hotel_outlined),
-                  title: const Text('Hotéis'),
-                  onTap: () => onSelected(_MainArea.services, 2),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.tour_outlined),
-                  title: const Text('Passeios turísticos'),
-                  onTap: () => onSelected(_MainArea.services, 3),
+                  if (isPartnerOwner)
+                    _MobileMenuGroup(
+                      title: 'Funcionalidades',
+                      icon: Icons.extension_outlined,
+                      children: [
+                        _MobileMenuItem(
+                          icon: Icons.dashboard_outlined,
+                          title: 'Dashboard',
+                          onTap: () => onSelected(_MainArea.dashboard),
+                        ),
+                        _MobileMenuItem(
+                          icon: Icons.lock_outline,
+                          title: 'Financeiro',
+                          onTap: () => onSelected(_MainArea.financial),
+                        ),
+                        _MobileMenuItem(
+                          icon: Icons.people_alt_outlined,
+                          title: 'Departamento pessoal',
+                          onTap: () => onSelected(_MainArea.hr),
+                        ),
+                      ],
+                    ),
+                  if (!isOperator || operatorHasShiftToday)
+                    ..._mobileOperationalGroups(serviceUnits, onSelected),
+                  if (convenienceEnabled &&
+                      serviceUnits.any(
+                        (unit) =>
+                            unit.serviceType == 'parking' ||
+                            unit.serviceType == 'vehicle_rental',
+                      ) &&
+                      (isPartnerOwner || (isOperator && operatorHasShiftToday)))
+                    _MobileMenuGroup(
+                      title: 'Conveniência',
+                      icon: Icons.storefront_outlined,
+                      children: [
+                        _MobileMenuItem(
+                          icon: Icons.point_of_sale_outlined,
+                          title: 'Ponto de venda',
+                          onTap: () => onSelected(_MainArea.conveniencePos),
+                        ),
+                        if (isPartnerOwner)
+                          _MobileMenuItem(
+                            icon: Icons.inventory_2_outlined,
+                            title: 'Produtos',
+                            onTap: () =>
+                                onSelected(_MainArea.convenienceProducts),
+                          ),
+                      ],
+                    ),
+                ] else if (isGuide) ...[
+                  ListTile(
+                    leading: const Icon(Icons.local_parking_outlined),
+                    title: const Text('Estacionamentos'),
+                    onTap: () => onSelected(_MainArea.map),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.tour_outlined),
+                    title: const Text('Meus serviços'),
+                    onTap: () => onSelected(_MainArea.services),
+                  ),
+                ] else ...[
+                  ListTile(
+                    leading: const Icon(Icons.local_parking),
+                    title: const Text('Estacionamento'),
+                    onTap: () => onSelected(_MainArea.services, 0),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.local_car_wash),
+                    title: const Text('Lava jato'),
+                    onTap: () => onSelected(_MainArea.services, 1),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.hotel_outlined),
+                    title: const Text('Hotéis'),
+                    onTap: () => onSelected(_MainArea.services, 2),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.tour_outlined),
+                    title: const Text('Passeios turísticos'),
+                    onTap: () => onSelected(_MainArea.services, 3),
+                  ),
+                ],
+                ExpansionTile(
+                  leading: const Icon(Icons.person_outline),
+                  title: const Text('Perfil'),
+                  childrenPadding: const EdgeInsets.only(left: 12),
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.badge_outlined),
+                      title: const Text('Meus dados'),
+                      onTap: () => onSelected(_MainArea.profile),
+                    ),
+                    if (!isPartner) ...[
+                      ListTile(
+                        leading: const Icon(Icons.directions_car_outlined),
+                        title: const Text('Veículos'),
+                        onTap: () => onSelected(_MainArea.vehicles),
+                      ),
+                      ListTile(
+                        leading: const Icon(Icons.confirmation_number_outlined),
+                        title: const Text('Reservas'),
+                        onTap: () => onSelected(_MainArea.reservations),
+                      ),
+                      ListTile(
+                        leading: const Icon(Icons.receipt_long_outlined),
+                        title: const Text('Minhas comandas'),
+                        onTap: () => onSelected(_MainArea.customerOrders),
+                      ),
+                    ],
+                    if (isPartner)
+                      ListTile(
+                        leading: const Icon(
+                          Icons.account_balance_wallet_outlined,
+                        ),
+                        title: const Text('Conta de repasse'),
+                        onTap: () => onSelected(_MainArea.wallet),
+                      ),
+                    if (isPartner) ...[
+                      ListTile(
+                        leading: const Icon(Icons.access_time_outlined),
+                        title: const Text('Meu ponto'),
+                        onTap: () => onSelected(_MainArea.hr),
+                      ),
+                      ListTile(
+                        leading: const Icon(Icons.calendar_month_outlined),
+                        title: const Text('Minha escala'),
+                        onTap: () => onSelected(_MainArea.shifts),
+                      ),
+                    ],
+                  ],
                 ),
               ],
-              ExpansionTile(
-                leading: const Icon(Icons.person_outline),
-                title: const Text('Perfil'),
-                childrenPadding: const EdgeInsets.only(left: 12),
-                children: [
-                  ListTile(
-                    leading: const Icon(Icons.badge_outlined),
-                    title: const Text('Meus dados'),
-                    onTap: () => onSelected(_MainArea.profile),
-                  ),
-                  if (!isPartner) ...[
-                    ListTile(
-                      leading: const Icon(Icons.directions_car_outlined),
-                      title: const Text('Veículos'),
-                      onTap: () => onSelected(_MainArea.vehicles),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.confirmation_number_outlined),
-                      title: const Text('Reservas'),
-                      onTap: () => onSelected(_MainArea.reservations),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.receipt_long_outlined),
-                      title: const Text('Minhas comandas'),
-                      onTap: () => onSelected(_MainArea.customerOrders),
-                    ),
-                  ],
-                  if (isPartner)
-                    ListTile(
-                      leading: const Icon(
-                        Icons.account_balance_wallet_outlined,
-                      ),
-                      title: const Text('Conta de repasse'),
-                      onTap: () => onSelected(_MainArea.wallet),
-                    ),
-                  if (isPartner) ...[
-                    ListTile(
-                      leading: const Icon(Icons.access_time_outlined),
-                      title: const Text('Meu ponto'),
-                      onTap: () => onSelected(_MainArea.hr),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.calendar_month_outlined),
-                      title: const Text('Minha escala'),
-                      onTap: () => onSelected(_MainArea.shifts),
-                    ),
-                  ],
-                ],
+              ListTile(
+                leading: const Icon(Icons.help_outline),
+                title: Text(
+                  context.strings.isEnglish
+                      ? 'Help center'
+                      : 'Central de ajuda',
+                ),
+                onTap: () => onSelected(_MainArea.help),
               ),
             ],
-            ListTile(
-              leading: const Icon(Icons.help_outline),
-              title: Text(
-                context.strings.isEnglish ? 'Help center' : 'Central de ajuda',
-              ),
-              onTap: () => onSelected(_MainArea.help),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  List<_MobileMenuItem> _mobileOperationalItems(
+  List<_MobileMenuGroup> _mobileOperationalGroups(
     List<PartnerServiceUnit> units,
     void Function(_MainArea area, [int? serviceTabIndex]) onSelected,
   ) {
-    final items = <_MobileMenuItem>[];
+    final sections = <_MobileMenuGroup>[];
     final groups = <String, List<PartnerServiceUnit>>{};
     for (final unit in units) {
       groups.putIfAbsent(unit.serviceType, () => []).add(unit);
@@ -1517,18 +1665,26 @@ class _MobileDrawer extends StatelessWidget {
       final label = entry.value.length == 1
           ? entry.value.first.name
           : _operationalServiceLabel(entry.key);
+      final items = <_MobileMenuItem>[];
+      final icon = switch (entry.key) {
+        'parking' => Icons.local_parking_outlined,
+        'vehicle_rental' => Icons.directions_car_filled_outlined,
+        'sports_field' => Icons.sports_soccer_outlined,
+        'tourism_company' || 'tourism' => Icons.tour_outlined,
+        _ => Icons.miscellaneous_services_outlined,
+      };
       if (entry.key == 'parking') {
         items.add(
           _MobileMenuItem(
             icon: Icons.local_parking_outlined,
-            title: '$label / Mapa de serviços',
+            title: 'Mapa de serviços',
             onTap: () => onSelected(_MainArea.map),
           ),
         );
         items.add(
           _MobileMenuItem(
             icon: Icons.confirmation_number_outlined,
-            title: '$label / Reservas',
+            title: 'Reservas',
             onTap: () => onSelected(_MainArea.reservations),
           ),
         );
@@ -1536,14 +1692,14 @@ class _MobileDrawer extends StatelessWidget {
         items.add(
           _MobileMenuItem(
             icon: Icons.directions_car_filled_outlined,
-            title: '$label / Operação da frota',
+            title: 'Operação da frota',
             onTap: () => onSelected(_MainArea.rentalManagement),
           ),
         );
         items.add(
           _MobileMenuItem(
             icon: Icons.assignment_outlined,
-            title: '$label / Reservas',
+            title: 'Reservas',
             onTap: () => onSelected(_MainArea.rentalReservations),
           ),
         );
@@ -1551,7 +1707,7 @@ class _MobileDrawer extends StatelessWidget {
         items.add(
           _MobileMenuItem(
             icon: Icons.sports_soccer_outlined,
-            title: '$label / Operação dos campos',
+            title: 'Operação dos campos',
             onTap: () => onSelected(_MainArea.sportsOperations),
           ),
         );
@@ -1559,14 +1715,14 @@ class _MobileDrawer extends StatelessWidget {
         items.add(
           _MobileMenuItem(
             icon: Icons.tour_outlined,
-            title: '$label / Operação do passeio',
+            title: 'Operação do passeio',
             onTap: () => onSelected(_MainArea.tourismManagement),
           ),
         );
         items.add(
           _MobileMenuItem(
             icon: Icons.assignment_outlined,
-            title: '$label / Reservas',
+            title: 'Reservas',
             onTap: () => onSelected(_MainArea.tourismReservations),
           ),
         );
@@ -1574,22 +1730,33 @@ class _MobileDrawer extends StatelessWidget {
         items.add(
           _MobileMenuItem(
             icon: Icons.handshake_outlined,
-            title: '$label / Afiliações',
+            title: 'Afiliações',
             onTap: () => onSelected(_MainArea.map),
           ),
         );
       }
+      if (items.isNotEmpty) {
+        sections.add(
+          _MobileMenuGroup(title: label, icon: icon, children: items),
+        );
+      }
     }
-    if (items.isEmpty) {
-      items.add(
-        _MobileMenuItem(
+    if (sections.isEmpty) {
+      sections.add(
+        _MobileMenuGroup(
+          title: 'Operacional',
           icon: Icons.miscellaneous_services_outlined,
-          title: 'Serviços',
-          onTap: () => onSelected(_MainArea.map),
+          children: [
+            _MobileMenuItem(
+              icon: Icons.miscellaneous_services_outlined,
+              title: 'Serviços',
+              onTap: () => onSelected(_MainArea.map),
+            ),
+          ],
         ),
       );
     }
-    return items;
+    return sections;
   }
 
   String _operationalServiceLabel(String serviceType) => switch (serviceType) {
@@ -1630,7 +1797,7 @@ class _MenuCategory extends StatelessWidget {
               child: Text(
                 title,
                 style: const TextStyle(
-                  color: AppTheme.textMuted,
+                  color: Colors.white70,
                   fontWeight: FontWeight.w800,
                   fontSize: 12,
                 ),
@@ -1654,6 +1821,101 @@ class _MenuCategory extends StatelessWidget {
                 ),
                 onTap: () => onSelected(item.area, item.serviceTabIndex),
               ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OperationalServiceGroup {
+  final String title;
+  final IconData icon;
+  final List<_MenuItem> items;
+
+  const _OperationalServiceGroup(this.title, this.icon, this.items);
+}
+
+/// Keeps the hierarchy visible on desktop: a service unit is the parent and
+/// its operational pages are children. This avoids labels such as
+/// "Locadora / Reservas" that become ambiguous once a tenant has more than
+/// one module.
+class _OperationalServiceSections extends StatelessWidget {
+  final bool expanded;
+  final List<_OperationalServiceGroup> groups;
+  final _MainArea selectedArea;
+  final void Function(_MainArea area, [int? serviceTabIndex]) onSelected;
+
+  const _OperationalServiceSections({
+    required this.expanded,
+    required this.groups,
+    required this.selectedArea,
+    required this.onSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (!expanded) {
+      return Column(
+        children: [
+          for (final group in groups)
+            IconButton(
+              tooltip: group.title,
+              onPressed: () => onSelected(group.items.first.area),
+              icon: Icon(group.icon),
+            ),
+        ],
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(left: 12, bottom: 6),
+            child: Text(
+              'OPERACIONAL',
+              style: TextStyle(
+                color: Colors.white70,
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          for (final group in groups) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+              child: Row(
+                children: [
+                  Icon(group.icon, size: 17, color: const Color(0xFF21D4FD)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      group.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            for (final item in group.items)
+              ListTile(
+                dense: true,
+                selected: selectedArea == item.area,
+                contentPadding: const EdgeInsets.only(left: 28, right: 12),
+                leading: Icon(item.icon, size: 20),
+                title: Text(item.label),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                onTap: () => onSelected(item.area, item.serviceTabIndex),
+              ),
+          ],
         ],
       ),
     );

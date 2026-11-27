@@ -2,11 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
-import '../../../core/services/api_service.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../models/partner_profile_model.dart';
 import '../models/managed_parking_model.dart';
-import '../models/partner_operational_models.dart';
 import '../providers/partner_operations_provider.dart';
 import '../providers/partner_profile_provider.dart';
 import '../providers/partner_parking_provider.dart';
@@ -17,6 +15,7 @@ String _serviceLabel(String value) => switch (value) {
   'sports_field' => 'Campos e quadras',
   'tourism_company' => 'Serviços turísticos',
   'tour_guide' => 'Guia turístico',
+  'affiliate' => 'Afiliado',
   _ => value,
 };
 
@@ -271,11 +270,12 @@ class _FinancialDashboardViewState
     final summaryAsync = ref.watch(
       partnerFilteredFinancialSummaryProvider(params),
     );
-    final reservationsAsync = widget.serviceTypes.contains('parking')
-        ? ref.watch(partnerFinancialReportProvider)
-        : const AsyncData<List<PartnerReservationSummary>>([]);
+    final reservationsAsync = ref.watch(
+      partnerFinancialReservationsProvider(params),
+    );
     final entriesAsync = ref.watch(partnerFinancialEntriesProvider(params));
     final costCentersAsync = ref.watch(partnerCostCentersProvider);
+    final accountsAsync = ref.watch(partnerFinancialAccountsProvider);
     final commissionsAsync = widget.serviceTypes.contains('tourism_company')
         ? ref.watch(partnerTourismCommissionsProvider(params))
         : const AsyncData<Map<String, dynamic>>({});
@@ -314,73 +314,6 @@ class _FinancialDashboardViewState
                       ),
                     ),
                   ),
-                  if (widget.serviceTypes.contains('tourism_company'))
-                    IconButton(
-                      tooltip: 'Relatório de comissões',
-                      icon: const Icon(Icons.percent),
-                      onPressed: () async {
-                        final token = ref.read(authProvider).accessToken;
-                        if (token == null) return;
-                        try {
-                          final query = Uri(
-                            queryParameters: {
-                              if (params.startDate != null)
-                                'start': params.startDate,
-                              if (params.endDate != null) 'end': params.endDate,
-                            },
-                          ).query;
-                          final report = await ApiService().getAuthorizedMap(
-                            '/tourism/commissions/report?$query',
-                            token,
-                          );
-                          if (!context.mounted) return;
-                          await showDialog<void>(
-                            context: context,
-                            builder: (ctx) => AlertDialog(
-                              title: const Text('Comissões de turismo'),
-                              content: SingleChildScrollView(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    for (final (key, label) in [
-                                      ('company_total', 'Empresa'),
-                                      ('operator_total', 'Operadores'),
-                                      ('affiliate_total', 'Afiliados'),
-                                    ])
-                                      Text(
-                                        '$label · R\$ ${(report[key] as num).toStringAsFixed(2)}',
-                                      ),
-                                    const Divider(),
-                                    for (final r in report['items'])
-                                      ListTile(
-                                        contentPadding: EdgeInsets.zero,
-                                        title: Text(
-                                          r['reservation_number'] ?? 'Reserva',
-                                        ),
-                                        subtitle: Text(
-                                          '${r['seller_name'] ?? "Sem operador"} · R\$ ${r['operator_commission']}\nAfiliado ${r['affiliate_code'] ?? "—"} · R\$ ${r['affiliate_commission']}',
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(ctx),
-                                  child: const Text('Fechar'),
-                                ),
-                              ],
-                            ),
-                          );
-                        } catch (error) {
-                          if (context.mounted)
-                            ScaffoldMessenger.of(
-                              context,
-                            ).showSnackBar(SnackBar(content: Text('$error')));
-                        }
-                      },
-                    ),
                   const Spacer(),
                   IconButton(
                     icon: const Icon(Icons.refresh),
@@ -510,9 +443,14 @@ class _FinancialDashboardViewState
                 controller: _tabController,
                 children: [
                   _buildConsolidatedTab(summary),
-                  _buildParkingTab(summary, reservationsAsync),
+                  _buildServiceReservationsTab(summary, reservationsAsync),
                   _buildConvenienceTab(summary),
-                  _buildEntriesTab(entriesAsync, params, costCentersAsync),
+                  _buildEntriesTab(
+                    entriesAsync,
+                    params,
+                    costCentersAsync,
+                    accountsAsync,
+                  ),
                   _buildCommissionsTab(commissionsAsync),
                 ],
               );
@@ -707,10 +645,10 @@ class _FinancialDashboardViewState
     );
   }
 
-  // --- TAB 2: ESTACIONAMENTO ---
-  Widget _buildParkingTab(
+  // --- TAB 2: RESERVAS POR SERVIÇO ---
+  Widget _buildServiceReservationsTab(
     Map<String, dynamic> summary,
-    AsyncValue<List<PartnerReservationSummary>> reservationsAsync,
+    AsyncValue<List<Map<String, dynamic>>> reservationsAsync,
   ) {
     final serviceType = widget.serviceTypes.length == 1
         ? widget.serviceTypes.first
@@ -735,7 +673,7 @@ class _FinancialDashboardViewState
     return RefreshIndicator(
       onRefresh: () async {
         ref.invalidate(partnerFilteredFinancialSummaryProvider(_filterParams));
-        ref.invalidate(partnerFinancialReportProvider);
+        ref.invalidate(partnerFinancialReservationsProvider(_filterParams));
       },
       child: ListView(
         padding: const EdgeInsets.all(16),
@@ -759,7 +697,7 @@ class _FinancialDashboardViewState
           ),
           const SizedBox(height: 16),
 
-          // Parking Metrics
+          // Reservation metrics for the active service module.
           Wrap(
             spacing: 12,
             runSpacing: 12,
@@ -859,40 +797,33 @@ class _FinancialDashboardViewState
 
           const SizedBox(height: 12),
 
-          // Detailed List of Reservations
+          // Detailed normalized reservation ledger
           reservationsAsync.when(
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (e, _) => Text('Erro ao carregar detalhes: $e'),
             data: (items) {
-              final now = DateTime.now();
-              final filteredByDate = items.where((item) {
-                final dt = item.createdAt.toLocal();
-                if (_startDate != null && dt.isBefore(_startDate!))
-                  return false;
-                if (_endDate != null && dt.isAfter(_endDate!)) return false;
-                if (_periodDays != null && _periodDays! > 0) {
-                  final start = DateTime(
-                    now.year,
-                    now.month,
-                    now.day,
-                  ).subtract(Duration(days: _periodDays! - 1));
-                  return !dt.isBefore(start);
+              final list = items.where((item) {
+                // The API intentionally returns the consolidated ledger when
+                // the partner did not choose a service in the top filter.
+                // This tab, however, represents one service at a time.
+                // Keep its detailed list aligned with its summary cards.
+                final itemService = item['service_type'] as String? ?? '';
+                final normalizedService = serviceType == 'tourism'
+                    ? 'tourism_company'
+                    : serviceType;
+                if (itemService != normalizedService) return false;
+                final paymentStatus = item['payment_status'] as String? ?? '';
+                final status = item['status'] as String? ?? '';
+                if (_parkingSubFilter == 'paid') {
+                  return paymentStatus == 'paid';
+                } else if (_parkingSubFilter == 'refunded') {
+                  return paymentStatus == 'refunded' ||
+                      paymentStatus == 'refunded_pending';
+                } else if (_parkingSubFilter == 'cancelled') {
+                  return status == 'cancelled' && paymentStatus != 'refunded';
                 }
                 return true;
               }).toList();
-
-              final list = filteredByDate.where((item) {
-                if (_parkingSubFilter == 'paid') {
-                  return item.paymentStatus == 'paid';
-                } else if (_parkingSubFilter == 'refunded') {
-                  return item.paymentStatus == 'refunded' ||
-                      item.paymentStatus == 'refunded_pending';
-                } else if (_parkingSubFilter == 'cancelled') {
-                  return item.status == 'cancelled' &&
-                      item.paymentStatus != 'refunded';
-                }
-                return true;
-              }).toList()..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
               if (list.isEmpty) {
                 return const Card(
@@ -907,7 +838,8 @@ class _FinancialDashboardViewState
 
               return Column(
                 children: [
-                  for (final item in list.take(30)) _ReservationRow(item: item),
+                  for (final item in list.take(30))
+                    _FinancialReservationRow(item: item),
                 ],
               );
             },
@@ -1254,7 +1186,9 @@ class _FinancialDashboardViewState
     AsyncValue<List<Map<String, dynamic>>> entriesAsync,
     FinancialFilterParams params,
     AsyncValue<List<Map<String, dynamic>>> costCentersAsync,
+    AsyncValue<List<Map<String, dynamic>>> accountsAsync,
   ) {
+    final accountCount = accountsAsync.asData?.value.length ?? 0;
     return entriesAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (err, _) => Center(
@@ -1305,13 +1239,14 @@ class _FinancialDashboardViewState
                 runSpacing: 8,
                 children: [
                   Text(
-                    'Gestão de Caixa Manual',
+                    'Livro-caixa · $accountCount conta${accountCount == 1 ? '' : 's'} ativa${accountCount == 1 ? '' : 's'}',
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
                       OutlinedButton.icon(
                         onPressed: () =>
@@ -1319,7 +1254,14 @@ class _FinancialDashboardViewState
                         icon: const Icon(Icons.category_outlined, size: 16),
                         label: const Text('Centros de Custo'),
                       ),
-                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        onPressed: () => _showFinancialAccountsDialog(),
+                        icon: const Icon(
+                          Icons.account_balance_outlined,
+                          size: 16,
+                        ),
+                        label: const Text('Contas'),
+                      ),
                       FilledButton.icon(
                         style: FilledButton.styleFrom(
                           backgroundColor: Colors.blue.shade900,
@@ -1591,6 +1533,8 @@ class _FinancialDashboardViewState
     AsyncValue<List<Map<String, dynamic>>> costCentersAsync,
   ) async {
     final costCenters = costCentersAsync.asData?.value ?? [];
+    final accounts =
+        ref.read(partnerFinancialAccountsProvider).asData?.value ?? [];
     String entryType = 'expense';
     String? selectedCostCenterId = costCenters.isNotEmpty
         ? costCenters.first['id'] as String?
@@ -1598,7 +1542,9 @@ class _FinancialDashboardViewState
     final categoryCtrl = TextEditingController(text: 'Manutenção');
     final descCtrl = TextEditingController();
     final amountCtrl = TextEditingController();
-    final accountCtrl = TextEditingController(text: 'Caixa principal');
+    String? selectedAccountId = accounts.isNotEmpty
+        ? accounts.first['id'] as String?
+        : null;
     String paymentMethod = 'pix';
     DateTime selectedDate = DateTime.now();
     bool isSaving = false;
@@ -1726,14 +1672,32 @@ class _FinancialDashboardViewState
                 ),
                 const SizedBox(height: 12),
 
-                TextField(
-                  controller: accountCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Conta de origem/destino *',
-                    hintText: 'Ex.: Caixa principal, Banco, Pix',
-                    border: OutlineInputBorder(),
+                if (accounts.isEmpty)
+                  const Text(
+                    'Cadastre uma conta em “Contas” antes de criar o lançamento.',
+                    style: TextStyle(color: AppTheme.textMuted),
+                  )
+                else
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Conta de origem/destino *',
+                      border: OutlineInputBorder(),
+                    ),
+                    initialValue: selectedAccountId,
+                    items: [
+                      for (final account in accounts)
+                        DropdownMenuItem<String>(
+                          value: account['id'] as String?,
+                          child: Text(
+                            '${account['name'] ?? 'Conta'} · ${_accountTypeLabel(account['account_type'] as String?)}',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (value) =>
+                        setDialogState(() => selectedAccountId = value),
                   ),
-                ),
                 const SizedBox(height: 12),
 
                 // Date picker
@@ -1805,6 +1769,14 @@ class _FinancialDashboardViewState
                         );
                         return;
                       }
+                      if (selectedAccountId == null) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(
+                          const SnackBar(
+                            content: Text('Selecione uma conta financeira.'),
+                          ),
+                        );
+                        return;
+                      }
 
                       setDialogState(() => isSaving = true);
                       try {
@@ -1818,7 +1790,7 @@ class _FinancialDashboardViewState
                           description: desc,
                           amount: amount,
                           paymentMethod: paymentMethod,
-                          accountName: accountCtrl.text,
+                          accountId: selectedAccountId,
                           costCenterId: selectedCostCenterId,
                           entryDate: selectedDate,
                         );
@@ -1995,6 +1967,219 @@ class _FinancialDashboardViewState
     );
   }
 
+  Future<void> _showFinancialAccountsDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final accounts =
+              ref.watch(partnerFinancialAccountsProvider).asData?.value ?? [];
+          return AlertDialog(
+            title: Row(
+              children: [
+                const Icon(
+                  Icons.account_balance_outlined,
+                  color: AppTheme.primary,
+                ),
+                const SizedBox(width: 8),
+                const Expanded(child: Text('Contas financeiras')),
+                IconButton(
+                  tooltip: 'Nova conta',
+                  icon: const Icon(Icons.add_circle_outline),
+                  onPressed: () async {
+                    await _showNewFinancialAccountDialog();
+                    setDialogState(() {});
+                  },
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 520,
+              child: accounts.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.all(20),
+                      child: Text(
+                        'Nenhuma conta cadastrada. Crie Caixa, Banco ou PIX para direcionar entradas e saídas.',
+                      ),
+                    )
+                  : ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: accounts.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (_, index) {
+                        final account = accounts[index];
+                        final name = account['name'] as String? ?? 'Conta';
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(
+                            Icons.account_balance_wallet_outlined,
+                          ),
+                          title: Text(name),
+                          subtitle: Text(
+                            '${_accountTypeLabel(account['account_type'] as String?)} · saldo inicial ${_money((account['opening_balance'] as num? ?? 0).toDouble())}',
+                          ),
+                          trailing: IconButton(
+                            tooltip: 'Desativar conta',
+                            icon: const Icon(
+                              Icons.delete_outline,
+                              color: Colors.red,
+                            ),
+                            onPressed: () async {
+                              final token = ref.read(authProvider).accessToken;
+                              if (token == null) return;
+                              await deactivatePartnerFinancialAccount(
+                                token: token,
+                                accountId: account['id'] as String,
+                              );
+                              ref.invalidate(partnerFinancialAccountsProvider);
+                              setDialogState(() {});
+                            },
+                          ),
+                        );
+                      },
+                    ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogCtx),
+                child: const Text('Fechar'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _showNewFinancialAccountDialog() async {
+    final nameCtrl = TextEditingController();
+    final openingCtrl = TextEditingController(text: '0');
+    var accountType = 'bank';
+    var saving = false;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Nova conta financeira'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  maxLength: 120,
+                  decoration: const InputDecoration(
+                    labelText: 'Nome da conta *',
+                    hintText: 'Ex.: Caixa da unidade, Banco principal, PIX',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  initialValue: accountType,
+                  decoration: const InputDecoration(
+                    labelText: 'Tipo de conta',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'cash',
+                      child: Text('Caixa físico'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'bank',
+                      child: Text('Conta bancária'),
+                    ),
+                    DropdownMenuItem(value: 'pix', child: Text('Carteira PIX')),
+                    DropdownMenuItem(
+                      value: 'card',
+                      child: Text('Recebíveis de cartão'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'other',
+                      child: Text('Outra conta'),
+                    ),
+                  ],
+                  onChanged: (value) =>
+                      setDialogState(() => accountType = value ?? 'bank'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: openingCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Saldo inicial',
+                    prefixText: 'R\$ ',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(dialogCtx),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final name = nameCtrl.text.trim();
+                      final opening = double.tryParse(
+                        openingCtrl.text.replaceAll(',', '.'),
+                      );
+                      if (name.length < 2 || opening == null) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Informe nome e saldo inicial válidos.',
+                            ),
+                          ),
+                        );
+                        return;
+                      }
+                      final token = ref.read(authProvider).accessToken;
+                      if (token == null) return;
+                      setDialogState(() => saving = true);
+                      try {
+                        await createPartnerFinancialAccount(
+                          token: token,
+                          name: name,
+                          accountType: accountType,
+                          openingBalance: opening,
+                        );
+                        ref.invalidate(partnerFinancialAccountsProvider);
+                        if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                      } catch (error) {
+                        setDialogState(() => saving = false);
+                        if (!ctx.mounted) return;
+                        ScaffoldMessenger.of(ctx).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'Não foi possível criar a conta: $error',
+                            ),
+                          ),
+                        );
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Criar conta'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _showNewCostCenterDialog() async {
     final nameCtrl = TextEditingController();
     final codeCtrl = TextEditingController();
@@ -2145,43 +2330,64 @@ class _FinancialDashboardViewState
     'bank_transfer' => 'Transferência',
     _ => p,
   };
+
+  String _accountTypeLabel(String? type) => switch (type) {
+    'cash' => 'Caixa físico',
+    'bank' => 'Conta bancária',
+    'pix' => 'Carteira PIX',
+    'card' => 'Recebíveis de cartão',
+    _ => 'Outra conta',
+  };
 }
 
-class _ReservationRow extends StatelessWidget {
-  const _ReservationRow({required this.item});
-  final PartnerReservationSummary item;
+class _FinancialReservationRow extends StatelessWidget {
+  const _FinancialReservationRow({required this.item});
+
+  final Map<String, dynamic> item;
 
   @override
   Widget build(BuildContext context) {
-    final isPaid = item.paymentStatus == 'paid';
-    final isRefunded =
-        item.paymentStatus == 'refunded' ||
-        item.paymentStatus == 'refunded_pending';
-    final isCancelled = item.status == 'cancelled';
-
-    final Color statusColor = isRefunded
+    final paymentStatus = item['payment_status'] as String? ?? 'pending';
+    final status = item['status'] as String? ?? 'pending';
+    final isPaid = paymentStatus == 'paid';
+    final isPartial =
+        paymentStatus == 'partial' || paymentStatus == 'reservation_fee_paid';
+    final isCancelled = status == 'cancelled';
+    final color = isPaid
+        ? Colors.green
+        : isPartial
+        ? Colors.orange
+        : isCancelled
         ? Colors.red
-        : (isPaid
-              ? Colors.green
-              : (isCancelled ? Colors.amber.shade800 : Colors.blue));
+        : Colors.blue;
+    final amount = (item['amount'] as num? ?? 0).toDouble();
+    final received = (item['received_amount'] as num? ?? 0).toDouble();
+    final createdAt = DateTime.tryParse(
+      item['created_at'] as String? ?? '',
+    )?.toLocal();
+    final dateLabel = createdAt == null
+        ? 'Data não informada'
+        : '${createdAt.day.toString().padLeft(2, '0')}/${createdAt.month.toString().padLeft(2, '0')} ${createdAt.hour.toString().padLeft(2, '0')}:${createdAt.minute.toString().padLeft(2, '0')}';
 
     return Card(
       elevation: 0.5,
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
         leading: CircleAvatar(
-          backgroundColor: statusColor.withValues(alpha: 0.12),
-          foregroundColor: statusColor,
+          backgroundColor: color.withValues(alpha: 0.12),
+          foregroundColor: color,
           child: Icon(
-            isRefunded ? Icons.undo : (isPaid ? Icons.check : Icons.schedule),
+            isPaid ? Icons.check_circle : Icons.receipt_long_outlined,
           ),
         ),
         title: Text(
-          '${item.parkingName} · ${item.vehiclePlate ?? 'Sem placa'}',
-          style: const TextStyle(fontWeight: FontWeight.w600),
+          item['reference'] as String? ?? 'Reserva',
+          style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         subtitle: Text(
-          '${_formatDate(item.createdAt.toLocal())} · ${_statusText(item.status)} · ${_paymentText(item.paymentStatus)}',
+          '${item['service_name'] ?? 'Serviço'} · ${item['unit_name'] ?? 'Unidade'}\n$dateLabel · ${_paymentLabel(paymentStatus)}',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontSize: 12),
         ),
         trailing: Column(
@@ -2189,43 +2395,25 @@ class _ReservationRow extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             Text(
-              'R\$ ${item.finalTotal.toStringAsFixed(2)}',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 15,
-                color: isRefunded ? Colors.red : null,
-              ),
+              'R\$ ${amount.toStringAsFixed(2)}',
+              style: const TextStyle(fontWeight: FontWeight.bold),
             ),
-            if (item.platformFeeAmount > 0)
-              Text(
-                'Taxa: R\$ ${item.platformFeeAmount.toStringAsFixed(2)}',
-                style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
-              ),
+            Text(
+              'Recebido R\$ ${received.toStringAsFixed(2)}',
+              style: TextStyle(fontSize: 11, color: color),
+            ),
           ],
         ),
       ),
     );
   }
 
-  String _formatDate(DateTime dt) =>
-      '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
-
-  String _statusText(String s) => switch (s) {
-    'pre_reserved' => 'Pré-reserva',
-    'confirmed' => 'Confirmada',
-    'checked_in' => 'Em andamento',
-    'completed' => 'Finalizada',
-    'cancelled' => 'Cancelada',
-    'expired' => 'Expirada',
-    _ => s,
-  };
-
-  String _paymentText(String p) => switch (p) {
+  String _paymentLabel(String status) => switch (status) {
     'paid' => 'Pago',
-    'pending' => 'Pendente',
+    'partial' => 'Pagamento parcial',
+    'reservation_fee_paid' => 'Taxa de reserva paga',
     'refunded' => 'Estornado',
     'refunded_pending' => 'Estorno pendente',
-    'failed' => 'Falhou',
-    _ => p,
+    _ => 'Aguardando pagamento',
   };
 }
