@@ -129,6 +129,7 @@ async def partner_dashboard(
         parking.id: {
             "id": parking.id,
             "name": parking.name,
+            "service_type": "parking",
             "city": parking.city,
             "unit_type": "matriz" if index == 0 else "filial",
             "is_active": bool(parking.is_active),
@@ -226,6 +227,7 @@ async def partner_dashboard(
             by_unit[key] = {
                 "id": unit.id,
                 "name": unit.name,
+                "service_type": "tourism",
                 "city": unit.city,
                 "unit_type": "matriz" if index == 0 else "filial",
                 "is_active": bool(unit.is_active),
@@ -319,7 +321,7 @@ async def partner_dashboard(
             "reservations": total_reservations,
             "paid_revenue": round(total_paid, 2),
             "average_ticket": round(total_paid / total_reservations, 2) if total_reservations else 0.0,
-            "active_units": len(parkings),
+            "active_units": len(by_unit),
             "operators": len(operator_rows),
             "active_convenience_products": len(convenience_rows),
         },

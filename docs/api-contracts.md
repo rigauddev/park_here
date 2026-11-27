@@ -12,10 +12,13 @@ Este arquivo registra os payloads que o app Flutter espera do backend. Sempre qu
 `GET /partners/dashboard` exige um usuário parceiro autenticado e retorna os
 dados agregados da empresa, separados por matriz e filiais. Filtros opcionais:
 `start=YYYY-MM-DD`, `end=YYYY-MM-DD`, `parking_id` e `service_type` (`parking`,
-`guide`, `hotel` ou `all`). O período padrão são os últimos 30 dias.
+`guide`, `tourism`, `vehicle_rental`, `sports_field`, `hotel` ou `all`). O
+período padrão são os últimos 30 dias. `tourism_company` é normalizado pelo
+aplicativo para `tourism` antes da requisição.
 
 O retorno contém `summary` (reservas, faturamento pago, ticket médio, unidades e
-operadores), `units` (cada unidade com tipo `matriz`/`filial`, vagas e receita),
+operadores), `units` (cada unidade com `service_type`, tipo `matriz`/`filial`,
+vagas quando aplicáveis e receita),
 `service_breakdown`, `modality_breakdown`, `monthly`, `customer_cities`,
 `additional_services` (serviços extras cadastrados dentro das unidades, com
 descrição, reservas e receita) e `staffing` (operadores, turnos e turnos sem
@@ -26,15 +29,18 @@ até existir uma hierarquia explícita de unidades.
 
 ## Cadastro e validação de parceiro
 
-`POST /partners/signup` recebe `service_type` (`parking`, `car_wash`, `hotel`,
-`restaurant`, `tour_guide`, `tourism_company`, `transport` ou `other`),
+`POST /partners/signup` recebe `service_type` (`parking`, `vehicle_rental`,
+`sports_field`, `tour_guide`, `tourism_company` ou `affiliate`),
 `company_name`, `document_type` (`cpf` ou `cnpj`), `document_number`,
 `responsible_name`, `email` e `password`. Também aceita `phone`,
-`has_insurance`, `insurance_provider`, `website` e `documents`. Cada item de
-`documents` contém `document_type`, `file_name` e `content_base64`. Para CNPJ
-são exigidos alvará e RG ou CNH; para CPF é exigido RG ou CNH; seguro informado
-exige o documento da apólice. O cadastro fica pendente de análise e não libera
-login até a aprovação da equipe administrativa.
+`has_insurance`, `insurance_provider`, `instagram` e `documents`. O nome da
+empresa aceita até 40 caracteres. Cada item de `documents` contém
+`document_type`, `file_name` e `content_base64`. Os documentos pessoais podem
+ser enviados como `rg`/`cnh` único ou em pares: `rg_front` + `rg_back` ou
+`cnh_front` + `cnh_back`, para captura guiada frente/verso. Para CNPJ são exigidos alvará e
+RG ou CNH; para CPF é exigido RG ou CNH; seguro informado exige o documento da
+apólice. O cadastro fica pendente de análise e não libera login até a aprovação
+da equipe administrativa.
 
 Durante os testes, `POST /auth/email/request-code` gera um token e o código
 fixo `000000` é aceito por `POST /auth/email/verify-code`. Esse valor deve ser
@@ -1214,12 +1220,17 @@ e credenciais apenas no backend.
 
 ### 1. `GET /partners/financial-summary`
 - Parâmetros opcionais: `start_date` (YYYY-MM-DD), `end_date` (YYYY-MM-DD), `period_days` (inteiro), `parking_id`, `rental_company_id` e `service_type` (`parking` ou `vehicle_rental`).
+- Datas em formato calendário são inclusivas: `end_date=2026-11-27` abrange
+  todos os lançamentos e reservas até `27/11/2026 23:59:59.999999`, não
+  apenas os registros criados à meia-noite.
 - `parking_id` filtra simultaneamente as receitas de reservas e as vendas de conveniência daquela unidade; sem o filtro, o resumo permanece consolidado para todo o tenant.
 - Se omitidos, o padrão é o **mês calendário atual** (do primeiro ao último dia).
 - Response inclui:
   - `consolidated`: Receita bruta combinada, estornos, taxas da plataforma, receita líquida real e número de operações.
   - `parking`: Faturamento de vagas, estornos, taxas e ticket médio.
   - `rental`: Reservas de locação pagas, estornos, taxas da plataforma, receita líquida e ticket médio.
+  - `sports`: Reservas pagas/canceladas de campos e quadras, receita líquida e ticket médio.
+  - `tourism`: Reservas turísticas, pré-reservas, cancelamentos, comissões de afiliado/operador e receita líquida.
   - `convenience`: Vendas no balcão, descontos, cancelamentos e receita líquida.
   - `filters`: filtros aplicados ao resumo. O consolidado soma os serviços, mas cada bloco permanece separado para conciliação por matriz/filial.
   - `manual_entries`: `total_income`, `total_expense`, `incomes_count`, `expenses_count`.
@@ -1265,6 +1276,36 @@ e credenciais apenas no backend.
   }
   ```
 - Response: Status 201 com registro salvo e status `completed`.
+
+### 7. `GET /partners/financial/reservations`
+
+Relatório normalizado de reservas de todos os módulos. Substitui o consumo do
+relatório legado exclusivo de estacionamento na aba financeira.
+
+- Filtros opcionais: `start_date`, `end_date`, `service_type`
+  (`parking`, `vehicle_rental`, `sports_field`, `tourism_company` ou `all`) e
+  `limit` (máximo 200).
+- Os filtros de data em `YYYY-MM-DD` também são inclusivos para o último dia
+  selecionado.
+- Response: `{ "items": [{ "reference": "TUR-...", "service_type":
+  "tourism_company", "service_name": "Serviços turísticos", "unit_name":
+  "Agência · Passeio", "status": "confirmed", "payment_status": "partial",
+  "amount": 500, "received_amount": 200, "created_at": "..." }], "total": 1 }`.
+- O endpoint não retorna CPF, telefone, e-mail, token, cartão ou outros dados
+  pessoais de clientes.
+
+### 8. Contas financeiras e livro-caixa
+
+- `GET /partners/financial/accounts` lista as contas ativas do tenant.
+- `POST /partners/financial/accounts` recebe `name`, `account_type`
+  (`cash|bank|pix|card|other`), `opening_balance` e, opcionalmente,
+  `service_type`/`service_unit_id`.
+- `DELETE /partners/financial/accounts/{id}` faz desativação lógica; não apaga
+  lançamentos já auditados.
+- `POST /partners/financial/entries` aceita `account_id`. O servidor valida
+  que a conta pertence ao tenant autenticado, persiste o ID e uma cópia do
+  nome para preservar o histórico. `account_name` continua temporariamente
+  aceito apenas para compatibilidade de lançamentos antigos.
 
 ## Sangria de Caixa (Conveniência & Estacionamento)
 

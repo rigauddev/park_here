@@ -135,8 +135,6 @@ class AuthService:
     
     @staticmethod
     async def UserSignup(db: AsyncSession, data):
-        print(data)
-
         user = User(
             tenant_id="f9d85308-d9fc-4b1d-bd8b-e784c8b0cf2c",
             name=data.name,

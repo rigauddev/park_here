@@ -8,6 +8,7 @@ PARTNER_SERVICE_TYPES = {
     'parking',
     'vehicle_rental',
     'tour_guide',
+    'affiliate',
     'sports_field',
     'tourism_company',
 }
@@ -40,7 +41,18 @@ def _cnpj(value: str) -> str:
 
 
 class PartnerSignupDocument(BaseModel):
-    document_type: Literal['alvara', 'rg', 'cnh', 'insurance_policy']
+    # A documento pessoal pode ser enviado como arquivo único (PDF, por
+    # exemplo) ou em frente/verso quando capturado pela câmera.
+    document_type: Literal[
+        'alvara',
+        'rg',
+        'cnh',
+        'rg_front',
+        'rg_back',
+        'cnh_front',
+        'cnh_back',
+        'insurance_policy',
+    ]
     file_name: str
     content_base64: str
 
@@ -79,7 +91,7 @@ class CustomerSignupRequest(BaseModel):
 
 class PartnerSignupRequest(BaseModel):
     service_type: str
-    company_name: str
+    company_name: str = Field(min_length=2, max_length=40)
     document_type: Literal['cpf', 'cnpj']
     document_number: str
     responsible_name: str
@@ -88,7 +100,11 @@ class PartnerSignupRequest(BaseModel):
     phone: str | None = None
     has_insurance: bool = False
     insurance_provider: str | None = None
-    website: str | None = None
+    # `website` was exposed by the first version of the app, but the profile
+    # already stores Instagram separately. Keep it only as an input alias so
+    # older clients do not break while new clients send `instagram`.
+    instagram: str | None = Field(default=None, max_length=255)
+    website: str | None = Field(default=None, max_length=255, exclude=True)
     documents: list["PartnerSignupDocument"] = Field(default_factory=list)
 
     _validate_phone = field_validator('phone')(_phone)
@@ -106,6 +122,14 @@ class PartnerSignupRequest(BaseModel):
         if value not in PARTNER_SERVICE_TYPES:
             raise ValueError('Tipo de servico de parceiro invalido')
         return value
+
+    @field_validator('company_name', 'responsible_name', 'instagram', mode='before')
+    @classmethod
+    def normalize_text_fields(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
 
 
     

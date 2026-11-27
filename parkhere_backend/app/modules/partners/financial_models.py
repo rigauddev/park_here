@@ -19,12 +19,32 @@ class FinancialCostCenter(BaseModel):
     is_active = Column(Boolean, nullable=False, default=True)
 
 
+class FinancialAccount(BaseModel):
+    """A real destination/source for the partner's cash movements.
+
+    Reservation revenue remains an operational source of truth in each service
+    module.  This ledger is for the account where a confirmed cash movement is
+    received or paid (cash drawer, bank account, PIX wallet, etc.).
+    """
+
+    __tablename__ = "financial_accounts"
+
+    tenant_id = Column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    service_type = Column(String(40), nullable=True, index=True)
+    service_unit_id = Column(String(36), nullable=True, index=True)
+    name = Column(String(120), nullable=False)
+    account_type = Column(String(30), nullable=False, default="bank")
+    opening_balance = Column(Float, nullable=False, default=0)
+    is_active = Column(Boolean, nullable=False, default=True)
+
+
 class FinancialEntry(BaseModel):
     __tablename__ = "financial_entries"
 
     tenant_id = Column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
     parking_id = Column(String(36), ForeignKey("parkings.id"), nullable=True, index=True)
     cost_center_id = Column(String(36), ForeignKey("financial_cost_centers.id"), nullable=True, index=True)
+    account_id = Column(String(36), ForeignKey("financial_accounts.id"), nullable=True, index=True)
     created_by_id = Column(String(36), ForeignKey("users.id"), nullable=False)
     created_by_name = Column(String(120), nullable=False)
     entry_type = Column(String(20), nullable=False)  # income ou expense
@@ -39,4 +59,5 @@ class FinancialEntry(BaseModel):
     notes = Column(Text, nullable=True)
 
     cost_center = relationship("FinancialCostCenter")
+    account = relationship("FinancialAccount")
 

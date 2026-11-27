@@ -35,7 +35,7 @@ from app.modules.partners.guide_service_models import GuideService
 from app.modules.partners.operator_assignment_models import OperatorParkingAssignment, OperatorWorkShift
 from app.modules.partners.operator_service_assignment_models import OperatorServiceAssignment
 from app.modules.partners.cash_session_models import PartnerCashSession, PartnerCashBleed
-from app.modules.partners.financial_models import FinancialCostCenter, FinancialEntry
+from app.modules.partners.financial_models import FinancialAccount, FinancialCostCenter, FinancialEntry
 from app.modules.partners.permission_profile_models import PartnerPermissionProfile
 from app.modules.partners.work_schedule_models import OperatorWorkProfile, OperatorScheduleHistory
 from app.modules.partners.hr_models import AttendanceRecord, VacationPlan
@@ -46,7 +46,7 @@ from app.modules.platform_fees.feature_catalog import feature_by_key, features_f
 from app.modules.tenants.models.tenant_models import Tenant
 from app.modules.partners.document_models import PartnerDocument
 from app.modules.rentals.models import RentalCompany, RentalReservation
-from app.modules.sports_fields.models import SportsField
+from app.modules.sports_fields.models import SportsField, SportsFieldReservation
 from app.modules.tourism.models import TourismReservation, TourismUnit
 from app.modules.payments.models import PartnerPaymentAccount, PartnerFeeDebt, PartnerFeeSettlement, PaymentTransaction
 from app.modules.reservations.service import (
@@ -60,6 +60,20 @@ from app.modules.users.models.user_model import User
 from app.modules.users.models.user_model_role_enum import UserRoleEnum
 
 router = APIRouter(prefix="/partners", tags=["Partners"])
+
+
+def _parse_financial_range_value(value: str, *, is_end: bool = False) -> datetime:
+    """Parse a finance date filter without dropping transactions from its last day.
+
+    The Flutter filters send calendar dates (``YYYY-MM-DD``). Python parses
+    those values at midnight, which previously made an end date silently omit
+    every reservation and ledger entry created later that same day.
+    """
+    normalized = value.replace("Z", "")
+    parsed = datetime.fromisoformat(normalized)
+    if is_end and len(normalized) == 10:
+        return parsed + timedelta(days=1) - timedelta(microseconds=1)
+    return parsed
 
 
 class VacationPlanInput(BaseModel):
@@ -172,7 +186,17 @@ async def register_attendance(
     return {"id": row.id, "operator_id": row.operator_id, "action": row.action,
             "occurred_at": row.occurred_at.isoformat(), "message": "Ponto registrado com sucesso"}
 
-PARTNER_DOCUMENT_TYPES = {'alvara', 'rg', 'cnh', 'insurance_policy'}
+PARTNER_DOCUMENT_TYPES = {
+    'alvara',
+    'rg',
+    'cnh',
+    'rg_front',
+    'rg_back',
+    'cnh_front',
+    'cnh_back',
+    'insurance_policy',
+}
+PARTNER_DOCUMENT_EXTENSIONS = {'.pdf', '.jpg', '.jpeg', '.png'}
 
 FREE_OPERATOR_LIMIT = 2
 OPERATOR_PERMISSION_LABELS = {
@@ -334,6 +358,7 @@ class FinancialEntryRequest(BaseModel):
     service_type: str | None = Field(default=None, max_length=40)
     service_unit_id: str | None = Field(default=None, max_length=36)
     cost_center_id: str | None = None
+    account_id: str | None = None
     entry_type: str = Field(pattern="^(income|expense)$")
     category: str = Field(min_length=2, max_length=80)
     description: str = Field(min_length=2, max_length=255)
@@ -342,6 +367,14 @@ class FinancialEntryRequest(BaseModel):
     account_name: str | None = Field(default=None, max_length=120)
     entry_date: datetime | None = None
     notes: str | None = None
+
+
+class FinancialAccountRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    account_type: str = Field(default="bank", pattern="^(cash|bank|pix|card|other)$")
+    opening_balance: float = 0
+    service_type: str | None = Field(default=None, max_length=40)
+    service_unit_id: str | None = Field(default=None, max_length=36)
 
 
 class FeatureActivationRequest(BaseModel):
@@ -445,7 +478,7 @@ async def partner_signup(
         responsible_name=data.responsible_name,
         has_insurance=data.has_insurance,
         insurance_provider=data.insurance_provider,
-        website=data.website,
+        instagram=data.instagram or data.website,
     )
     db.add(profile)
     expected_documents = {'alvara'} if data.document_type == 'cnpj' else set()
@@ -464,6 +497,21 @@ async def partner_signup(
         if not content or len(content) > 30 * 1024 * 1024:
             raise HTTPException(status_code=413, detail='Cada documento deve ter até 30 MB')
         safe_name = Path(item.file_name).name
+        if Path(safe_name).suffix.lower() not in PARTNER_DOCUMENT_EXTENSIONS:
+            raise HTTPException(
+                status_code=422,
+                detail='Envie documentos em PDF, JPG ou PNG.',
+            )
+        is_supported_content = (
+            content.startswith(b'%PDF-')
+            or content.startswith(b'\xff\xd8\xff')
+            or content.startswith(b'\x89PNG\r\n\x1a\n')
+        )
+        if not is_supported_content:
+            raise HTTPException(
+                status_code=422,
+                detail='O conteúdo do documento deve ser PDF, JPG ou PNG válido.',
+            )
         target = target_dir / safe_name
         target.write_bytes(content)
         db.add(PartnerDocument(
@@ -474,10 +522,17 @@ async def partner_signup(
         ))
         uploaded_types.add(item.document_type)
     personal_document_present = bool({'rg', 'cnh'} & uploaded_types)
-    if not expected_documents.issubset(uploaded_types) or not personal_document_present:
+    personal_document_sides_present = (
+        {'rg_front', 'rg_back'}.issubset(uploaded_types)
+        or {'cnh_front', 'cnh_back'}.issubset(uploaded_types)
+    )
+    if (
+        not expected_documents.issubset(uploaded_types)
+        or not (personal_document_present or personal_document_sides_present)
+    ):
         raise HTTPException(
             status_code=422,
-            detail='Envie o alvará e RG/CNH para CNPJ, ou RG/CNH para CPF.',
+            detail='Envie o alvará e RG/CNH (arquivo único ou frente e verso) para CNPJ, ou RG/CNH para CPF.',
         )
     if data.has_insurance and 'insurance_policy' not in uploaded_types:
         raise HTTPException(status_code=422, detail='Anexe o documento do seguro informado.')
@@ -1643,6 +1698,166 @@ async def get_partner_financial_report(
     return await list_partner_reservations(db, current_user)
 
 
+@router.get('/financial/reservations')
+async def list_financial_reservations(
+    start_date: str | None = None,
+    end_date: str | None = None,
+    service_type: str | None = None,
+    limit: int = Query(default=100, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return a tenant-safe, normalized view of reservation revenue.
+
+    The old ``financial-report`` endpoint is intentionally parking-only.  A
+    consolidated finance screen must never query that legacy contract for a
+    tourism, rental or sports partner, otherwise it either returns an empty
+    result or leaks the wrong operational vocabulary into the UI.
+    """
+    await _ensure_partner_manager(db, current_user)
+    await _ensure_partner_feature(db, current_user, 'financial_management')
+
+    start_time = None
+    end_time = None
+    if start_date:
+        try:
+            start_time = _parse_financial_range_value(start_date)
+        except ValueError:
+            raise HTTPException(status_code=422, detail='Data inicial inválida')
+    if end_date:
+        try:
+            end_time = _parse_financial_range_value(end_date, is_end=True)
+        except ValueError:
+            raise HTTPException(status_code=422, detail='Data final inválida')
+    if start_time and end_time and end_time < start_time:
+        raise HTTPException(status_code=422, detail='A data final deve ser posterior à data inicial')
+
+    requested = service_type or 'all'
+    if requested not in {'all', 'parking', 'vehicle_rental', 'sports_field', 'tourism', 'tourism_company'}:
+        raise HTTPException(status_code=422, detail='Tipo de serviço financeiro inválido')
+
+    items: list[dict] = []
+
+    if requested in {'all', 'parking'}:
+        query = (
+            select(Reservation, Parking.name)
+            .join(Parking, Parking.id == Reservation.parking_id)
+            .where(Parking.tenant_id == current_user.tenant_id)
+        )
+        if start_time:
+            query = query.where(Reservation.created_at >= start_time)
+        if end_time:
+            query = query.where(Reservation.created_at <= end_time)
+        for reservation, unit_name in (await db.execute(query)).all():
+            amount = float(reservation.final_total or reservation.estimated_total or 0)
+            received = amount if reservation.payment_status == 'paid' else 0.0
+            items.append({
+                'id': reservation.id,
+                'reference': f'RES-{reservation.id[:8].upper()}',
+                'service_type': 'parking',
+                'service_name': 'Estacionamento',
+                'unit_name': unit_name,
+                'status': reservation.status,
+                'payment_status': reservation.payment_status,
+                'amount': round(amount, 2),
+                'received_amount': round(received, 2),
+                'created_at': _utc_iso(reservation.created_at),
+            })
+
+    if requested in {'all', 'vehicle_rental'}:
+        query = (
+            select(RentalReservation, RentalCompany.name)
+            .join(RentalCompany, RentalCompany.id == RentalReservation.company_id)
+            .where(RentalCompany.tenant_id == current_user.tenant_id)
+        )
+        if start_time:
+            query = query.where(RentalReservation.created_at >= start_time)
+        if end_time:
+            query = query.where(RentalReservation.created_at <= end_time)
+        for reservation, unit_name in (await db.execute(query)).all():
+            amount = float(reservation.final_total or reservation.total_price or 0)
+            received = amount if reservation.payment_status == 'paid' else 0.0
+            if reservation.payment_status == 'reservation_fee_paid':
+                received = float(reservation.reservation_fee_amount or 0)
+            items.append({
+                'id': reservation.id,
+                'reference': f'LOC-{reservation.id[:8].upper()}',
+                'service_type': 'vehicle_rental',
+                'service_name': 'Locação de veículos',
+                'unit_name': unit_name,
+                'status': reservation.status,
+                'payment_status': reservation.payment_status,
+                'amount': round(amount, 2),
+                'received_amount': round(received, 2),
+                'created_at': _utc_iso(reservation.created_at),
+            })
+
+    if requested in {'all', 'sports_field'}:
+        query = (
+            select(SportsFieldReservation, SportsField.name, Parking.name)
+            .join(SportsField, SportsField.id == SportsFieldReservation.field_id)
+            .join(Parking, Parking.id == SportsFieldReservation.parking_id)
+            .where(SportsFieldReservation.tenant_id == current_user.tenant_id)
+        )
+        if start_time:
+            query = query.where(SportsFieldReservation.created_at >= start_time)
+        if end_time:
+            query = query.where(SportsFieldReservation.created_at <= end_time)
+        for reservation, field_name, unit_name in (await db.execute(query)).all():
+            amount = float(reservation.total_amount or 0)
+            received = amount if reservation.payment_status == 'paid' else 0.0
+            items.append({
+                'id': reservation.id,
+                'reference': f'QDR-{reservation.id[:8].upper()}',
+                'service_type': 'sports_field',
+                'service_name': 'Campos e quadras',
+                'unit_name': f'{unit_name} · {field_name}',
+                'status': reservation.status,
+                'payment_status': reservation.payment_status,
+                'amount': round(amount, 2),
+                'received_amount': round(received, 2),
+                'created_at': _utc_iso(reservation.created_at),
+            })
+
+    if requested in {'all', 'tourism', 'tourism_company'}:
+        query = (
+            select(TourismReservation, TourismUnit.name, TourismOffer.name)
+            .join(TourismUnit, TourismUnit.id == TourismReservation.unit_id)
+            .join(TourismOffer, TourismOffer.id == TourismReservation.offer_id)
+            .where(TourismReservation.tenant_id == current_user.tenant_id)
+        )
+        if start_time:
+            query = query.where(TourismReservation.created_at >= start_time)
+        if end_time:
+            query = query.where(TourismReservation.created_at <= end_time)
+        for reservation, unit_name, offer_name in (await db.execute(query)).all():
+            amount = float(reservation.agreed_amount or 0)
+            received = float(reservation.amount_paid or 0)
+            items.append({
+                'id': reservation.id,
+                'reference': reservation.reservation_number or f'TUR-{reservation.id[:8].upper()}',
+                'service_type': 'tourism_company',
+                'service_name': 'Serviços turísticos',
+                'unit_name': f'{unit_name} · {offer_name}',
+                'status': reservation.status,
+                'payment_status': reservation.payment_status,
+                'amount': round(amount, 2),
+                'received_amount': round(received, 2),
+                'created_at': _utc_iso(reservation.created_at),
+            })
+
+    items.sort(key=lambda item: item['created_at'] or '', reverse=True)
+    return {
+        'items': items[:limit],
+        'total': len(items),
+        'filters': {
+            'service_type': service_type,
+            'start_date': start_date,
+            'end_date': end_date,
+        },
+    }
+
+
 @router.get('/financial-summary')
 async def get_partner_financial_summary(
     period_days: int | None = None,
@@ -1668,8 +1883,8 @@ async def get_partner_financial_summary(
 
     if start_date and end_date:
         try:
-            start_time = datetime.fromisoformat(start_date.replace("Z", ""))
-            end_time = datetime.fromisoformat(end_date.replace("Z", ""))
+            start_time = _parse_financial_range_value(start_date)
+            end_time = _parse_financial_range_value(end_date, is_end=True)
         except Exception:
             start_time = None
             end_time = None
@@ -1734,6 +1949,20 @@ async def get_partner_financial_summary(
     rental_fees = sum(float(r.platform_fee_amount or 0) for r in rental_paid)
     rental_net = round(rental_revenue - rental_refunds - rental_fees, 2)
 
+    sports_query = select(SportsFieldReservation).where(
+        SportsFieldReservation.tenant_id == current_user.tenant_id,
+    )
+    if start_time:
+        sports_query = sports_query.where(SportsFieldReservation.created_at >= start_time)
+    if end_time:
+        sports_query = sports_query.where(SportsFieldReservation.created_at <= end_time)
+    include_sports = service_type in (None, "all", "sports_field")
+    sports_reservations = (await db.scalars(sports_query)).all() if include_sports else []
+    sports_paid = [r for r in sports_reservations if r.payment_status == "paid"]
+    sports_cancelled = [r for r in sports_reservations if r.status == "cancelled"]
+    sports_revenue = sum(float(r.total_amount or 0) for r in sports_paid)
+    sports_net = round(sports_revenue, 2)
+
     tourism_query = select(TourismReservation).where(
         TourismReservation.tenant_id == current_user.tenant_id,
     )
@@ -1744,9 +1973,13 @@ async def get_partner_financial_summary(
     include_tourism = service_type in (None, "all", "tourism", "tourism_company")
     tourism_reservations = (await db.scalars(tourism_query)).all() if include_tourism else []
     tourism_paid = [r for r in tourism_reservations if r.payment_status == "paid"]
+    tourism_partial = [r for r in tourism_reservations if r.payment_status == "partial"]
     tourism_cancelled = [r for r in tourism_reservations if r.status in {"cancelled", "expired"}]
     tourism_pre = [r for r in tourism_reservations if r.status in {"pending_whatsapp", "pending_payment", "waitlist"}]
-    tourism_revenue = sum(float(r.agreed_amount or 0) for r in tourism_paid)
+    # Finance must report money actually received. A partial payment is a
+    # legitimate movement and cannot vanish simply because the balance remains.
+    tourism_revenue = sum(float(r.amount_paid or r.agreed_amount or 0) for r in tourism_paid)
+    tourism_revenue += sum(float(r.amount_paid or 0) for r in tourism_partial)
     tourism_affiliate = sum(float(r.affiliate_commission_amount or 0) for r in tourism_paid)
     tourism_operator = sum(float(r.operator_commission_amount or 0) for r in tourism_paid)
     tourism_net = round(tourism_revenue - tourism_affiliate - tourism_operator, 2)
@@ -1784,6 +2017,8 @@ async def get_partner_financial_summary(
         entries_query = entries_query.where(FinancialEntry.entry_date >= start_time)
     if end_time:
         entries_query = entries_query.where(FinancialEntry.entry_date <= end_time)
+    if service_type not in (None, "all"):
+        entries_query = entries_query.where(FinancialEntry.service_type == service_type)
 
     manual_entries = (await db.scalars(entries_query)).all()
     manual_incomes = [e for e in manual_entries if e.entry_type == "income"]
@@ -1803,7 +2038,7 @@ async def get_partner_financial_summary(
     # 6. Consolidated totals. Rental is intentionally additive and never
     # mixed into the parking/convenience buckets, so matrix/branch reports
     # can reconcile each service independently.
-    total_gross = round(parking_revenue + rental_revenue + tourism_revenue + conv_revenue + manual_income_total, 2)
+    total_gross = round(parking_revenue + rental_revenue + sports_revenue + tourism_revenue + conv_revenue + manual_income_total, 2)
     total_refunds = round(parking_refunds + rental_refunds + conv_cancelled_amount, 2)
     total_expenses = round(manual_expense_total, 2)
     total_fees = round(parking_fees + rental_fees, 2)
@@ -1843,8 +2078,16 @@ async def get_partner_financial_summary(
             "net_revenue": rental_net,
             "average_ticket": round(rental_revenue / len(rental_paid), 2) if rental_paid else 0.0,
         },
+        "sports": {
+            "paid_count": len(sports_paid),
+            "cancelled_count": len(sports_cancelled),
+            "gross_revenue": round(sports_revenue, 2),
+            "net_revenue": sports_net,
+            "average_ticket": round(sports_revenue / len(sports_paid), 2) if sports_paid else 0.0,
+        },
         "tourism": {
             "paid_count": len(tourism_paid),
+            "partial_count": len(tourism_partial),
             "pre_reservation_count": len(tourism_pre),
             "cancelled_count": len(tourism_cancelled),
             "gross_revenue": round(tourism_revenue, 2),
@@ -1868,7 +2111,7 @@ async def get_partner_financial_summary(
             "total_platform_fees": total_fees,
             "total_net_revenue": total_net,
             "cash_bleeds_total": round(cash_bleeds_total, 2),
-            "total_operations": len(parking_paid) + len(rental_paid) + len(tourism_paid) + len(conv_completed) + len(manual_entries),
+            "total_operations": len(parking_paid) + len(rental_paid) + len(sports_paid) + len(tourism_paid) + len(conv_completed) + len(manual_entries),
         },
         "filters": {
             "service_type": service_type,
@@ -1950,7 +2193,7 @@ async def create_cost_center(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    _ensure_parking_manager(current_user)
+    await _ensure_partner_manager(db, current_user)
     await _ensure_partner_feature(db, current_user, 'financial_management')
 
     row = FinancialCostCenter(
@@ -1980,7 +2223,8 @@ async def deactivate_cost_center(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    _ensure_parking_manager(current_user)
+    await _ensure_partner_manager(db, current_user)
+    await _ensure_partner_feature(db, current_user, 'financial_management')
     row = await db.scalar(
         select(FinancialCostCenter).where(
             FinancialCostCenter.id == cost_center_id,
@@ -1989,6 +2233,92 @@ async def deactivate_cost_center(
     )
     if row is None:
         raise HTTPException(status_code=404, detail="Centro de custo não encontrado")
+    row.is_active = False
+    await db.commit()
+
+
+@router.get('/financial/accounts')
+async def list_financial_accounts(
+    service_type: str | None = None,
+    service_unit_id: str | None = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """List active partner accounts without exposing another tenant's ledger."""
+    await _ensure_partner_manager(db, current_user)
+    await _ensure_partner_feature(db, current_user, 'financial_management')
+    query = select(FinancialAccount).where(
+        FinancialAccount.tenant_id == current_user.tenant_id,
+        FinancialAccount.is_active.is_(True),
+    )
+    if service_type:
+        query = query.where(FinancialAccount.service_type == service_type)
+    if service_unit_id:
+        query = query.where(FinancialAccount.service_unit_id == service_unit_id)
+    rows = (await db.scalars(query.order_by(FinancialAccount.name))).all()
+    return [{
+        'id': row.id,
+        'name': row.name,
+        'account_type': row.account_type,
+        'opening_balance': round(float(row.opening_balance or 0), 2),
+        'service_type': row.service_type,
+        'service_unit_id': row.service_unit_id,
+        'is_active': bool(row.is_active),
+    } for row in rows]
+
+
+@router.post('/financial/accounts', status_code=201)
+async def create_financial_account(
+    data: FinancialAccountRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _ensure_partner_manager(db, current_user)
+    await _ensure_partner_feature(db, current_user, 'financial_management')
+    duplicate = await db.scalar(select(FinancialAccount.id).where(
+        FinancialAccount.tenant_id == current_user.tenant_id,
+        func.lower(FinancialAccount.name) == data.name.strip().lower(),
+        FinancialAccount.is_active.is_(True),
+    ))
+    if duplicate:
+        raise HTTPException(status_code=409, detail='Já existe uma conta financeira ativa com este nome')
+    row = FinancialAccount(
+        tenant_id=current_user.tenant_id,
+        name=data.name.strip(),
+        account_type=data.account_type,
+        opening_balance=round(float(data.opening_balance), 2),
+        service_type=data.service_type,
+        service_unit_id=data.service_unit_id,
+        is_active=True,
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return {
+        'id': row.id,
+        'name': row.name,
+        'account_type': row.account_type,
+        'opening_balance': row.opening_balance,
+        'service_type': row.service_type,
+        'service_unit_id': row.service_unit_id,
+        'is_active': row.is_active,
+    }
+
+
+@router.delete('/financial/accounts/{account_id}', status_code=204)
+async def deactivate_financial_account(
+    account_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _ensure_partner_manager(db, current_user)
+    await _ensure_partner_feature(db, current_user, 'financial_management')
+    row = await db.scalar(select(FinancialAccount).where(
+        FinancialAccount.id == account_id,
+        FinancialAccount.tenant_id == current_user.tenant_id,
+    ))
+    if row is None:
+        raise HTTPException(status_code=404, detail='Conta financeira não encontrada')
     row.is_active = False
     await db.commit()
 
@@ -2008,8 +2338,8 @@ async def list_financial_entries(
     now = datetime.utcnow()
     if start_date and end_date:
         try:
-            start_time = datetime.fromisoformat(start_date.replace("Z", ""))
-            end_time = datetime.fromisoformat(end_date.replace("Z", ""))
+            start_time = _parse_financial_range_value(start_date)
+            end_time = _parse_financial_range_value(end_date, is_end=True)
         except Exception:
             start_time = datetime(now.year, now.month, 1)
             end_time = datetime(now.year, now.month + 1, 1) if now.month < 12 else datetime(now.year + 1, 1, 1)
@@ -2019,8 +2349,15 @@ async def list_financial_entries(
         end_time = datetime(now.year, now.month + 1, 1, 0, 0, 0) if now.month < 12 else datetime(now.year + 1, 1, 1, 0, 0, 0)
 
     query = (
-        select(FinancialEntry, FinancialCostCenter.name, FinancialCostCenter.code)
+        select(
+            FinancialEntry,
+            FinancialCostCenter.name,
+            FinancialCostCenter.code,
+            FinancialAccount.name,
+            FinancialAccount.account_type,
+        )
         .outerjoin(FinancialCostCenter, FinancialCostCenter.id == FinancialEntry.cost_center_id)
+        .outerjoin(FinancialAccount, FinancialAccount.id == FinancialEntry.account_id)
         .where(
             FinancialEntry.tenant_id == current_user.tenant_id,
             FinancialEntry.entry_date >= start_time,
@@ -2042,7 +2379,9 @@ async def list_financial_entries(
             "description": entry.description,
             "amount": entry.amount,
             "payment_method": entry.payment_method,
-            "account_name": entry.account_name,
+            "account_id": entry.account_id,
+            "account_name": account_name or entry.account_name,
+            "account_type": account_type,
             "service_type": entry.service_type,
             "service_unit_id": entry.service_unit_id,
             "entry_date": entry.entry_date.isoformat() if entry.entry_date else None,
@@ -2054,7 +2393,7 @@ async def list_financial_entries(
             "created_by_id": entry.created_by_id,
             "created_by_name": entry.created_by_name,
         }
-        for entry, cc_name, cc_code in rows
+        for entry, cc_name, cc_code, account_name, account_type in rows
     ]
 
 
@@ -2067,6 +2406,26 @@ async def create_financial_entry(
     await _ensure_partner_manager(db, current_user)
     await _ensure_partner_feature(db, current_user, 'financial_management')
 
+    cost_center = None
+    if data.cost_center_id:
+        cost_center = await db.scalar(select(FinancialCostCenter).where(
+            FinancialCostCenter.id == data.cost_center_id,
+            FinancialCostCenter.tenant_id == current_user.tenant_id,
+            FinancialCostCenter.is_active.is_(True),
+        ))
+        if cost_center is None:
+            raise HTTPException(status_code=422, detail='Centro de custo inválido para esta empresa')
+
+    account = None
+    if data.account_id:
+        account = await db.scalar(select(FinancialAccount).where(
+            FinancialAccount.id == data.account_id,
+            FinancialAccount.tenant_id == current_user.tenant_id,
+            FinancialAccount.is_active.is_(True),
+        ))
+        if account is None:
+            raise HTTPException(status_code=422, detail='Conta financeira inválida para esta empresa')
+
     entry_date = data.entry_date or datetime.utcnow()
     entry = FinancialEntry(
         tenant_id=current_user.tenant_id,
@@ -2074,6 +2433,7 @@ async def create_financial_entry(
         service_type=data.service_type,
         service_unit_id=data.service_unit_id,
         cost_center_id=data.cost_center_id,
+        account_id=data.account_id,
         created_by_id=current_user.id,
         created_by_name=current_user.name,
         entry_type=data.entry_type,
@@ -2081,7 +2441,7 @@ async def create_financial_entry(
         description=data.description.strip(),
         amount=round(data.amount, 2),
         payment_method=data.payment_method,
-        account_name=data.account_name.strip() if data.account_name else None,
+        account_name=account.name if account else (data.account_name.strip() if data.account_name else None),
         entry_date=entry_date,
         status="completed",
         notes=data.notes.strip() if data.notes else None,
@@ -2090,7 +2450,6 @@ async def create_financial_entry(
     await db.commit()
     await db.refresh(entry)
 
-    cc = await db.get(FinancialCostCenter, entry.cost_center_id) if entry.cost_center_id else None
     return {
         "id": entry.id,
         "entry_type": entry.entry_type,
@@ -2098,14 +2457,16 @@ async def create_financial_entry(
         "description": entry.description,
         "amount": entry.amount,
         "payment_method": entry.payment_method,
+        "account_id": entry.account_id,
         "account_name": entry.account_name,
+        "account_type": account.account_type if account else None,
         "service_type": entry.service_type,
         "service_unit_id": entry.service_unit_id,
         "entry_date": entry.entry_date.isoformat(),
         "status": entry.status,
         "cost_center_id": entry.cost_center_id,
-        "cost_center_name": cc.name if cc else "Geral",
-        "cost_center_code": cc.code if cc else "-",
+        "cost_center_name": cost_center.name if cost_center else "Geral",
+        "cost_center_code": cost_center.code if cost_center else "-",
         "created_by_id": entry.created_by_id,
         "created_by_name": entry.created_by_name,
     }
