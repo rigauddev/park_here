@@ -2,6 +2,7 @@ import base64
 import binascii
 import json
 import re
+import shutil
 from uuid import uuid4
 from datetime import date, datetime, timedelta
 from math import ceil
@@ -465,26 +466,11 @@ async def partner_signup(
     data: PartnerSignupRequest,
     db: AsyncSession = Depends(get_db),
 ):
-    user = await AuthService.register_partner(db, data)
-
-    profile = PartnerProfile(
-        tenant_id=user.tenant_id,
-        service_type=data.service_type,
-        company_name=data.company_name,
-        cnpj=data.document_number,
-        document_type=data.document_type,
-        document_number=data.document_number,
-        registration_status="pending",
-        responsible_name=data.responsible_name,
-        has_insurance=data.has_insurance,
-        insurance_provider=data.insurance_provider,
-        instagram=data.instagram or data.website,
-    )
-    db.add(profile)
+    # Validate all uploaded data before an account/tenant is created. This
+    # prevents half-created partner accounts when a document is invalid.
     expected_documents = {'alvara'} if data.document_type == 'cnpj' else set()
     uploaded_types: set[str] = set()
-    target_dir = Path('/app/storage/partner_documents') / user.tenant_id
-    target_dir.mkdir(parents=True, exist_ok=True)
+    prepared_documents: list[tuple[str, str, bytes]] = []
     for item in data.documents:
         if item.document_type not in PARTNER_DOCUMENT_TYPES:
             raise HTTPException(status_code=422, detail='Tipo de documento inválido')
@@ -512,14 +498,7 @@ async def partner_signup(
                 status_code=422,
                 detail='O conteúdo do documento deve ser PDF, JPG ou PNG válido.',
             )
-        target = target_dir / safe_name
-        target.write_bytes(content)
-        db.add(PartnerDocument(
-            tenant_id=user.tenant_id,
-            document_type=item.document_type,
-            file_name=safe_name,
-            storage_path=str(target),
-        ))
+        prepared_documents.append((item.document_type, safe_name, content))
         uploaded_types.add(item.document_type)
     personal_document_present = bool({'rg', 'cnh'} & uploaded_types)
     personal_document_sides_present = (
@@ -536,8 +515,48 @@ async def partner_signup(
         )
     if data.has_insurance and 'insurance_policy' not in uploaded_types:
         raise HTTPException(status_code=422, detail='Anexe o documento do seguro informado.')
-    profile.approval_status = 'documents_submitted'
-    await db.commit()
+
+    created_dir: Path | None = None
+    try:
+        user = await AuthService.register_partner(db, data)
+        profile = PartnerProfile(
+            tenant_id=user.tenant_id,
+            service_type=data.service_type,
+            company_name=data.company_name,
+            cnpj=data.document_number,
+            document_type=data.document_type,
+            document_number=data.document_number,
+            registration_status="pending",
+            responsible_name=data.responsible_name,
+            has_insurance=data.has_insurance,
+            insurance_provider=data.insurance_provider,
+            instagram=data.instagram or data.website,
+            affiliate_code=(
+                f"{data.company_name[:3].upper()}-{user.id[:6].upper()}"
+                if data.service_type in {"affiliate", "tour_guide"}
+                else None
+            ),
+            approval_status='documents_submitted',
+        )
+        db.add(profile)
+        created_dir = Path('/app/storage/partner_documents') / user.tenant_id
+        created_dir.mkdir(parents=True, exist_ok=True)
+        for document_type, safe_name, content in prepared_documents:
+            target = created_dir / safe_name
+            target.write_bytes(content)
+            db.add(PartnerDocument(
+                tenant_id=user.tenant_id,
+                document_type=document_type,
+                file_name=safe_name,
+                storage_path=str(target),
+            ))
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        if created_dir is not None:
+            shutil.rmtree(created_dir, ignore_errors=True)
+        raise
+
     await EmailService.send_template(
         db, user.email, 'welcome', 'pt_BR', {'name': user.name}
     )

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 /// Shared Brazilian form masks. APIs must still receive and validate digits.
 class BrazilianInputFormatters {
   static final cpf = _DigitsMaskFormatter('000.000.000-00');
+  static final cnpj = _DigitsMaskFormatter('00.000.000/0000-00');
   static final date = _DigitsMaskFormatter('00/00/0000');
   static final phoneBr = _DigitsMaskFormatter('(00) 00000-0000');
 }
@@ -41,13 +42,21 @@ class CountryPhoneField extends StatefulWidget {
   final TextEditingController controller;
   final String labelText;
   final bool required;
+  final String? errorText;
+  final String? helperText;
+  final String initialCountryCode;
+  final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onCountryCodeChanged;
   const CountryPhoneField({
     super.key,
     required this.controller,
     required this.labelText,
     this.required = false,
+    this.errorText,
+    this.helperText,
+    this.initialCountryCode = '+55',
     this.onCountryCodeChanged,
+    this.onChanged,
   });
 
   @override
@@ -61,7 +70,16 @@ class _CountryPhoneFieldState extends State<CountryPhoneField> {
     (name: 'Chile', code: '+56', flag: '🇨🇱'),
     (name: 'Estados Unidos', code: '+1', flag: '🇺🇸'),
   ];
-  var _country = _countries.first;
+  late ({String name, String code, String flag}) _country;
+
+  @override
+  void initState() {
+    super.initState();
+    _country = _countries.firstWhere(
+      (country) => country.code == widget.initialCountryCode,
+      orElse: () => _countries.first,
+    );
+  }
 
   @override
   Widget build(BuildContext context) => TextFormField(
@@ -74,6 +92,8 @@ class _CountryPhoneFieldState extends State<CountryPhoneField> {
     ],
     decoration: InputDecoration(
       labelText: widget.labelText,
+      errorText: widget.errorText,
+      helperText: widget.helperText,
       prefixIconConstraints: const BoxConstraints(minWidth: 94),
       prefixIcon: DropdownButtonHideUnderline(
         child: DropdownButton<({String name, String code, String flag})>(
@@ -88,7 +108,10 @@ class _CountryPhoneFieldState extends State<CountryPhoneField> {
           ],
           onChanged: (country) {
             if (country != null) {
-              setState(() => _country = country);
+              setState(() {
+                _country = country;
+                widget.controller.clear();
+              });
               widget.onCountryCodeChanged?.call(country.code);
             }
           },
@@ -103,5 +126,6 @@ class _CountryPhoneFieldState extends State<CountryPhoneField> {
       }
       return null;
     },
+    onChanged: widget.onChanged,
   );
 }

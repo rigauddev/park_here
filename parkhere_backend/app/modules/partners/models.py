@@ -19,6 +19,9 @@ class PartnerProfile(BaseModel):
     instagram = Column(String(255), nullable=True)
     website = Column(String(255), nullable=True)
     social_links = Column(String(500), nullable=True)
+    # Código público de indicação. Aplicável a perfis de guia turístico e
+    # afiliado; não expõe identificadores internos do usuário.
+    affiliate_code = Column(String(40), nullable=True, unique=True, index=True)
     approval_status = Column(String(40), nullable=False, default="waiting_documents")
     # Localização opcional do serviço para descoberta pública por cidade.
     # Mantemos os campos no perfil para que guias também possam aparecer no

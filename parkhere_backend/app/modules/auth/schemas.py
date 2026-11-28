@@ -84,6 +84,7 @@ class CustomerSignupRequest(BaseModel):
     password: str
     cpf: str
     phone: str
+    phone_is_whatsapp: bool = False
 
     _validate_cpf = field_validator('cpf')(_cpf)
     _validate_phone = field_validator('phone')(_phone)
@@ -98,6 +99,7 @@ class PartnerSignupRequest(BaseModel):
     email: EmailStr
     password: str
     phone: str | None = None
+    phone_is_whatsapp: bool = False
     has_insurance: bool = False
     insurance_provider: str | None = None
     # `website` was exposed by the first version of the app, but the profile

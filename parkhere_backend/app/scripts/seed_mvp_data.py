@@ -761,9 +761,9 @@ async def seed_homologation_valenca():
         db.add_all(rental_groups)
         await db.flush()
         rental_vehicles = [
-            RentalVehicle(company_id=rental_company.id, group_id=rental_groups[0].id, vehicle_type="car", brand="Toyota", model="Yaris", year=2025, plate="RNT1A25", price_per_day=159, status="available", vehicle_condition="used", current_odometer=9200, last_service_odometer=0),
-            RentalVehicle(company_id=rental_company.id, group_id=rental_groups[1].id, vehicle_type="suv", brand="Chevrolet", model="Tracker", year=2025, plate="RNT2B25", price_per_day=249, status="available"),
-            RentalVehicle(company_id=rental_company.id, group_id=rental_groups[2].id, vehicle_type="motorcycle", brand="Honda", model="CG 160", year=2024, plate="RNT3C24", price_per_day=89, status="available"),
+            RentalVehicle(company_id=rental_company.id, group_id=rental_groups[0].id, vehicle_type="car", brand="Toyota", model="Yaris", year=2025, plate="RNT1A25", price_per_day=159, status="available", vehicle_condition="used", current_odometer=9200, last_service_odometer=0, photo_urls=["https://images.unsplash.com/photo-1549317661-bd32c8ce0db2?w=1200"], specifications={"seats": 5, "air_conditioning": True, "transmission": "automatic"}),
+            RentalVehicle(company_id=rental_company.id, group_id=rental_groups[1].id, vehicle_type="suv", brand="Chevrolet", model="Tracker", year=2025, plate="RNT2B25", price_per_day=249, status="available", photo_urls=["https://images.unsplash.com/photo-1503376780353-7e6692767b70?w=1200"], specifications={"seats": 5, "air_conditioning": True, "transmission": "automatic"}),
+            RentalVehicle(company_id=rental_company.id, group_id=rental_groups[2].id, vehicle_type="motorcycle", brand="Honda", model="CG 160", year=2024, plate="RNT3C24", price_per_day=89, status="available", photo_urls=["https://images.unsplash.com/photo-1558981806-ec527fa84c39?w=1200"], specifications={"seats": 2, "helmet_included": True}),
         ]
         db.add_all(rental_vehicles)
         await db.flush()
@@ -841,6 +841,7 @@ async def seed_homologation_valenca():
                 city="Valença",
                 latitude=-13.3703 + (index * 0.001),
                 longitude=-39.0731 + (index * 0.001),
+                affiliate_code=f"GT-VAL-{index:03d}",
                 approval_status="approved",
             ))
             guide_users.append(User(
@@ -881,6 +882,49 @@ async def seed_homologation_valenca():
                 schedule="08:00-18:00",
                 is_active=True,
             ))
+
+        # Afiliados são perfis próprios, separados dos guias turísticos. Eles
+        # divulgam os parceiros aprovados, mas não operam passeios próprios.
+        affiliate_tenants = [
+            Tenant(name="Afiliado Costa do Dendê", cnpj="44444555000161", email="afiliado1@servicehub.test", plan=PlanEnum.FREE, status=TenantStatusEnum.ACTIVE),
+            Tenant(name="Afiliado Experiências BA", cnpj="44444555000162", email="afiliado2@servicehub.test", plan=PlanEnum.FREE, status=TenantStatusEnum.ACTIVE),
+            Tenant(name="Afiliado Roteiros do Brasil", cnpj="44444555000163", email="afiliado3@servicehub.test", plan=PlanEnum.FREE, status=TenantStatusEnum.ACTIVE),
+        ]
+        db.add_all(affiliate_tenants)
+        await db.flush()
+        affiliate_users = []
+        for index, affiliate_tenant in enumerate(affiliate_tenants, start=1):
+            code = f"AF-VAL-{index:03d}"
+            db.add(PartnerProfile(
+                tenant_id=affiliate_tenant.id,
+                service_type="affiliate",
+                company_name=affiliate_tenant.name,
+                cnpj=affiliate_tenant.cnpj,
+                document_type="cnpj",
+                document_number=affiliate_tenant.cnpj,
+                registration_status="active",
+                responsible_name=f"Afiliado ServiceHub {index}",
+                city="Valença",
+                latitude=-13.361 + (index * 0.001),
+                longitude=-39.068 + (index * 0.001),
+                affiliate_code=code,
+                instagram=f"@servicehub.afiliado{index}",
+                approval_status="approved",
+            ))
+            affiliate_users.append(User(
+                tenant_id=affiliate_tenant.id,
+                name=f"Afiliado ServiceHub {index}",
+                firt_name="Afiliado",
+                email=f"afiliado{index}@servicehub.test",
+                password_hash=hash_password("123456"),
+                phone=f"7596666000{index}",
+                cpf=f"8000000000{index:02d}",
+                phone_verified=True,
+                email_verified=True,
+                role=UserRoleEnum.TOUR_GUIDE,
+                requires_shift=False,
+            ))
+        db.add_all(affiliate_users)
         for operator in operators:
             db.add(OperatorParkingAssignment(operator_id=operator.id, parking_id=parking.id))
             db.add(OperatorWorkProfile(operator_id=operator.id, parking_id=parking.id,
@@ -1154,7 +1198,8 @@ async def seed_homologation_valenca():
         print("admin@parkhere.test / gestor@parkhere.test / operador1..3@parkhere.test / cliente@parkhere.test / cliente2@servicehub.test / cliente3@servicehub.test - senha 123456")
         print("Locadora: gestor.locadora@servicehub.test / senha 123456")
         print("Complexo esportivo: gestor.esportes@servicehub.test / operador.esportes@servicehub.test - senha 123456")
-        print("Guia/afiliados: guia@servicehub.test / senha 123456")
+        print("Guias: guia1..3@servicehub.test / senha 123456")
+        print("Afiliados: afiliado1..3@servicehub.test / senha 123456")
         print("Turismo: gestor.turismo@servicehub.test / operador.turismo@servicehub.test - senha 123456")
         return
 

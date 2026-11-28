@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/widgets/api_feedback.dart';
+import '../../../core/widgets/form_input_formatters.dart';
 import '../../../core/i18n/app_localizations.dart';
 import '../providers/auth_provider.dart';
 
@@ -71,6 +72,8 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
   bool isLoading = false;
   bool obscurePassword = true;
   bool obscureConfirmation = true;
+  String _phoneCountryCode = '+55';
+  bool _phoneIsWhatsApp = false;
   Uint8List? profilePhoto;
   final Map<String, PlatformFile> partnerDocuments = {};
   String personalDocumentType = 'rg';
@@ -245,14 +248,17 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
           'CPF',
           fieldKey: 'cpf',
           keyboardType: TextInputType.number,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          inputFormatters: [BrazilianInputFormatters.cpf],
         ),
-        _field(
-          phoneController,
-          _t('Telefone', 'Phone'),
-          fieldKey: 'phone',
-          keyboardType: TextInputType.phone,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        _phoneField(),
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          value: _phoneIsWhatsApp,
+          onChanged: (value) => setState(() => _phoneIsWhatsApp = value),
+          title: const Text('Este telefone também é WhatsApp'),
+          subtitle: const Text(
+            'Usaremos este canal somente para comunicações do serviço.',
+          ),
         ),
         OutlinedButton.icon(
           onPressed: isLoading ? null : _pickProfilePhoto,
@@ -364,7 +370,11 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
             documentType == 'cnpj' ? 'CNPJ' : 'CPF',
             fieldKey: 'document_number',
             keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            inputFormatters: [
+              documentType == 'cnpj'
+                  ? BrazilianInputFormatters.cnpj
+                  : BrazilianInputFormatters.cpf,
+            ],
           ),
           _field(
             responsibleNameController,
@@ -372,12 +382,15 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
             fieldKey: 'responsible_name',
             textCapitalization: TextCapitalization.words,
           ),
-          _field(
-            phoneController,
-            _t('Telefone de contato', 'Contact phone'),
-            fieldKey: 'phone',
-            keyboardType: TextInputType.phone,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          _phoneField(),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            value: _phoneIsWhatsApp,
+            onChanged: (value) => setState(() => _phoneIsWhatsApp = value),
+            title: const Text('Este telefone também é WhatsApp'),
+            subtitle: const Text(
+              'Permite o envio de avisos e links pelo WhatsApp.',
+            ),
           ),
           SwitchListTile(
             value: hasInsurance,
@@ -938,6 +951,32 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     );
   }
 
+  Widget _phoneField() => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: CountryPhoneField(
+      controller: phoneController,
+      labelText: _t('Telefone de contato', 'Contact phone'),
+      required: true,
+      initialCountryCode: _phoneCountryCode,
+      errorText: _fieldErrors['phone'],
+      onCountryCodeChanged: (countryCode) {
+        setState(() => _phoneCountryCode = countryCode);
+      },
+      onChanged: (_) {
+        if (_fieldErrors.containsKey('phone')) {
+          setState(() => _fieldErrors.remove('phone'));
+        }
+      },
+    ),
+  );
+
+  String? _normalizedPhoneForApi() {
+    final localDigits = phoneController.text.replaceAll(RegExp(r'\D'), '');
+    if (localDigits.isEmpty) return null;
+    final countryDigits = _phoneCountryCode.replaceAll(RegExp(r'\D'), '');
+    return '$countryDigits$localDigits';
+  }
+
   InputDecoration _inputDecoration(
     String label, {
     String? errorText,
@@ -978,7 +1017,8 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
               responsibleName: responsibleNameController.text,
               email: emailController.text,
               password: passwordController.text,
-              phone: phoneController.text,
+              phone: _normalizedPhoneForApi(),
+              phoneIsWhatsApp: _phoneIsWhatsApp,
               hasInsurance: hasInsurance,
               insuranceProvider: insuranceCompanyController.text,
               instagram: instagramController.text,
@@ -992,7 +1032,8 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
               cpf: cpfController.text,
               email: emailController.text,
               password: passwordController.text,
-              phone: phoneController.text,
+              phone: _normalizedPhoneForApi() ?? '',
+              phoneIsWhatsApp: _phoneIsWhatsApp,
             );
         if (profilePhoto != null) {
           final prefs = await SharedPreferences.getInstance();
@@ -1181,6 +1222,33 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
           r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
         ).hasMatch(emailController.text.trim())) {
       errors['email'] = _t('Informe um e-mail válido.', 'Enter a valid email.');
+    }
+    final phoneDigits = phoneController.text.replaceAll(RegExp(r'\D'), '');
+    if (phoneDigits.isNotEmpty &&
+        _phoneCountryCode == '+55' &&
+        (phoneDigits.length != 10 && phoneDigits.length != 11)) {
+      errors['phone'] = _t(
+        'Informe um telefone brasileiro válido com DDD.',
+        'Enter a valid Brazilian phone number with area code.',
+      );
+    }
+    final documentDigits = documentController.text.replaceAll(
+      RegExp(r'\D'),
+      '',
+    );
+    if (isPartner &&
+        documentDigits.isNotEmpty &&
+        documentDigits.length != (documentType == 'cnpj' ? 14 : 11)) {
+      errors['document_number'] = documentType == 'cnpj'
+          ? _t('Informe um CNPJ válido.', 'Enter a valid CNPJ.')
+          : _t('Informe um CPF válido.', 'Enter a valid CPF.');
+    }
+    final cpfDigits = cpfController.text.replaceAll(RegExp(r'\D'), '');
+    if (!isPartner &&
+        cpfDigits.isNotEmpty &&
+        (cpfDigits.length != 11 ||
+            RegExp(r'^(\d)\1{10}$').hasMatch(cpfDigits))) {
+      errors['cpf'] = _t('Informe um CPF válido.', 'Enter a valid CPF.');
     }
     if (passwordController.text != confirmPasswordController.text) {
       errors['password_confirmation'] = _t(

@@ -52,6 +52,11 @@ qualquer política de retenção após esse período precisa de validação jur�
 antes de ser ativada em produção, especialmente para reservas próximas da data
 de retirada.
 
+Referências oficiais para a revisão jurídica da política:
+
+- [Código de Defesa do Consumidor — Lei nº 8.078/1990, art. 49](https://www.planalto.gov.br/ccivil_03/leis/l8078compilado.htm)
+- [Decreto nº 7.962/2013 — comércio eletrônico](https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2013/decreto/d7962.htm)
+
 No MVP, as opções propostas são somente regras parametrizadas e auditáveis:
 
 - cancelamento com reembolso integral dentro da janela aplicável;

@@ -119,6 +119,7 @@ class AuthService:
             email=normalized_email,
             password_hash=hash_password(data.password),
             phone=phone,
+            phone_is_whatsapp=data.phone_is_whatsapp,
             role=(
                 UserRoleEnum.TOUR_GUIDE
                 if data.service_type == 'tour_guide'
@@ -175,6 +176,7 @@ class AuthService:
             name=data.name,
             firt_name=data.firt_name,
             phone=phone,
+            phone_is_whatsapp=data.phone_is_whatsapp,
             email=data.email,
             password_hash=hash_password(data.password),
             role=UserRoleEnum.CUSTOMER

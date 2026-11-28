@@ -626,12 +626,14 @@ async def affiliate_link(
         raise HTTPException(status_code=403, detail="Apenas usuários afiliados podem gerar links")
     affiliate_profile = await db.scalar(select(PartnerProfile).where(
         PartnerProfile.tenant_id == current_user.tenant_id,
-        PartnerProfile.service_type == "tour_guide",
+        PartnerProfile.service_type.in_(("tour_guide", "affiliate")),
         PartnerProfile.approval_status == "approved",
     ))
     if affiliate_profile is None:
         raise HTTPException(status_code=403, detail="Apenas usuários afiliados podem gerar links")
     code = affiliate_code.strip().upper()
+    if affiliate_profile.affiliate_code and code != affiliate_profile.affiliate_code:
+        raise HTTPException(status_code=403, detail="Código de indicação não pertence ao afiliado")
     link = f"https://app.servicehub.test/tourism/{row.id}?affiliate={urllib.parse.quote(code)}"
     message = (
         f"Olá! Fui indicado pelo afiliado {code}. Tenho interesse no passeio "

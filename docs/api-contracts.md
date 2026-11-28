@@ -2050,3 +2050,22 @@ de cancelamento/reembolso permanecem exibidas antes do aceite e serão
 parametrizadas em uma etapa própria, com validação jurídica das regras do CDC;
 o app não deve prometer retenção automática fora das condições informadas ao
 cliente.
+
+### Cadastro e contatos
+
+`POST /auth/customer-signup` e `POST /partners/signup` aceitam os campos de
+contato abaixo, normalizados no servidor:
+
+```json
+{
+  "phone": "+55 (75) 99999-0000",
+  "phone_is_whatsapp": true
+}
+```
+
+- O aplicativo exibe seletor de país (Brasil como padrão) e máscara local; a
+  API remove a máscara e normaliza números brasileiros antes de verificar a
+  unicidade.
+- `phone_is_whatsapp` registra que aquele contato também pode receber as
+  comunicações operacionais pelo WhatsApp.
+- CPF/CNPJ aceitam máscara no request e são persistidos apenas como dígitos.

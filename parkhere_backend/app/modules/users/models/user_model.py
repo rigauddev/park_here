@@ -22,6 +22,9 @@ class User(BaseModel):
     # Telefones são identificadores de contato únicos; o backend normaliza
     # números brasileiros antes de persistir para evitar duplicidade por máscara.
     phone = Column(String(20), nullable=True, unique=True)
+    # Consentimento explícito para usar este contato também no WhatsApp.
+    # O número continua sendo armazenado normalizado, sem máscara.
+    phone_is_whatsapp = Column(Boolean, nullable=False, default=False)
     cpf = Column(String(14), nullable=True, unique=True)
 
     phone_verified = Column(Boolean, default=False)

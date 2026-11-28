@@ -220,6 +220,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     required String email,
     required String password,
     String? phone,
+    bool phoneIsWhatsApp = false,
     required bool hasInsurance,
     String? insuranceProvider,
     String? instagram,
@@ -234,6 +235,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       'email': email.trim().toLowerCase(),
       'password': password,
       'phone': phone?.trim().isEmpty == true ? null : phone?.trim(),
+      'phone_is_whatsapp': phoneIsWhatsApp,
       'has_insurance': hasInsurance,
       'insurance_provider': insuranceProvider?.trim().isEmpty == true
           ? null
@@ -249,6 +251,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     required String email,
     required String password,
     required String phone,
+    bool phoneIsWhatsApp = false,
   }) async {
     final response = await _api.post('/auth/customer-signup', {
       'name': name.trim(),
@@ -257,6 +260,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       'email': email.trim().toLowerCase(),
       'password': password,
       'phone': phone,
+      'phone_is_whatsapp': phoneIsWhatsApp,
     });
     final accessToken = response['access_token'] as String;
     final refreshToken = response['refresh_token'] as String;
