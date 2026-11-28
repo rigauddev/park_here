@@ -97,7 +97,6 @@ class AuthService:
         normalized_email = data.email.strip().lower()
         existing = await db.execute(select(User).where(User.email == normalized_email))
         if existing.scalar_one_or_none():
-            from fastapi import HTTPException
             raise HTTPException(status_code=409, detail="Email already registered")
         phone = _normalize_phone(data.phone)
         if phone and await db.scalar(select(User.id).where(User.phone == phone)):

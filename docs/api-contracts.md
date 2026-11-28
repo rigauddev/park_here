@@ -2025,3 +2025,28 @@ o código. O banco guarda apenas o hash do token em
 Se o passageiro informou e-mail, a emissão tenta enviar a mensagem; falha de
 SMTP não invalida a credencial e fica indicada por `email_sent: false`. A
 validação definitiva do QR continua no endpoint operacional da saída.
+
+### Taxa de reserva da locação veicular
+
+`POST /rentals/plans` e `GET /rentals/companies/{company_id}/plans` incluem:
+
+```json
+{
+  "reservation_fee_mode": "percentage",
+  "reservation_fee_value": 50,
+  "reservation_fee_percent": 50
+}
+```
+
+- `reservation_fee_mode` aceita `percentage` ou `fixed`.
+- Em `percentage`, `reservation_fee_value` é aplicado ao total da reserva;
+  para compatibilidade, planos antigos continuam usando
+  `reservation_fee_percent` quando `reservation_fee_value` é zero.
+- Em `fixed`, o valor é cobrado uma única vez e nunca ultrapassa o total da
+  reserva.
+
+O valor calculado é congelado em `reservation_fee_amount` na reserva. Políticas
+de cancelamento/reembolso permanecem exibidas antes do aceite e serão
+parametrizadas em uma etapa própria, com validação jurídica das regras do CDC;
+o app não deve prometer retenção automática fora das condições informadas ao
+cliente.

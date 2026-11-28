@@ -146,6 +146,8 @@ class RentalService {
     required double pricePerDay,
     String? groupId,
     String? description,
+    String reservationFeeMode = 'percentage',
+    double reservationFeeValue = 0,
     double reservationFeePercent = 0,
     List<Map<String, dynamic>> protectionOptions = const [],
   }) => _api.postAuthorized('/rentals/plans', {
@@ -155,6 +157,10 @@ class RentalService {
     if (groupId != null) 'group_id': groupId,
     if (description != null && description.trim().isNotEmpty)
       'description': description.trim(),
+    'reservation_fee_mode': reservationFeeMode,
+    'reservation_fee_value': reservationFeeValue,
+    // Mantido enquanto existirem planos cadastrados antes da configuração
+    // explícita de modo/valor.
     'reservation_fee_percent': reservationFeePercent,
     'protection_options': protectionOptions,
   }, token);

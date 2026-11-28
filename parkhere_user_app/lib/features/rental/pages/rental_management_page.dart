@@ -334,6 +334,7 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
     final intermediate = TextEditingController(text: '0');
     final premium = TextEditingController(text: '0');
     final description = TextEditingController();
+    String reservationFeeMode = 'percentage';
     String? groupId;
     final result = await showDialog<bool>(
       context: context,
@@ -361,8 +362,32 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
                     decimal: true,
                   ),
                   decoration: const InputDecoration(
-                    labelText: 'Taxa de reserva (%)',
+                    labelText: 'Valor da taxa de reserva',
                   ),
+                ),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(
+                      value: 'percentage',
+                      label: Text('Porcentagem'),
+                      icon: Icon(Icons.percent),
+                    ),
+                    ButtonSegment(
+                      value: 'fixed',
+                      label: Text('Valor fixo'),
+                      icon: Icon(Icons.attach_money),
+                    ),
+                  ],
+                  selected: {reservationFeeMode},
+                  onSelectionChanged: (value) =>
+                      setState(() => reservationFeeMode = value.first),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  reservationFeeMode == 'percentage'
+                      ? 'Calculada sobre o total da reserva.'
+                      : 'Cobrada uma vez, limitada ao total da reserva.',
+                  style: Theme.of(dialogContext).textTheme.bodySmall,
                 ),
                 DropdownButtonFormField<String>(
                   initialValue: groupId,
@@ -451,8 +476,12 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
         name: name.text.trim(),
         groupId: groupId,
         pricePerDay: priceValue,
-        reservationFeePercent:
+        reservationFeeMode: reservationFeeMode,
+        reservationFeeValue:
             double.tryParse(reservationFee.text.replaceAll(',', '.')) ?? 0,
+        reservationFeePercent: reservationFeeMode == 'percentage'
+            ? double.tryParse(reservationFee.text.replaceAll(',', '.')) ?? 0
+            : 0,
         description: description.text.trim(),
         protectionOptions: [
           {

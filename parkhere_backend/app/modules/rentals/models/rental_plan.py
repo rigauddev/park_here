@@ -25,6 +25,11 @@ class RentalPlan(BaseModel):
     # allows each locadora to configure its own coverage without hard-coded
     # prices in the client.
     protection_options = Column(JSON, nullable=True)
+    # The partner chooses whether the upfront reservation payment is a
+    # percentage of the booking or a fixed amount. The legacy percentage is
+    # retained for existing plans and backwards-compatible API clients.
+    reservation_fee_mode = Column(String(16), nullable=False, default="percentage")
+    reservation_fee_value = Column(Float, nullable=False, default=0)
     reservation_fee_percent = Column(Float, nullable=False, default=0)
     is_active = Column(Boolean, nullable=False, default=True)
 

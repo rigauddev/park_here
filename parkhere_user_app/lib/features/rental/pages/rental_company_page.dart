@@ -65,40 +65,72 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
             }
             final data = snapshot.data!;
             final vehicles = _filteredVehicles ?? data.vehicles;
-            return ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                _hero(context, company, data, vehicles.length),
-                _promotionCarousel(context, company),
-                const SizedBox(height: 20),
-                Text(
-                  'Veículos disponíveis',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 8),
-                if (vehicles.isEmpty)
-                  const Text(
-                    'Nenhum veículo disponível para o período selecionado.',
-                  ),
-                if (_periodLabel != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(
-                      'Disponibilidade: $_periodLabel',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                // Em web/tablet, os grupos ocupam colunas legíveis em vez de
+                // uma sequência de cards com largura total da janela.
+                final isWide = constraints.maxWidth >= 760;
+                final contentWidth = constraints.maxWidth - 32;
+                final cardWidth = isWide
+                    ? (contentWidth - 16) / 2
+                    : contentWidth;
+                return ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    _hero(context, company, data, vehicles.length),
+                    _promotionCarousel(context, company),
+                    const SizedBox(height: 20),
+                    Text(
+                      'Veículos disponíveis',
+                      style: Theme.of(context).textTheme.titleLarge,
                     ),
-                  ),
-                for (final group in data.groups)
-                  _groupCard(context, group, data, vehicles),
-                if (data.groups.isEmpty)
-                  for (final vehicle in vehicles)
-                    _vehicleCard(
-                      context,
-                      vehicle,
-                      onReserve: () =>
-                          _showReservationDialog(data, initialVehicle: vehicle),
-                    ),
-              ],
+                    const SizedBox(height: 8),
+                    if (vehicles.isEmpty)
+                      const Text(
+                        'Nenhum veículo disponível para o período selecionado.',
+                      ),
+                    if (_periodLabel != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          'Disponibilidade: $_periodLabel',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    if (data.groups.isNotEmpty)
+                      Wrap(
+                        spacing: 16,
+                        runSpacing: 16,
+                        children: [
+                          for (final group in data.groups)
+                            SizedBox(
+                              width: cardWidth,
+                              child: _groupCard(context, group, data, vehicles),
+                            ),
+                        ],
+                      ),
+                    if (data.groups.isEmpty)
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 12,
+                        children: [
+                          for (final vehicle in vehicles)
+                            SizedBox(
+                              width: cardWidth,
+                              child: _vehicleCard(
+                                context,
+                                vehicle,
+                                onReserve: () => _showReservationDialog(
+                                  data,
+                                  initialVehicle: vehicle,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                  ],
+                );
+              },
             );
           },
         ),
@@ -301,9 +333,13 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
           ]
         : configuredProtections;
     String protectionCode = 'basic';
-    String paymentMode =
-        (plan?['reservation_fee_percent'] as num?)?.toDouble() != null &&
-            ((plan?['reservation_fee_percent'] as num?)?.toDouble() ?? 0) > 0
+    final reservationFeeMode =
+        plan?['reservation_fee_mode']?.toString() ?? 'percentage';
+    final configuredReservationFee =
+        (plan?['reservation_fee_value'] as num?)?.toDouble() ??
+        (plan?['reservation_fee_percent'] as num?)?.toDouble() ??
+        0;
+    String paymentMode = configuredReservationFee > 0
         ? 'reservation_fee'
         : 'full';
     bool termsAccepted = false;
@@ -339,7 +375,8 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
                   final hours = end.difference(start).inMinutes / 60;
                   return hours <= 0 ? 1 : (hours / 24).ceil();
                 })());
-          final daily = (plan?['price_per_day'] as num?)?.toDouble() ??
+          final daily =
+              (plan?['price_per_day'] as num?)?.toDouble() ??
               (vehicle?['price_per_day'] as num?)?.toDouble() ??
               0;
           final protection = protections.firstWhere(
@@ -350,11 +387,15 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
               (protection['price_per_day'] as num?)?.toDouble() ?? 0;
           final accessoriesDaily = data.items
               .where((item) => selectedItems.contains(item['id']?.toString()))
-              .fold<double>(0, (sum, item) => sum + ((item['price_per_day'] as num?)?.toDouble() ?? 0));
+              .fold<double>(
+                0,
+                (sum, item) =>
+                    sum + ((item['price_per_day'] as num?)?.toDouble() ?? 0),
+              );
           final estimate = days * (daily + protectionDaily + accessoriesDaily);
-          final reservationFeePercent =
-              (plan?['reservation_fee_percent'] as num?)?.toDouble() ?? 0;
-          final reservationFee = estimate * reservationFeePercent / 100;
+          final reservationFee = reservationFeeMode == 'fixed'
+              ? configuredReservationFee.clamp(0, estimate).toDouble()
+              : estimate * configuredReservationFee / 100;
           return AlertDialog(
             insetPadding: const EdgeInsets.symmetric(
               horizontal: 16,
@@ -567,7 +608,7 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
                           contentPadding: EdgeInsets.zero,
                         ),
                       ),
-                      if (reservationFeePercent > 0)
+                      if (configuredReservationFee > 0)
                         SegmentedButton<String>(
                           segments: const [
                             ButtonSegment(
@@ -655,7 +696,7 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
                       ),
                       if (days > 0 &&
                           paymentMode == 'reservation_fee' &&
-                          reservationFeePercent > 0)
+                          configuredReservationFee > 0)
                         Text(
                           'Pagamento inicial: R\$ ${reservationFee.toStringAsFixed(2)} · saldo na retirada: R\$ ${(estimate - reservationFee).toStringAsFixed(2)}',
                           style: const TextStyle(fontWeight: FontWeight.w700),

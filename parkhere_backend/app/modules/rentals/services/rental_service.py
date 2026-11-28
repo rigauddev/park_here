@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 from sqlalchemy import select, and_, or_
+from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException
 from app.modules.users.models.user_model import User
@@ -771,8 +772,17 @@ class RentalService:
         ), 2)
         platform_fee = round(customer_fee + establishment_fee, 2)
         final_total = round(base_amount + customer_fee, 2)
-        reservation_fee_percent = float(plan.reservation_fee_percent or 0) if plan else 0
-        reservation_fee_amount = round(final_total * reservation_fee_percent / 100, 2)
+        reservation_fee_mode = (plan.reservation_fee_mode or "percentage") if plan else "percentage"
+        # Existing plans predate reservation_fee_value and keep their value in
+        # reservation_fee_percent. New plans use the explicit mode/value pair.
+        reservation_fee_value = float(plan.reservation_fee_value or 0) if plan else 0
+        if reservation_fee_mode == "fixed":
+            reservation_fee_amount = round(min(final_total, reservation_fee_value), 2)
+        else:
+            reservation_fee_percent = reservation_fee_value or (
+                float(plan.reservation_fee_percent or 0) if plan else 0
+            )
+            reservation_fee_amount = round(final_total * reservation_fee_percent / 100, 2)
         balance_due_amount = round(final_total - reservation_fee_amount, 2)
         reservation = RentalReservation(tenant_id=company.tenant_id, user_id=current_user.id,
             company_id=company.id, vehicle_id=vehicle.id, plan_id=plan.id if plan else data.plan_id,
@@ -790,18 +800,38 @@ class RentalService:
         contract = RentalContract(reservation=reservation, terms_text=RentalService.DEFAULT_TERMS,
                                   customer_accepted_at=datetime.now(timezone.utc), status="partially_accepted")
         db.add(contract)
-        vehicle.status = "reserved"; db.add(reservation); await db.commit(); await db.refresh(reservation); return reservation
+        vehicle.status = "reserved"
+        db.add(reservation)
+        await db.commit()
+        # Relationship-backed response fields (vehicle_name/company_name)
+        # cannot lazy-load during FastAPI/Pydantic serialization in an async
+        # session. Reload explicitly with the response graph.
+        return await RentalService._reservation_with_relations(db, reservation.id)
+
+    @staticmethod
+    async def _reservation_with_relations(db, reservation_id: str):
+        reservation = await db.scalar(
+            select(RentalReservation)
+            .options(
+                selectinload(RentalReservation.vehicle),
+                selectinload(RentalReservation.company),
+                selectinload(RentalReservation.plan),
+            )
+            .where(RentalReservation.id == reservation_id)
+        )
+        if reservation is None:
+            raise HTTPException(status_code=404, detail="Reserva de locação não encontrada")
+        return reservation
 
     @staticmethod
     async def get_reservation(db, reservation_id, current_user):
-        reservation = await db.scalar(select(RentalReservation).where(RentalReservation.id == reservation_id))
+        reservation = await RentalService._reservation_with_relations(db, reservation_id)
         if reservation is None or (current_user.role == UserRoleEnum.CUSTOMER and reservation.user_id != current_user.id) or (current_user.role != UserRoleEnum.CUSTOMER and reservation.tenant_id != current_user.tenant_id):
             raise HTTPException(status_code=404, detail="Reserva de locação não encontrada")
         return reservation
 
     @staticmethod
     async def list_reservations(db, current_user):
-        from sqlalchemy.orm import selectinload
         stmt = (select(RentalReservation)
                 .options(selectinload(RentalReservation.vehicle), selectinload(RentalReservation.company))
                 .order_by(RentalReservation.created_at.desc()))
@@ -838,8 +868,7 @@ class RentalService:
         reservation.payment_hold_status = "held"
         reservation.reservation_fee_status = "paid" if mode == "reservation_fee" else "not_applicable"
         await db.commit()
-        await db.refresh(reservation)
-        return reservation
+        return await RentalService._reservation_with_relations(db, reservation.id)
 
     @staticmethod
     async def confirm_reservation(db, reservation_id, current_user):
@@ -853,8 +882,8 @@ class RentalService:
             raise HTTPException(status_code=409, detail="A reserva precisa ter pagamento ou taxa de reserva aprovada")
         reservation.status = "confirmed"
         reservation.payment_hold_status = "held"
-        await db.commit(); await db.refresh(reservation)
-        return reservation
+        await db.commit()
+        return await RentalService._reservation_with_relations(db, reservation.id)
 
     @staticmethod
     async def cancel_reservation(db, reservation_id, current_user):
@@ -876,8 +905,7 @@ class RentalService:
         if vehicle and vehicle.status == "reserved":
             vehicle.status = "available"
         await db.commit()
-        await db.refresh(reservation)
-        return reservation
+        return await RentalService._reservation_with_relations(db, reservation.id)
 
     @staticmethod
     async def checkin(db, data, current_user):

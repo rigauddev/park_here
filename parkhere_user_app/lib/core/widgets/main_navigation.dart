@@ -2190,7 +2190,11 @@ class _ServicesHubPage extends StatelessWidget {
         body: const TabBarView(
           children: [
             _AvailableParkingsList(),
-            _PromotionServicesList(serviceType: _PromotionServiceType.tourism),
+            // Turismo não é uma promoção estática: a aba precisa consultar as
+            // unidades e os passeios efetivamente publicados pelos parceiros.
+            // Isso também mantém agência de turismo e guia turístico separados
+            // do módulo de afiliados.
+            TourismServicesPage(),
             RentalCompaniesPage(),
           ],
         ),
@@ -2267,113 +2271,6 @@ class _ParkingServiceCard extends StatelessWidget {
       ),
     );
   }
-}
-
-enum _PromotionServiceType { hotel, tourism }
-
-class _PromotionServicesList extends StatelessWidget {
-  final _PromotionServiceType serviceType;
-
-  const _PromotionServicesList({required this.serviceType});
-
-  @override
-  Widget build(BuildContext context) {
-    final items = serviceType == _PromotionServiceType.hotel
-        ? const [
-            _PromotionItem(
-              icon: Icons.hotel_outlined,
-              title: 'Hotel Bahia Centro',
-              subtitle:
-                  'Diárias promocionais para quem reservou estacionamento.',
-              tag: 'Hotel',
-            ),
-            _PromotionItem(
-              icon: Icons.restaurant_outlined,
-              title: 'Restaurante Terraço',
-              subtitle:
-                  'Oferta parceira próxima aos estacionamentos do centro.',
-              tag: 'Gastronomia',
-            ),
-          ]
-        : const [
-            _PromotionItem(
-              icon: Icons.tour_outlined,
-              title: 'Tour histórico Salvador',
-              subtitle:
-                  'Passeio guiado com ponto de encontro no estacionamento.',
-              tag: 'Passeio',
-            ),
-            _PromotionItem(
-              icon: Icons.directions_boat_outlined,
-              title: 'Experiência Baía de Todos-os-Santos',
-              subtitle: 'Pacote turístico com reserva e pagamento pelo app.',
-              tag: 'Turismo',
-            ),
-          ];
-
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        for (final item in items)
-          Card(
-            margin: const EdgeInsets.only(bottom: 12),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  CircleAvatar(
-                    backgroundColor: AppTheme.softCyan,
-                    foregroundColor: AppTheme.primary,
-                    child: Icon(item.icon),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          item.title,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          item.subtitle,
-                          style: const TextStyle(color: AppTheme.textMuted),
-                        ),
-                        const SizedBox(height: 8),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: Chip(
-                            label: Text(item.tag),
-                            backgroundColor: AppTheme.softCyan,
-                            side: BorderSide.none,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Icon(Icons.chevron_right),
-                ],
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _PromotionItem {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final String tag;
-
-  const _PromotionItem({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.tag,
-  });
 }
 
 class _MenuActionCard extends StatelessWidget {

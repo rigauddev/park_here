@@ -141,6 +141,8 @@ class RentalPlanCreate(BaseModel):
     included_items: list[str] = Field(default_factory=list, max_length=30)
     mileage_limit_per_day: int | None = Field(default=None, ge=0)
     protection_options: list[dict[str, Any]] = Field(default_factory=list, max_length=5)
+    reservation_fee_mode: str = Field(default="percentage", pattern=r"^(percentage|fixed)$")
+    reservation_fee_value: float = Field(default=0, ge=0)
     reservation_fee_percent: float = Field(default=0, ge=0, le=100)
 
 
