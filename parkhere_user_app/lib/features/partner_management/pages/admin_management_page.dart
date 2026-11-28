@@ -73,6 +73,7 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
   List<Map<String, dynamic>> _customers = [];
   List<Map<String, dynamic>> _emailTemplates = [];
   List<Map<String, dynamic>> _systemPermissionProfiles = [];
+  Map<String, dynamic> _financialReport = {};
   List<Map<String, dynamic>> _featureRows = [];
   String? _featureTenantId;
   bool _featureLoading = false;
@@ -86,7 +87,7 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
   @override
   void initState() {
     super.initState();
-    _section = widget.initialSection.clamp(0, 7).toInt();
+    _section = widget.initialSection.clamp(0, 8).toInt();
     _load();
   }
 
@@ -156,6 +157,13 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
           token,
         ),
       ),
+      safe(
+        'Financeiro da plataforma',
+        () => _api.getAuthorizedMap(
+          '/admin/platform-fees/financial-report',
+          token,
+        ),
+      ),
     ]);
     if (!mounted) return;
     setState(() {
@@ -181,6 +189,9 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
       if (values[7] != null) {
         _systemPermissionProfiles = (values[7] as List)
             .cast<Map<String, dynamic>>();
+      }
+      if (values[8] != null) {
+        _financialReport = values[8] as Map<String, dynamic>;
       }
       if (_featureTenantId == null && _partners.isNotEmpty) {
         _featureTenantId = _partners.first['tenant_id'] as String?;
@@ -214,6 +225,7 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
                   ('Clientes', Icons.people_outline),
                   ('Templates', Icons.mark_email_read_outlined),
                   ('Permissões', Icons.admin_panel_settings_outlined),
+                  ('Financeiro', Icons.account_balance_wallet_outlined),
                 ])
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -229,6 +241,7 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
                             'Clientes',
                             'Templates',
                             'Permissões',
+                            'Financeiro',
                           ].indexOf(item.$1),
                       avatar: Icon(item.$2, size: 18),
                       label: Text(item.$1),
@@ -242,6 +255,7 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
                           'Clientes',
                           'Templates',
                           'Permissões',
+                          'Financeiro',
                         ].indexOf(item.$1),
                       ),
                     ),
@@ -372,7 +386,8 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
 
         final displayedFees = _fees.where((fee) {
           final type = (fee['service_type'] as String? ?? '').toLowerCase();
-          final isPlan = planTypes.contains(type) ||
+          final isPlan =
+              planTypes.contains(type) ||
               type.contains('parking') ||
               type.contains('diari') ||
               type.contains('hora');
@@ -388,7 +403,10 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
                   children: [
                     const Text(
                       'Taxas e Planos Globais',
-                      style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text(
@@ -435,47 +453,59 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
               ),
             )
           else
-            ...displayedFees.map(
-              (fee) {
-                final type = fee['service_type'] as String? ?? '';
-                final name = context.strings.isEnglish
-                    ? (fee['service_name_en'] as String? ?? type)
-                    : (fee['service_name'] as String? ?? type);
-                final explanation = _feeExplanation(type);
-                final pct = fee['percentage'] ?? 0;
-                final fixed = fee['fixed_amount'] ?? 0;
+            ...displayedFees.map((fee) {
+              final type = fee['service_type'] as String? ?? '';
+              final name = context.strings.isEnglish
+                  ? (fee['service_name_en'] as String? ?? type)
+                  : (fee['service_name'] as String? ?? type);
+              final explanation = _feeExplanation(type);
+              final pct = fee['percentage'] ?? 0;
+              final fixed = fee['fixed_amount'] ?? 0;
 
-                return Card(
-                  elevation: 1,
-                  margin: const EdgeInsets.only(bottom: 8),
-                  child: ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: isPlansTab ? Colors.blue.shade100 : Colors.purple.shade100,
-                      foregroundColor: isPlansTab ? Colors.blue.shade900 : Colors.purple.shade900,
-                      child: Icon(isPlansTab ? Icons.directions_car : Icons.build_circle_outlined),
-                    ),
-                    title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const SizedBox(height: 2),
-                        Text(explanation, style: const TextStyle(fontSize: 12)),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Cobrança: $pct% + $currency ${fixed.toString()}',
-                          style: TextStyle(fontWeight: FontWeight.w600, color: Colors.blue.shade900),
-                        ),
-                      ],
-                    ),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.edit_outlined),
-                      tooltip: 'Editar taxa',
-                      onPressed: () => _editFee(fee),
+              return Card(
+                elevation: 1,
+                margin: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor: isPlansTab
+                        ? Colors.blue.shade100
+                        : Colors.purple.shade100,
+                    foregroundColor: isPlansTab
+                        ? Colors.blue.shade900
+                        : Colors.purple.shade900,
+                    child: Icon(
+                      isPlansTab
+                          ? Icons.directions_car
+                          : Icons.build_circle_outlined,
                     ),
                   ),
-                );
-              },
-            ),
+                  title: Text(
+                    name,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 2),
+                      Text(explanation, style: const TextStyle(fontSize: 12)),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Cobrança: $pct% + $currency ${fixed.toString()}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: Colors.blue.shade900,
+                        ),
+                      ),
+                    ],
+                  ),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.edit_outlined),
+                    tooltip: 'Editar taxa',
+                    onPressed: () => _editFee(fee),
+                  ),
+                ),
+              );
+            }),
         ];
       case 3:
         return _partnerFeatureManager();
@@ -627,6 +657,8 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
         return _emailTemplateSection();
       case 7:
         return _systemPermissionSection();
+      case 8:
+        return _platformFinancialSection();
       default:
         final cities =
             (_overview['cities'] as List?)?.cast<Map<String, dynamic>>() ??
@@ -699,6 +731,82 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
           ),
         ];
     }
+  }
+
+  List<Widget> _platformFinancialSection() {
+    final summary =
+        (_financialReport['summary'] as Map?)?.cast<String, dynamic>() ??
+        const {};
+    final rows =
+        (_financialReport['partners'] as List?)?.cast<Map<String, dynamic>>() ??
+        const [];
+    String money(dynamic value) =>
+        'R\$ ${((value as num?) ?? 0).toStringAsFixed(2)}';
+    return [
+      const Text(
+        'Financeiro da plataforma',
+        style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+      ),
+      const SizedBox(height: 4),
+      const Text(
+        'Recebimentos, valores a receber, taxas e repasses por parceiro e módulo.',
+      ),
+      const SizedBox(height: 12),
+      Wrap(
+        spacing: 10,
+        runSpacing: 10,
+        children: [
+          _overviewCard(
+            'Recebido',
+            money(summary['received']),
+            Icons.south_west,
+          ),
+          _overviewCard(
+            'A receber',
+            money(summary['accounts_receivable']),
+            Icons.schedule,
+          ),
+          _overviewCard(
+            'Taxas recebidas',
+            money(summary['platform_fees_received']),
+            Icons.receipt_long_outlined,
+          ),
+          _overviewCard(
+            'Repasses pendentes',
+            money(summary['partner_payable']),
+            Icons.account_balance_outlined,
+          ),
+        ],
+      ),
+      const SizedBox(height: 16),
+      if (rows.isEmpty)
+        const Card(
+          child: ListTile(
+            title: Text(
+              'Nenhuma movimentação financeira para os parceiros filtrados.',
+            ),
+          ),
+        )
+      else
+        ...rows.map(
+          (row) => Card(
+            child: ListTile(
+              leading: const CircleAvatar(child: Icon(Icons.business_outlined)),
+              title: Text(row['partner_name'] as String? ?? 'Parceiro'),
+              subtitle: Text(
+                '${_categoryLabel(row['service_type'] as String? ?? '')}\n'
+                'Recebido ${money(row['received'])} · A receber ${money(row['accounts_receivable'])}\n'
+                'Taxas ${money(row['platform_fees_received'])} · Repasses ${money(row['partner_payable'])}',
+              ),
+              isThreeLine: true,
+              trailing: Text(
+                '${row['operations_paid'] ?? 0} pagos\n${row['operations_pending'] ?? 0} pendentes',
+                textAlign: TextAlign.end,
+              ),
+            ),
+          ),
+        ),
+    ];
   }
 
   List<Widget> _partnerApprovalCards() {
@@ -2837,8 +2945,8 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
         'Cobrada sobre estadias avulsas por hora. Taxa base aplicada ao estabelecimento e replicada a todas as filiais.',
       'parking_daily' || 'daily' =>
         'Cobrada sobre estadias prolongadas por diária selecionadas pelo operador no calendário.',
-      'parking_weekly' || 'weekly' =>
-        'Cobrada sobre estadias contratadas por período semanal.',
+      'parking_weekly' ||
+      'weekly' => 'Cobrada sobre estadias contratadas por período semanal.',
       'parking_monthly' || 'monthly' =>
         'Cobrada sobre assinaturas mensais de vagas para mensalistas.',
       'establishment' =>
@@ -2851,8 +2959,7 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
         'Taxa de replicação para operação de filiais adicionais da mesma empresa.',
       'convenience_management' =>
         'Cobrada sobre vendas de conveniência e produtos no balcão do estacionamento.',
-      'insurance' =>
-        'Taxa de proteção veicular e seguro adicional de estadia.',
+      'insurance' => 'Taxa de proteção veicular e seguro adicional de estadia.',
       _ => 'Taxa administrativa cobrada sobre as transações deste serviço.',
     };
   }

@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 from datetime import datetime, timedelta
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -23,6 +23,10 @@ from app.modules.users.models.user_model_role_enum import UserRoleEnum
 from app.modules.tenants.models.tenant_models import Tenant
 from app.modules.tenants.models.tenant_model_status_enum import TenantStatusEnum
 from app.modules.parkings.models import Parking, ParkingService
+from app.modules.reservations.models import Reservation
+from app.modules.rentals.models import RentalCompany, RentalReservation
+from app.modules.sports_fields.models import SportsField, SportsFieldReservation
+from app.modules.tourism.models import TourismReservation
 from app.modules.users.models.user_model import User
 from app.modules.partners.operator_package_models import OperatorPackageRequest
 from app.modules.partners.models import PartnerProfile
@@ -272,6 +276,156 @@ async def admin_overview(
         'partner_categories': {category: sum(1 for profile in profiles if profile.service_type == category) for category in ('parking', 'tour_guide', 'car_wash', 'hotel', 'restaurant', 'tourism_company', 'transport')},
         'cities': list(city_rows.values()),
     }
+
+
+def _admin_financial_line(
+    *,
+    tenant_id: str,
+    partner_name: str,
+    service_type: str,
+    paid_amount: float,
+    pending_amount: float,
+    platform_fees: float,
+    operations_paid: int,
+    operations_pending: int,
+) -> dict:
+    """Normalize each module without treating its rows as parking rows."""
+    paid_amount = round(paid_amount, 2)
+    pending_amount = round(pending_amount, 2)
+    platform_fees = round(platform_fees, 2)
+    return {
+        "tenant_id": tenant_id,
+        "partner_name": partner_name,
+        "service_type": service_type,
+        "received": paid_amount,
+        "accounts_receivable": pending_amount,
+        "platform_fees_received": platform_fees,
+        # A split/provider settlement may still be pending. This is the amount
+        # due to the partner, not a claim that it has already been transferred.
+        "partner_payable": round(max(0, paid_amount - platform_fees), 2),
+        "operations_paid": operations_paid,
+        "operations_pending": operations_pending,
+    }
+
+
+@router.get('/financial-report')
+async def admin_financial_report(
+    tenant_id: str | None = None,
+    service_type: str | None = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """System finance view, scoped by partner and service module.
+
+    It intentionally aggregates only the financial snapshots belonging to each
+    module. Pending values remain accounts receivable; they are never counted
+    as received revenue or as payable partner settlements.
+    """
+    _ensure_admin(current_user)
+    allowed_types = {"parking", "vehicle_rental", "sports_field", "tourism_company"}
+    if service_type and service_type not in allowed_types:
+        raise HTTPException(status_code=422, detail="Tipo de serviço inválido")
+
+    profiles = (await db.scalars(select(PartnerProfile).where(
+        PartnerProfile.approval_status == "approved",
+    ))).all()
+    if tenant_id:
+        profiles = [profile for profile in profiles if profile.tenant_id == tenant_id]
+    profile_by_tenant = {profile.tenant_id: profile for profile in profiles}
+    eligible_tenants = set(profile_by_tenant)
+    service_tenants = {
+        "parking": set((await db.scalars(select(Parking.tenant_id).where(
+            Parking.tenant_id.in_(eligible_tenants),
+        ))).all()),
+        "vehicle_rental": set((await db.scalars(select(RentalCompany.tenant_id).where(
+            RentalCompany.tenant_id.in_(eligible_tenants),
+        ))).all()),
+        "sports_field": set((await db.scalars(select(SportsField.tenant_id).where(
+            SportsField.tenant_id.in_(eligible_tenants),
+        ))).all()),
+        "tourism_company": set((await db.scalars(select(TourismReservation.tenant_id).where(
+            TourismReservation.tenant_id.in_(eligible_tenants),
+        ))).all()),
+    }
+    # A tourism unit with no sale yet must still appear in the administrative
+    # financial filter, otherwise a new agency looks like it was not created.
+    from app.modules.tourism.models import TourismUnit
+    service_tenants["tourism_company"].update((await db.scalars(select(TourismUnit.tenant_id).where(
+        TourismUnit.tenant_id.in_(eligible_tenants),
+    ))).all())
+
+    rows: list[dict] = []
+    for partner_tenant_id, profile in profile_by_tenant.items():
+        partner_name = profile.company_name
+        for active_service_type in allowed_types:
+            if service_type and active_service_type != service_type:
+                continue
+            if partner_tenant_id not in service_tenants[active_service_type]:
+                continue
+            if active_service_type == "parking":
+                reservations = (await db.scalars(
+                    select(Reservation).join(Parking, Parking.id == Reservation.parking_id).where(
+                        Parking.tenant_id == partner_tenant_id,
+                    )
+                )).all()
+                paid = [row for row in reservations if row.payment_status == "paid"]
+                pending = [row for row in reservations if row.status not in {"cancelled", "expired"} and row.payment_status != "paid"]
+                rows.append(_admin_financial_line(
+                    tenant_id=partner_tenant_id, partner_name=partner_name, service_type="parking",
+                    paid_amount=sum(float(row.final_total or row.estimated_total or 0) for row in paid),
+                    pending_amount=sum(float(row.final_total or row.estimated_total or 0) for row in pending),
+                    platform_fees=sum(float(row.platform_fee_amount or 0) for row in paid),
+                    operations_paid=len(paid), operations_pending=len(pending),
+                ))
+            elif active_service_type == "vehicle_rental":
+                reservations = (await db.scalars(
+                    select(RentalReservation).join(RentalCompany, RentalCompany.id == RentalReservation.company_id).where(
+                        RentalCompany.tenant_id == partner_tenant_id,
+                    )
+                )).all()
+                paid = [row for row in reservations if row.payment_status == "paid"]
+                pending = [row for row in reservations if row.status not in {"cancelled", "expired"} and row.payment_status != "paid"]
+                rows.append(_admin_financial_line(
+                    tenant_id=partner_tenant_id, partner_name=partner_name, service_type="vehicle_rental",
+                    paid_amount=sum(float(row.final_total or row.total_price or 0) for row in paid),
+                    pending_amount=sum(float(row.final_total or row.total_price or 0) for row in pending),
+                    platform_fees=sum(float(row.platform_fee_amount or 0) for row in paid),
+                    operations_paid=len(paid), operations_pending=len(pending),
+                ))
+            elif active_service_type == "sports_field":
+                reservations = (await db.scalars(select(SportsFieldReservation).where(
+                    SportsFieldReservation.tenant_id == partner_tenant_id,
+                ))).all()
+                paid = [row for row in reservations if row.payment_status == "paid"]
+                pending = [row for row in reservations if row.status not in {"cancelled", "expired"} and row.payment_status != "paid"]
+                rows.append(_admin_financial_line(
+                    tenant_id=partner_tenant_id, partner_name=partner_name, service_type="sports_field",
+                    paid_amount=sum(float(row.total_amount or 0) for row in paid),
+                    pending_amount=sum(float(row.total_amount or 0) for row in pending),
+                    platform_fees=0, operations_paid=len(paid), operations_pending=len(pending),
+                ))
+            elif active_service_type == "tourism_company":
+                reservations = (await db.scalars(select(TourismReservation).where(
+                    TourismReservation.tenant_id == partner_tenant_id,
+                ))).all()
+                paid = [row for row in reservations if row.payment_status == "paid"]
+                pending = [row for row in reservations if row.status not in {"cancelled", "expired"} and row.payment_status != "paid"]
+                # Tourism stores commissions separately; a platform fee snapshot
+                # will be added when its central payment provider is enabled.
+                rows.append(_admin_financial_line(
+                    tenant_id=partner_tenant_id, partner_name=partner_name, service_type="tourism_company",
+                    paid_amount=sum(float(row.amount_paid or row.agreed_amount or 0) for row in paid),
+                    pending_amount=sum(max(0, float(row.agreed_amount or 0) - float(row.amount_paid or 0)) for row in pending),
+                    platform_fees=0, operations_paid=len(paid), operations_pending=len(pending),
+                ))
+
+    summary = {
+        "received": round(sum(row["received"] for row in rows), 2),
+        "accounts_receivable": round(sum(row["accounts_receivable"] for row in rows), 2),
+        "platform_fees_received": round(sum(row["platform_fees_received"] for row in rows), 2),
+        "partner_payable": round(sum(row["partner_payable"] for row in rows), 2),
+    }
+    return {"filters": {"tenant_id": tenant_id, "service_type": service_type}, "summary": summary, "partners": rows}
 
 
 @router.get('/partners')

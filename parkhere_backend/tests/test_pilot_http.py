@@ -23,6 +23,7 @@ from app.modules.users.models.user_model_role_enum import UserRoleEnum
 from app.modules.partners.models import PartnerProfile
 from app.modules.partners.operator_assignment_models import OperatorParkingAssignment, OperatorWorkShift
 from app.modules.partners.work_schedule_models import OperatorScheduleHistory
+from app.modules.partners.permission_profile_models import PartnerPermissionProfile  # noqa: F401
 from app.modules.parkings.models import Parking, ParkingService
 from app.modules.reservations.models import Reservation
 from app.modules.payments.models import PaymentTransaction, PartnerFeeDebt, PartnerFeeSettlement
@@ -132,7 +133,9 @@ class PilotHTTPTests(unittest.IsolatedAsyncioTestCase):
             [term['service_type'] for term in reservation['accepted_terms']],
             ['platform', 'parking', 'car_wash'],
         )
-        intent = await self.request(f'/payments/reservations/{reservation["id"]}/intent', {'method': 'pix'}, user=self.customer)
+        intent = await self.request(f'/payments/reservations/{reservation["id"]}/intent', {
+            'method': 'pix', 'latitude': -13.37, 'longitude': -39.07,
+        }, user=self.customer)
         self.assertEqual(intent['gross_amount'], reservation['final_total'])
         await self.request(f'/payments/{intent["id"]}/confirm', {}, user=self.customer)
         await self.request(f'/reservations/{reservation["id"]}/checkin', {})
@@ -150,7 +153,7 @@ class PilotHTTPTests(unittest.IsolatedAsyncioTestCase):
         }, user=self.customer)
         initial_intent = await self.request(
             f'/payments/reservations/{reservation["id"]}/intent',
-            {'method': 'pix'}, user=self.customer,
+            {'method': 'pix', 'latitude': -13.37, 'longitude': -39.07}, user=self.customer,
         )
         await self.request(
             f'/payments/{initial_intent["id"]}/confirm', {}, user=self.customer,
@@ -174,7 +177,10 @@ class PilotHTTPTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(excess, 0)
         intent = await self.request(
             f'/payments/reservations/{reservation["id"]}/intent',
-            {'method': 'credit_card', 'purpose': 'checkout_excess'},
+            {
+                'method': 'credit_card', 'purpose': 'checkout_excess',
+                'latitude': -13.37, 'longitude': -39.07,
+            },
             user=self.customer,
         )
         self.assertEqual(intent['gross_amount'], excess)

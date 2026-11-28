@@ -127,6 +127,15 @@ e `PUT /admin/platform-fees/{service_type}`. Esses endpoints exigem o papel
 `GET /admin/platform-fees/overview` apresenta indicadores das empresas,
 unidades ativas, usuários e regras dos planos Free/Pro para o painel do admin.
 
+`GET /admin/platform-fees/financial-report?tenant_id=&service_type=` fornece
+ao painel administrativo o consolidado financeiro por parceiro e por serviço.
+Aceita `parking`, `vehicle_rental`, `sports_field` e `tourism_company`; retorna
+`received`, `accounts_receivable`, `platform_fees_received`,
+`partner_payable`, quantidade de operações pagas/pendentes e o mesmo resumo
+consolidado. Valores pendentes nunca são tratados como recebidos ou repassados.
+Um parceiro com mais de um serviço recebe uma linha por serviço, inclusive
+quando o primeiro serviço cadastrado (matriz) é de outro tipo.
+
 ### Gestão administrativa de parceiros, taxas individuais e clientes
 
 Todos os endpoints abaixo exigem `SUPER_ADMIN` e token Bearer.

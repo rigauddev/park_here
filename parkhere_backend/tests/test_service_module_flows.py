@@ -1,0 +1,99 @@
+"""Opt-in end-to-end smoke tests for the non-parking service modules.
+
+Run after the homologation seed:
+``RUN_SERVICE_FLOW_SMOKE=1 python -m unittest tests.test_service_module_flows -v``.
+Rows created here are removed in ``asyncTearDown`` so the manual demo data
+remains clean.  Parking's equivalent HTTP flow lives in ``test_pilot_http``.
+"""
+import json
+import os
+import unittest
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from app.core.config import settings
+from app.modules.rentals.models import RentalCheckin, RentalCheckout, RentalCompany, RentalContract, RentalReservation, RentalVehicle
+from app.modules.rentals.schemas.rental import CheckinCreate, CheckoutCreate, ReservationCreate as RentalReservationCreate
+from app.modules.rentals.services.rental_service import RentalService
+from app.modules.sports_fields.models import SportsField, SportsFieldReservation
+from app.modules.sports_fields.router import SportsPaymentInput, SportsReservationInput, checkin_reservation as sports_checkin, checkout_reservation as sports_checkout, create_reservation as sports_create, pay_reservation as sports_pay
+from app.modules.tourism.models import TourismDeparture, TourismFleetItem, TourismOffer, TourismPaymentIntent, TourismReservation, TourismReservationParticipant, TourismTripStop, TourismUnit, TourismVehicleCheckin
+from app.modules.tourism.router import DepartureCreate, ParticipantCheckinCreate, ReservationCreate as TourismReservationCreate, TripStopCreate, VehicleCheckinCreate, create_departure, create_reservation as tourism_create, finish_departure, pay_reservation as tourism_pay, register_vehicle_checkin, scan_participant_code, update_departure_position
+from app.modules.users.models.user_model import User
+
+
+@unittest.skipUnless(os.getenv("RUN_SERVICE_FLOW_SMOKE") == "1", "Opt-in homologation flow test")
+class ServiceModuleFlows(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
+        self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
+        self.rental_id = self.sports_id = self.tourism_id = self.departure_id = None
+        async with self.sessions() as db:
+            self.customer = await db.scalar(select(User).where(User.email == "cliente@parkhere.test"))
+            self.rental_manager = await db.scalar(select(User).where(User.email == "gestor.locadora@servicehub.test"))
+            self.sports_manager = await db.scalar(select(User).where(User.email == "gestor.esportes@servicehub.test"))
+            self.tourism_manager = await db.scalar(select(User).where(User.email == "gestor.turismo@servicehub.test"))
+        self.assertTrue(all((self.customer, self.rental_manager, self.sports_manager, self.tourism_manager)), "Execute o seed de homologação antes desta suíte")
+
+    async def asyncTearDown(self):
+        async with self.sessions() as db:
+            if self.rental_id:
+                await db.execute(delete(RentalCheckin).where(RentalCheckin.reservation_id == self.rental_id))
+                await db.execute(delete(RentalCheckout).where(RentalCheckout.reservation_id == self.rental_id))
+                await db.execute(delete(RentalContract).where(RentalContract.reservation_id == self.rental_id))
+                await db.execute(delete(RentalReservation).where(RentalReservation.id == self.rental_id))
+            if self.sports_id:
+                await db.execute(delete(SportsFieldReservation).where(SportsFieldReservation.id == self.sports_id))
+            if self.tourism_id:
+                await db.execute(delete(TourismTripStop).where(TourismTripStop.trip_date == self.tour_date))
+                await db.execute(delete(TourismReservationParticipant).where(TourismReservationParticipant.reservation_id == self.tourism_id))
+                await db.execute(delete(TourismPaymentIntent).where(TourismPaymentIntent.reservation_id == self.tourism_id))
+                await db.execute(delete(TourismReservation).where(TourismReservation.id == self.tourism_id))
+            if self.departure_id:
+                await db.execute(delete(TourismVehicleCheckin).where(TourismVehicleCheckin.departure_id == self.departure_id))
+                await db.execute(delete(TourismDeparture).where(TourismDeparture.id == self.departure_id))
+            await db.commit()
+        await self.engine.dispose()
+
+    async def test_rental_sports_and_tourism_lifecycles(self):
+        start = datetime.now(timezone.utc) + timedelta(days=90)
+        async with self.sessions() as db:
+            company = await db.scalar(select(RentalCompany).where(RentalCompany.tenant_id == self.rental_manager.tenant_id, RentalCompany.is_active.is_(True)))
+            vehicle = await db.scalar(select(RentalVehicle).where(RentalVehicle.company_id == company.id, RentalVehicle.status == "available", RentalVehicle.is_active.is_(True)))
+            rental = await RentalService.create_reservation(db, RentalReservationCreate(company_id=company.id, vehicle_id=vehicle.id, start_date=start, end_date=start + timedelta(days=2), terms_accepted=True), self.customer)
+            self.rental_id = rental.id
+            paid = await RentalService.pay_reservation(db, rental.id, "pix", self.customer, "full")
+            self.assertEqual((paid.status, paid.payment_status), ("confirmed", "paid"))
+            await RentalService.checkin(db, CheckinCreate(reservation_id=rental.id, km=100, photos=["left", "right", "front", "rear", "panel"]), self.rental_manager)
+            await RentalService.checkout(db, CheckoutCreate(reservation_id=rental.id, km=110, photos=["left", "right"]), self.rental_manager)
+
+            field = await db.scalar(select(SportsField).where(SportsField.tenant_id == self.sports_manager.tenant_id, SportsField.is_active.is_(True), SportsField.is_blocked.is_(False)))
+            sports = await sports_create(SportsReservationInput(field_id=field.id, starts_at=start + timedelta(days=10), ends_at=start + timedelta(days=10, hours=2)), db, self.customer)
+            self.sports_id = sports["id"]
+            self.assertEqual((await sports_pay(self.sports_id, SportsPaymentInput(method="pix"), db, self.customer))["status"], "confirmed")
+            await sports_checkin(self.sports_id, db, self.sports_manager)
+            self.assertEqual((await sports_checkout(self.sports_id, db, self.sports_manager))["status"], "completed")
+
+            unit = await db.scalar(select(TourismUnit).where(TourismUnit.tenant_id == self.tourism_manager.tenant_id, TourismUnit.is_active.is_(True)))
+            offer = await db.scalar(select(TourismOffer).where(TourismOffer.unit_id == unit.id, TourismOffer.is_active.is_(True)))
+            fleet_id = offer.fleet_id or json.loads(offer.fleet_ids or "[]")[0]
+            fleet = await db.get(TourismFleetItem, fleet_id)
+            departure_at = start + timedelta(days=30)
+            self.tour_date = departure_at.date()
+            departure = await create_departure(DepartureCreate(offer_id=offer.id, departure_at=departure_at, fleet_id=fleet.id, capacity=min(2, fleet.passenger_capacity)), db, self.tourism_manager)
+            self.departure_id = departure["id"]
+            tourism = await tourism_create(TourismReservationCreate(offer_id=offer.id, scheduled_date=departure_at, departure_id=self.departure_id, party_size=1, booking_mode="pay", payment_method="pix", affiliate_code="AF-VAL-001", passengers=[{"name": "Cliente Fluxo", "cpf": "52998224725", "phone": "75999990000", "email": "cliente.fluxo@example.test", "life_vest_requested": True}]), db, self.customer)
+            self.tourism_id = tourism["reservation"]["id"]
+            paid_tourism = await tourism_pay(self.tourism_id, None, db, self.customer)
+            self.assertEqual((paid_tourism["status"], paid_tourism["payment_status"]), ("confirmed", "paid"))
+            await register_vehicle_checkin(self.departure_id, VehicleCheckinCreate(photo_urls=["left", "right", "front", "rear", "panel"], fuel_before_liters=80, fuel_refueled_liters=20, meter_reading=123.4), db, self.tourism_manager)
+            passenger = await db.scalar(select(TourismReservationParticipant).where(TourismReservationParticipant.reservation_id == self.tourism_id))
+            await scan_participant_code(self.departure_id, ParticipantCheckinCreate(participant_code=passenger.checkin_code), db, self.tourism_manager)
+            await update_departure_position(self.departure_id, TripStopCreate(label="Parada de homologação", latitude=-13.36, longitude=-39.05), db, self.tourism_manager)
+            self.assertEqual((await finish_departure(self.departure_id, db, self.tourism_manager))["status"], "completed")
+            reservation = await db.get(TourismReservation, self.tourism_id)
+            self.assertGreater(reservation.affiliate_commission_amount, 0)
+
