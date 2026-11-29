@@ -27,6 +27,7 @@ from app.modules.partners.operator_assignment_models import OperatorParkingAssig
 from app.modules.partners.operator_service_assignment_models import OperatorServiceAssignment
 from app.modules.partners.work_schedule_models import OperatorWorkProfile
 from app.modules.partners.guide_models import GuideParkingLink
+from app.modules.partners.affiliate_models import AffiliateServiceLink
 from app.modules.partners.guide_service_models import GuideService
 from app.modules.partners.permission_profile_models import PartnerPermissionProfile
 from app.modules.payments.models import PartnerPaymentAccount
@@ -151,6 +152,19 @@ async def seed_homologation_valenca():
         db.add(tourism_tenant)
         await db.flush()
 
+        # O lava-jato é um parceiro próprio do hub. A lavagem opcional do
+        # estacionamento continua existindo como serviço adicional, mas não
+        # substitui a unidade e a equipe independentes deste módulo.
+        car_wash_tenant = Tenant(
+            name="ServiceHub Lava-Jato Valença",
+            cnpj="99000111000122",
+            email="gestor.lavajato@servicehub.test",
+            plan=PlanEnum.PRO,
+            status=TenantStatusEnum.ACTIVE,
+        )
+        db.add(car_wash_tenant)
+        await db.flush()
+
         admin = User(
             name="Administrador ParkHere", firt_name="Administrador",
             email="admin@parkhere.test", password_hash=hash_password("123456"),
@@ -260,10 +274,25 @@ async def seed_homologation_valenca():
             phone="75999990401", phone_verified=True, email_verified=True,
             role=UserRoleEnum.OPERATOR, permissions=json.dumps(DEFAULT_OPERATOR_PERMISSIONS),
         )
+        car_wash_manager = User(
+            tenant_id=car_wash_tenant.id, name="Gestor ServiceHub Lava-Jato", firt_name="Gestor",
+            email="gestor.lavajato@servicehub.test", password_hash=hash_password("123456"),
+            phone="75999990500", phone_verified=True, email_verified=True,
+            role=UserRoleEnum.PARTNER_MANAGER,
+        )
+        car_wash_operators = [
+            User(
+                tenant_id=car_wash_tenant.id, name=f"Operador Lava-Jato {index}", firt_name="Operador",
+                email=f"operador{index}.lavajato@servicehub.test", password_hash=hash_password("123456"),
+                phone=f"7599999050{index}", phone_verified=True, email_verified=True,
+                role=UserRoleEnum.OPERATOR, permissions=json.dumps(DEFAULT_OPERATOR_PERMISSIONS),
+            )
+            for index in range(1, 3)
+        ]
         db.add_all([admin, manager, *operators, customer, rental_manager, *rental_operators,
                     hybrid_manager, *hybrid_operators, cotia_manager, cotia_operator, cotia_operator_2,
                     sports_manager, sports_operator, sports_operator_2, tourism_manager,
-                    tourism_operator, *customers])
+                    tourism_operator, car_wash_manager, *car_wash_operators, *customers])
         await db.flush()
 
         parking = Parking(
@@ -298,13 +327,14 @@ async def seed_homologation_valenca():
             parking_id=parking.id, code="car_wash", name="Lava-jato",
             description="Lavagem externa opcional", price=30, is_active=True,
         ))
-        # Lava-jato is a first-class service unit.  Keep the legacy parking
-        # extra above for backward compatibility, but expose the new module
-        # through its own tables and vehicle-size prices.
+        # Lava-jato é unidade de serviço própria, com parceiro/equipe/fila
+        # independentes. O extra legado acima serve apenas para manter a
+        # compatibilidade do estacionamento com uma lavagem opcional.
         car_wash = CarWashUnit(
-            tenant_id=tenant.id, parent_unit_id=parking.id,
+            tenant_id=car_wash_tenant.id,
             name="Lava-jato ServiceHub Valença",
-            address=parking.address, city=parking.city,
+            address="Rua Desembargador Amâncio de Souza, 718, Valença - BA",
+            city=parking.city,
             latitude=parking.lat, longitude=parking.lng,
             operating_hours=parking.operating_hours, is_active=True,
         )
@@ -497,6 +527,14 @@ async def seed_homologation_valenca():
             document_type="cnpj", document_number=tourism_tenant.cnpj,
             registration_status="active", responsible_name=tourism_manager.name,
             city="Valença", latitude=-13.359665, longitude=-39.066831,
+            approval_status="approved",
+        ))
+        db.add(PartnerProfile(
+            tenant_id=car_wash_tenant.id, service_type="car_wash",
+            company_name="ServiceHub Lava-Jato Valença", cnpj=car_wash_tenant.cnpj,
+            document_type="cnpj", document_number=car_wash_tenant.cnpj,
+            registration_status="active", responsible_name=car_wash_manager.name,
+            city="Valença", latitude=-13.3592, longitude=-39.0662,
             approval_status="approved",
         ))
         tourism_unit = TourismUnit(
@@ -921,10 +959,49 @@ async def seed_homologation_valenca():
                 cpf=f"8000000000{index:02d}",
                 phone_verified=True,
                 email_verified=True,
-                role=UserRoleEnum.TOUR_GUIDE,
+                # Affiliate is a partner manager for authentication, but its
+                # PartnerProfile service type drives a separate, non-guide UI.
+                role=UserRoleEnum.PARTNER_MANAGER,
                 requires_shift=False,
             ))
         db.add_all(affiliate_users)
+        await db.flush()
+        # Each affiliate begins with services explicitly approved by their
+        # partners. The generic link avoids treating a referral as a parking
+        # or guide-only relationship.
+        for affiliate in affiliate_users:
+            db.add_all([
+                AffiliateServiceLink(
+                    affiliate_user_id=affiliate.id,
+                    partner_tenant_id=tourism_tenant.id,
+                    service_type="tourism_company",
+                    service_unit_id=tourism_unit.id,
+                    status="approved",
+                    commission_type="percentage",
+                    commission_value="10",
+                    public_slug=f"passeios-valenca-{affiliate.id[:6]}",
+                ),
+                AffiliateServiceLink(
+                    affiliate_user_id=affiliate.id,
+                    partner_tenant_id=tenant.id,
+                    service_type="parking",
+                    service_unit_id=parking.id,
+                    status="approved",
+                    commission_type="percentage",
+                    commission_value="8",
+                    public_slug=f"estacionamento-valenca-{affiliate.id[:6]}",
+                ),
+                AffiliateServiceLink(
+                    affiliate_user_id=affiliate.id,
+                    partner_tenant_id=rental_tenant.id,
+                    service_type="vehicle_rental",
+                    service_unit_id=rental_company.id,
+                    status="approved",
+                    commission_type="percentage",
+                    commission_value="6",
+                    public_slug=f"locadora-valenca-{affiliate.id[:6]}",
+                ),
+            ])
         for operator in operators:
             db.add(OperatorParkingAssignment(operator_id=operator.id, parking_id=parking.id))
             db.add(OperatorWorkProfile(operator_id=operator.id, parking_id=parking.id,
@@ -1124,8 +1201,9 @@ async def seed_homologation_valenca():
         # módulos pagos liberados, para que o QA consiga percorrer o fluxo
         # inteiro sem depender de aprovação manual de entitlement.
         homologation_tenants = [
-            tenant.id, rental_tenant.id, hybrid_tenant.id, cotia_tenant.id, sports_tenant.id, tourism_tenant.id,
+            tenant.id, rental_tenant.id, hybrid_tenant.id, cotia_tenant.id, sports_tenant.id, tourism_tenant.id, car_wash_tenant.id,
             *(guide_tenant.id for guide_tenant in guide_tenants),
+            *(affiliate_tenant.id for affiliate_tenant in affiliate_tenants),
         ]
         for tenant_id in homologation_tenants:
             for feature_key, price in (

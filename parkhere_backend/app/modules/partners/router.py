@@ -32,6 +32,7 @@ from app.modules.parkings.schemas import (
 from app.modules.parkings.service import ParkingManagementService
 from app.modules.partners.models import PartnerProfile
 from app.modules.partners.guide_models import GuideParkingLink, GuideReview
+from app.modules.partners.affiliate_models import AffiliateServiceLink
 from app.modules.partners.guide_service_models import GuideService
 from app.modules.partners.operator_assignment_models import OperatorParkingAssignment, OperatorWorkShift
 from app.modules.partners.operator_service_assignment_models import OperatorServiceAssignment
@@ -61,6 +62,20 @@ from app.modules.users.models.user_model import User
 from app.modules.users.models.user_model_role_enum import UserRoleEnum
 
 router = APIRouter(prefix="/partners", tags=["Partners"])
+
+
+async def _require_affiliate_account(
+    db: AsyncSession, current_user: User
+) -> PartnerProfile:
+    """Guard affiliate-only endpoints without treating affiliates as guides."""
+    profile = await db.scalar(
+        select(PartnerProfile).where(
+            PartnerProfile.tenant_id == current_user.tenant_id
+        )
+    )
+    if profile is None or profile.service_type != "affiliate":
+        raise HTTPException(status_code=403, detail="Affiliate account required")
+    return profile
 
 
 def _parse_financial_range_value(value: str, *, is_end: bool = False) -> datetime:
@@ -1205,6 +1220,106 @@ async def upload_partner_document(
         'document_type': document_type,
         'file_name': safe_name,
         'approval_status': profile.approval_status,
+    }
+
+
+@router.get('/affiliate/links')
+async def list_affiliate_links(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Services explicitly approved for the signed-in affiliate.
+
+    This endpoint intentionally has no guide, shift, parking-map or operation
+    data. It is the compact contract consumed by the affiliate marketplace and
+    public referral page.
+    """
+    profile = await _require_affiliate_account(db, current_user)
+    links = (await db.scalars(
+        select(AffiliateServiceLink)
+        .where(
+            AffiliateServiceLink.affiliate_user_id == current_user.id,
+            AffiliateServiceLink.deleted_at.is_(None),
+        )
+        .order_by(AffiliateServiceLink.created_at.desc())
+    )).all()
+    payload = []
+    for link in links:
+        name = "Serviço parceiro"
+        description = "Serviço disponível para indicação"
+        city = ""
+        image_url = None
+        whatsapp = None
+        if link.service_type == "tourism_company":
+            unit = await db.get(TourismUnit, link.service_unit_id)
+            if unit:
+                name = unit.name
+                description = unit.description or description
+                city = unit.city or ""
+                image_url = unit.logo_url
+                whatsapp = unit.whatsapp_phone
+        elif link.service_type == "parking":
+            parking = await db.get(Parking, link.service_unit_id)
+            if parking:
+                name = parking.name
+                description = "Estacionamento parceiro ServiceHub"
+                city = parking.city
+        elif link.service_type == "vehicle_rental":
+            company = await db.get(RentalCompany, link.service_unit_id)
+            if company:
+                name = company.name
+                description = "Locação de veículos parceira ServiceHub"
+                city = company.city or ""
+                image_url = company.logo_file_url
+        payload.append({
+            "id": link.id,
+            "status": link.status,
+            "service_type": link.service_type,
+            "service_unit_id": link.service_unit_id,
+            "partner_tenant_id": link.partner_tenant_id,
+            "name": name,
+            "description": description,
+            "city": city,
+            "image_url": image_url,
+            "whatsapp_phone": whatsapp,
+            "commission_type": link.commission_type,
+            "commission_value": float(link.commission_value or 0),
+            "affiliate_code": profile.affiliate_code,
+            "reservation_url": f"/services/{link.service_type}/{link.service_unit_id}?affiliate={profile.affiliate_code or ''}",
+        })
+    return payload
+
+
+@router.get('/affiliate/dashboard')
+async def affiliate_dashboard(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    profile = await _require_affiliate_account(db, current_user)
+    approved = int(await db.scalar(select(func.count(AffiliateServiceLink.id)).where(
+        AffiliateServiceLink.affiliate_user_id == current_user.id,
+        AffiliateServiceLink.status == "approved",
+        AffiliateServiceLink.deleted_at.is_(None),
+    )) or 0)
+    # Reservation conversion is currently persisted only by tourism. The API
+    # still returns a stable aggregate shape for the generic affiliate UI.
+    code = profile.affiliate_code or ""
+    converted = int(await db.scalar(select(func.count(TourismReservation.id)).where(
+        TourismReservation.affiliate_code == code,
+        TourismReservation.payment_status == "paid",
+    )) or 0)
+    commission = await db.scalar(select(func.coalesce(func.sum(TourismReservation.affiliate_commission_amount), 0)).where(
+        TourismReservation.affiliate_code == code,
+        TourismReservation.payment_status == "paid",
+    )) or 0
+    return {
+        "affiliate_code": code,
+        "approved_services": approved,
+        "confirmed_reservations": converted,
+        "commission_to_receive": round(float(commission), 2),
+        # Click tracking is introduced with public referral redirects. Keep a
+        # safe, explicit zero instead of inventing a metric in the UI.
+        "link_clicks": 0,
     }
 
 

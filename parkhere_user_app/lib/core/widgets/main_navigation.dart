@@ -25,6 +25,7 @@ import '../theme/app_theme.dart';
 import '../../features/partner_management/pages/parking_dashboard_page.dart';
 import '../../features/partner_management/pages/guide_affiliations_page.dart';
 import '../../features/partner_management/pages/guide_dashboard_page.dart';
+import '../../features/partner_management/pages/affiliate_indications_page.dart';
 import '../../features/partner_management/pages/guide_services_page.dart';
 import '../../features/partner_management/pages/admin_management_page.dart';
 import '../../features/partner_management/pages/partner_shifts_page.dart';
@@ -66,6 +67,7 @@ enum _MainArea {
   sportsOperations,
   tourismManagement,
   tourismReservations,
+  affiliateIndications,
 }
 
 class MainNavigation extends ConsumerStatefulWidget {
@@ -272,8 +274,14 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
     };
   }
 
-  String _appBarTitle(bool isPartner, bool isGuide, bool isAdmin) {
+  String _appBarTitle(
+    bool isPartner,
+    bool isGuide,
+    bool isAffiliate,
+    bool isAdmin,
+  ) {
     if (isAdmin) return 'Gestão ServiceHub';
+    if (isAffiliate) return 'ServiceHub · Afiliado';
     if (isGuide) return 'ServiceHub · Guia';
     if (!isPartner) return 'ServiceHub';
     final serviceName = switch (_primaryPartnerServiceType()) {
@@ -322,14 +330,21 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
     final auth = ref.watch(authProvider);
     final isPartner = auth.isPartnerSession;
     final isPartnerOwner = auth.isPartnerOwner;
-    final isGuide = auth.isTourGuide;
-    final isOperator = auth.isOperator;
-    final isAdmin = auth.role == 'super_admin';
     final partnerProfile = isPartner
         ? ref
               .watch(partnerProfileProvider)
               .maybeWhen(data: (value) => value, orElse: () => null)
         : null;
+    // Affiliate and guide are distinct product roles. Older affiliate seed
+    // users used the technical tour_guide role, so the profile is the source
+    // of truth while those accounts are migrated safely.
+    final isAffiliate =
+        isPartner && partnerProfile?.serviceType == 'affiliate';
+    // The navigation family is shared, but the affiliate branch below has its
+    // own labels/pages and never exposes guide operations.
+    final isGuide = auth.isTourGuide || isAffiliate;
+    final isOperator = auth.isOperator;
+    final isAdmin = auth.role == 'super_admin';
     final serviceUnits =
         partnerProfile?.serviceUnits ?? const <PartnerServiceUnit>[];
     if (isGuide &&
@@ -361,7 +376,7 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       ),
     );
     final topBar = AppBar(
-      title: Text(_appBarTitle(isPartner, isGuide, isAdmin)),
+      title: Text(_appBarTitle(isPartner, isGuide, isAffiliate, isAdmin)),
       automaticallyImplyLeading: false,
       actions: isOperator
           ? [
@@ -404,6 +419,7 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
               isPartner: isPartner,
               isPartnerOwner: isPartnerOwner,
               isGuide: isGuide,
+              isAffiliate: isAffiliate,
               isAdmin: isAdmin,
               isOperator: isOperator,
               operatorHasShiftToday: _operatorHasShiftToday,
@@ -423,6 +439,7 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
         isPartner: isPartner,
         isPartnerOwner: isPartnerOwner,
         isGuide: isGuide,
+        isAffiliate: isAffiliate,
         isAdmin: isAdmin,
         isOperator: isOperator,
         operatorHasShiftToday: _operatorHasShiftToday,
@@ -443,6 +460,7 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
               isPartner: isPartner,
               isPartnerOwner: isPartnerOwner,
               isGuide: isGuide,
+              isAffiliate: isAffiliate,
               isAdmin: isAdmin,
               isOperator: isOperator,
               operatorHasShiftToday: _operatorHasShiftToday,
@@ -601,6 +619,14 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
   ) {
     if (area == _MainArea.help) return const HelpCenterPage();
     if (isAdmin) return AdminManagementPage(initialSection: adminSection);
+    final partnerProfile = ref
+        .read(partnerProfileProvider)
+        .maybeWhen(data: (value) => value, orElse: () => null);
+    if (isPartner && partnerProfile?.serviceType == 'affiliate') {
+      // Affiliates have a dedicated non-operational workspace. They do not
+      // inherit parking, shift, cash-box or guide-service pages.
+      return const AffiliateIndicationsPage();
+    }
     if (isOperator && !operatorHasShiftToday && !_isOperatorAllowedArea(area)) {
       return const PartnerShiftsPage();
     }
@@ -748,6 +774,8 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
         return const TourismOperationsPage();
       case _MainArea.tourismReservations:
         return const TourismServicesPage(managementMode: true, salesMode: true);
+      case _MainArea.affiliateIndications:
+        return const AffiliateIndicationsPage();
     }
   }
 
@@ -837,6 +865,8 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       case _MainArea.tourismManagement:
         return 0;
       case _MainArea.tourismReservations:
+        return 0;
+      case _MainArea.affiliateIndications:
         return 0;
     }
   }
@@ -950,6 +980,7 @@ class _WebMenu extends ConsumerWidget {
   final bool isPartner;
   final bool isPartnerOwner;
   final bool isGuide;
+  final bool isAffiliate;
   final bool isAdmin;
   final bool isOperator;
   final bool operatorHasShiftToday;
@@ -962,6 +993,7 @@ class _WebMenu extends ConsumerWidget {
     required this.isPartner,
     required this.isPartnerOwner,
     required this.isGuide,
+    required this.isAffiliate,
     required this.isAdmin,
     required this.isOperator,
     required this.operatorHasShiftToday,
@@ -1153,19 +1185,37 @@ class _WebMenu extends ConsumerWidget {
               if (!isAdmin && isPartner && isGuide)
                 _MenuCategory(
                   expanded: expanded,
-                  title: 'Navegação',
-                  items: [
-                    _MenuItem(
-                      Icons.local_parking_outlined,
-                      'Estacionamentos',
-                      _MainArea.map,
-                    ),
-                    _MenuItem(
-                      Icons.tour_outlined,
-                      'Meus serviços',
-                      _MainArea.services,
-                    ),
-                  ],
+                  title: isAffiliate ? 'Afiliado' : 'Guia turístico',
+                  items: isAffiliate
+                      ? const [
+                          _MenuItem(
+                            Icons.handshake_outlined,
+                            'Minhas indicações',
+                            _MainArea.affiliateIndications,
+                          ),
+                          _MenuItem(
+                            Icons.storefront_outlined,
+                            'Empresas parceiras',
+                            _MainArea.affiliateIndications,
+                          ),
+                          _MenuItem(
+                            Icons.public_outlined,
+                            'Minha página pública',
+                            _MainArea.affiliateIndications,
+                          ),
+                        ]
+                      : const [
+                          _MenuItem(
+                            Icons.handshake_outlined,
+                            'Minhas indicações',
+                            _MainArea.map,
+                          ),
+                          _MenuItem(
+                            Icons.tour_outlined,
+                            'Meus passeios',
+                            _MainArea.services,
+                          ),
+                        ],
                   selectedArea: selectedArea,
                   onSelected: onSelected,
                 ),
@@ -1402,6 +1452,7 @@ class _MobileDrawer extends StatelessWidget {
   final bool isPartner;
   final bool isPartnerOwner;
   final bool isGuide;
+  final bool isAffiliate;
   final bool isAdmin;
   final bool isOperator;
   final bool operatorHasShiftToday;
@@ -1413,6 +1464,7 @@ class _MobileDrawer extends StatelessWidget {
     required this.isPartner,
     required this.isPartnerOwner,
     required this.isGuide,
+    required this.isAffiliate,
     required this.isAdmin,
     required this.isOperator,
     required this.operatorHasShiftToday,
@@ -1555,14 +1607,34 @@ class _MobileDrawer extends StatelessWidget {
                     ),
                 ] else if (isGuide) ...[
                   ListTile(
-                    leading: const Icon(Icons.local_parking_outlined),
-                    title: const Text('Estacionamentos'),
-                    onTap: () => onSelected(_MainArea.map),
+                    leading: Icon(
+                      isAffiliate
+                          ? Icons.handshake_outlined
+                          : Icons.handshake_outlined,
+                    ),
+                    title: Text(
+                      isAffiliate ? 'Minhas indicações' : 'Minhas indicações',
+                    ),
+                    onTap: () => onSelected(
+                      isAffiliate
+                          ? _MainArea.affiliateIndications
+                          : _MainArea.map,
+                    ),
                   ),
                   ListTile(
-                    leading: const Icon(Icons.tour_outlined),
-                    title: const Text('Meus serviços'),
-                    onTap: () => onSelected(_MainArea.services),
+                    leading: Icon(
+                      isAffiliate
+                          ? Icons.storefront_outlined
+                          : Icons.tour_outlined,
+                    ),
+                    title: Text(
+                      isAffiliate ? 'Empresas parceiras' : 'Meus passeios',
+                    ),
+                    onTap: () => onSelected(
+                      isAffiliate
+                          ? _MainArea.affiliateIndications
+                          : _MainArea.services,
+                    ),
                   ),
                 ] else ...[
                   ListTile(

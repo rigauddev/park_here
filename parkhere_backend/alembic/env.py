@@ -19,6 +19,7 @@ from app.modules.parkings.convenience_models import (
 )
 from app.modules.partners.models import PartnerProfile
 from app.modules.partners.guide_models import GuideParkingLink
+from app.modules.partners.affiliate_models import AffiliateServiceLink
 from app.modules.partners.guide_service_models import GuideService
 from app.modules.partners.document_models import PartnerDocument
 from app.modules.payments.models import PartnerPaymentAccount, PaymentTransaction, PartnerFeeDebt, PartnerFeeSettlement

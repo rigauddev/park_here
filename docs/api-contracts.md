@@ -2078,3 +2078,35 @@ contato abaixo, normalizados no servidor:
 - `phone_is_whatsapp` registra que aquele contato também pode receber as
   comunicações operacionais pelo WhatsApp.
 - CPF/CNPJ aceitam máscara no request e são persistidos apenas como dígitos.
+
+### Afiliados: serviços aprovados e métricas
+
+O perfil `affiliate` é distinto de `tour_guide`: não cria passeios, não usa
+escala, ponto, caixa ou operação de parceiros. A relação de indicação é por
+serviço, nunca pelo tenant do afiliado.
+
+`GET /partners/affiliate/links` retorna somente serviços que foram vinculados
+ao usuário autenticado por `affiliate_service_links`:
+
+```json
+[
+  {
+    "id": "link-uuid",
+    "status": "approved",
+    "service_type": "tourism_company",
+    "service_unit_id": "unit-uuid",
+    "name": "ServiceHub Passeios Valença",
+    "description": "Passeios e experiências turísticas.",
+    "city": "Valença",
+    "commission_type": "percentage",
+    "commission_value": 10,
+    "affiliate_code": "AF-VAL-001",
+    "reservation_url": "/services/tourism_company/unit-uuid?affiliate=AF-VAL-001"
+  }
+]
+```
+
+`GET /partners/affiliate/dashboard` devolve agregados mínimos para a página de
+indicações: `affiliate_code`, `approved_services`,
+`confirmed_reservations`, `commission_to_receive` e `link_clicks`. O endpoint
+não expõe dados operacionais, dados pessoais ou tokens de parceiros.
