@@ -138,6 +138,10 @@ async def create_vehicle(data: VehicleCreate, db: AsyncSession = Depends(get_db)
 async def update_vehicle(vehicle_id: str, data: VehicleUpdate, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     return await RentalService.update_vehicle(db, vehicle_id, data, current_user)
 
+@router.post("/vehicles/{vehicle_id}/inspection-complete", response_model=VehicleOut)
+async def complete_vehicle_inspection(vehicle_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    return await RentalService.complete_vehicle_inspection(db, vehicle_id, current_user)
+
 @router.post("/vehicles/{vehicle_id}/documents/crlv")
 async def upload_crlv(vehicle_id: str, file: UploadFile = File(...), db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     return await RentalService.upload_crlv(db, vehicle_id, file, current_user)

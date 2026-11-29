@@ -223,7 +223,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
           SnackBar(
             content: Text(
               checkout
-                  ? 'Checkout registrado e veículo liberado.'
+                  ? 'Checkout registrado. O veículo aguarda revisão antes de voltar à disponibilidade.'
                   : 'Check-in registrado. Veículo liberado para o cliente.',
             ),
           ),

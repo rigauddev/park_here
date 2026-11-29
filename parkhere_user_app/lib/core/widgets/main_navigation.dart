@@ -14,6 +14,7 @@ import '../../features/partner_management/pages/partner_financial_page.dart';
 import '../../features/partner_management/pages/partner_management_home_page.dart';
 import '../../features/rental/pages/rental_companies_page.dart';
 import '../../features/rental/pages/rental_management_page.dart';
+import '../../features/rental/pages/rental_operations_page.dart';
 import '../../features/rental/pages/rental_reservations_page.dart';
 import '../../features/partner_management/pages/partner_parking_map_page.dart';
 import '../../features/partner_management/pages/partner_reservations_page.dart';
@@ -298,7 +299,9 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
     final units = _partnerServiceUnits();
     switch (_defaultPartnerOperationalArea(reservations: false)) {
       case _MainArea.rentalManagement:
-        return RentalManagementPage(operatorMode: isOperator);
+        return isOperator
+            ? const RentalOperationsPage()
+            : const RentalManagementPage(managementMode: true);
       case _MainArea.tourismManagement:
         return const TourismServicesPage(
           managementMode: true,
@@ -338,8 +341,7 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
     // Affiliate and guide are distinct product roles. Older affiliate seed
     // users used the technical tour_guide role, so the profile is the source
     // of truth while those accounts are migrated safely.
-    final isAffiliate =
-        isPartner && partnerProfile?.serviceType == 'affiliate';
+    final isAffiliate = isPartner && partnerProfile?.serviceType == 'affiliate';
     // The navigation family is shared, but the affiliate branch below has its
     // own labels/pages and never exposes guide operations.
     final isGuide = auth.isTourGuide || isAffiliate;
@@ -644,7 +646,9 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
           }
           switch (_defaultPartnerOperationalArea(reservations: false)) {
             case _MainArea.rentalManagement:
-              return RentalManagementPage(operatorMode: isOperator);
+              return isOperator
+                  ? const RentalOperationsPage()
+                  : const RentalManagementPage(managementMode: true);
             case _MainArea.tourismManagement:
               return const TourismOperationsPage();
             case _MainArea.sportsOperations:
@@ -746,7 +750,9 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       case _MainArea.convenienceProducts:
         return const _ConvenienceEntryPage(pos: false);
       case _MainArea.rentalManagement:
-        return RentalManagementPage(operatorMode: isOperator);
+        return isOperator
+            ? const RentalOperationsPage()
+            : const RentalManagementPage(managementMode: true);
       case _MainArea.rentalReservations:
         return const RentalReservationsPage();
       case _MainArea.customerOrders:

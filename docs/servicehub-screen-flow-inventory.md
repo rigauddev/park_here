@@ -139,6 +139,9 @@ Fonte visual: `exec-c412b66a`.
   Serviços ativos.
 - **Operação:** Reservas de locação → confirmar, liberar veículo, check-in,
   pagamento complementar, checkout, revisão breve e retorno à disponibilidade.
+  A tela **Operação da frota** apresenta agenda de sete dias, filas de retirada
+  e devolução e uma fila explícita de veículos em revisão; a ação de liberar
+  somente aparece após a devolução.
 - **Funcionalidades contratáveis:** Financeiro, Departamento pessoal,
   Dashboard inteligente e Conveniência. Conveniência separa inventário de
   **uso interno** e de **revenda**, inclusive quando importar XML de NF.

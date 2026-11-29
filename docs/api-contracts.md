@@ -1382,6 +1382,16 @@ alterar os dados cadastrais já aprovados do parceiro:
 uma URL autenticada; `GET /rentals/companies/{company_id}/terms/{name}` só é
 acessível ao cliente autenticado ou à equipe autorizada da locadora.
 
+### Revisão após devolução
+
+`POST /rentals/checkout` não volta o veículo diretamente ao catálogo. Depois
+da vistoria de devolução, seu status passa a ser `inspection`.
+
+`POST /rentals/vehicles/{vehicle_id}/inspection-complete` é exclusivo da
+equipe da própria locadora e muda somente veículos em `inspection` para
+`available`. Isso mantém a janela obrigatória de revisão breve, lavagem e
+registro de ocorrência entre duas locações.
+
 ## Comandas do cliente
 
 `GET /customer-assets/convenience-orders` lista as comandas vinculadas ao

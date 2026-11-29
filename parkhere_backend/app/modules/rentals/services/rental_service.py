@@ -970,5 +970,30 @@ class RentalService:
         row = RentalCheckout(reservation_id=reservation.id, timestamp=datetime.now(timezone.utc), km=data.km, photos=data.photos, items=data.items, notes=data.notes, damage_fine=data.damage_fine)
         reservation.status = "completed"; reservation.km_end = data.km
         vehicle = await db.scalar(select(RentalVehicle).where(RentalVehicle.id == reservation.vehicle_id).with_for_update())
-        if vehicle: vehicle.status = "available"
+        # A devolução não libera o veículo imediatamente. A equipe precisa
+        # registrar a conferência breve/limpeza antes de ele voltar ao catálogo.
+        if vehicle: vehicle.status = "inspection"
         db.add(row); await db.commit(); await db.refresh(row); return row
+
+    @staticmethod
+    async def complete_vehicle_inspection(db, vehicle_id, current_user):
+        if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN}:
+            raise HTTPException(status_code=403, detail="Somente a equipe da locadora pode concluir a revisão")
+        row = (await db.execute(
+            select(RentalVehicle, RentalCompany.tenant_id).join(RentalCompany).where(
+                RentalVehicle.id == vehicle_id,
+                RentalCompany.is_active.is_(True),
+            )
+        )).first()
+        vehicle = row[0] if row else None
+        tenant_id = row[1] if row else None
+        if vehicle is None or (
+            current_user.role != UserRoleEnum.SUPER_ADMIN
+            and tenant_id != current_user.tenant_id
+        ):
+            raise HTTPException(status_code=404, detail="Veículo não encontrado")
+        if vehicle.status != "inspection":
+            raise HTTPException(status_code=409, detail="O veículo não está aguardando revisão")
+        vehicle.status = "available"
+        await db.commit(); await db.refresh(vehicle)
+        return vehicle

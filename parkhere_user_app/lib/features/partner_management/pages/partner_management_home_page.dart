@@ -16,11 +16,11 @@ import 'guide_dashboard_page.dart';
 import 'guide_requests_page.dart';
 import 'guide_services_page.dart';
 import 'partner_cash_report_page.dart';
-import 'guide_offer_settings_page.dart';
 import 'partner_feature_access_page.dart';
 import 'parking_convenience_page.dart';
 import 'convenience_pos_page.dart';
 import '../../rental/pages/rental_management_page.dart';
+import '../../rental/pages/rental_operations_page.dart';
 import '../../rental/pages/rental_reservations_page.dart';
 import '../../sports/pages/sports_field_operations_page.dart';
 import '../../tourism/pages/tourism_services_page.dart';
@@ -525,10 +525,7 @@ class _PartnerManagementBody extends StatelessWidget {
               icon: Icons.directions_car_filled_outlined,
               title: 'Operação da frota',
               description: 'Disponibilidade, veículos e vistoria operacional.',
-              onTap: () => _open(
-                context,
-                const RentalManagementPage(operatorMode: true),
-              ),
+              onTap: () => _open(context, const RentalOperationsPage()),
               featureKey: 'rental_management',
             ),
             _ManagementAction(

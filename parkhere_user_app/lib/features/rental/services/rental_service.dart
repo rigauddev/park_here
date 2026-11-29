@@ -267,6 +267,15 @@ class RentalService {
     if (specifications != null) 'specifications': specifications,
   }, token);
 
+  Future<Map<String, dynamic>> completeVehicleInspection({
+    required String vehicleId,
+    required String token,
+  }) => _api.postAuthorized(
+    '/rentals/vehicles/$vehicleId/inspection-complete',
+    const {},
+    token,
+  );
+
   Future<Map<String, dynamic>> uploadCrlv({
     required String vehicleId,
     required String token,
