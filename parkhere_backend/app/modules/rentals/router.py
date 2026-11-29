@@ -18,6 +18,10 @@ async def list_companies(db: AsyncSession = Depends(get_db), current_user: User 
 async def create_company(data: RentalCompanyCreate, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     return await RentalService.create_company(db, data, current_user)
 
+@router.patch("/companies/{company_id}", response_model=RentalCompanyOut)
+async def update_company(company_id: str, data: RentalCompanyUpdate, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    return await RentalService.update_company(db, company_id, data, current_user)
+
 @router.post("/companies/{company_id}/logo")
 async def upload_company_logo(company_id: str, file: UploadFile = File(...), db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     return await RentalService.upload_company_logo(db, company_id, file, current_user)
@@ -26,6 +30,15 @@ async def upload_company_logo(company_id: str, file: UploadFile = File(...), db:
 async def read_company_logo(company_id: str, name: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     path = await RentalService.read_company_logo(db, company_id, name, current_user)
     return FileResponse(path)
+
+@router.post("/companies/{company_id}/terms")
+async def upload_company_terms(company_id: str, file: UploadFile = File(...), db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    return await RentalService.upload_company_terms(db, company_id, file, current_user)
+
+@router.get("/companies/{company_id}/terms/{name}")
+async def read_company_terms(company_id: str, name: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    path = await RentalService.read_company_terms(db, company_id, name, current_user)
+    return FileResponse(path, media_type="application/pdf")
 
 @router.get("/companies/{company_id}/vehicles", response_model=list[VehicleOut])
 async def list_vehicles(company_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):

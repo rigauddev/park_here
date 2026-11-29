@@ -1358,6 +1358,30 @@ relatório legado exclusivo de estacionamento na aba financeira.
 
 # Locação de veículos (ServiceHub)
 
+## Configuração comercial da locadora
+
+`PATCH /rentals/companies/{company_id}` é restrito ao gestor da locadora ou
+administrador da plataforma. Ele atualiza somente as regras do serviço, sem
+alterar os dados cadastrais já aprovados do parceiro:
+
+```json
+{
+  "operating_hours": {"monday": {"open": "08:00", "close": "18:00", "enabled": true}},
+  "settings": {
+    "reservation_fee_mode": "percentage",
+    "reservation_fee_value": 50,
+    "refund_deadline_hours": 72,
+    "after_deadline_policy": "credit_70",
+    "basic_protection_required": true
+  }
+}
+```
+
+`RentalCompanyOut` passa a retornar `settings` e `terms_file_url`.
+`POST /rentals/companies/{company_id}/terms` recebe PDF de até 15 MB e retorna
+uma URL autenticada; `GET /rentals/companies/{company_id}/terms/{name}` só é
+acessível ao cliente autenticado ou à equipe autorizada da locadora.
+
 ## Comandas do cliente
 
 `GET /customer-assets/convenience-orders` lista as comandas vinculadas ao

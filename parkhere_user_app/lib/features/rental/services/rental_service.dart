@@ -47,6 +47,28 @@ class RentalService {
     bytes,
   );
 
+  Future<Map<String, dynamic>> updateCompany({
+    required String companyId,
+    required String token,
+    Map<String, dynamic>? operatingHours,
+    Map<String, dynamic>? settings,
+  }) => _api.patchAuthorized('/rentals/companies/$companyId', {
+    if (operatingHours != null) 'operating_hours': operatingHours,
+    if (settings != null) 'settings': settings,
+  }, token);
+
+  Future<Map<String, dynamic>> uploadCompanyTerms({
+    required String companyId,
+    required String token,
+    required String fileName,
+    required List<int> bytes,
+  }) => _api.uploadAuthorizedFile(
+    '/rentals/companies/$companyId/terms',
+    token,
+    fileName,
+    bytes,
+  );
+
   Future<List<Map<String, dynamic>>> vehicles(
     String companyId,
     String token,

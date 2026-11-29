@@ -1,3 +1,5 @@
+import json
+
 from sqlalchemy import Boolean, Column, Float, ForeignKey, String, Text
 from sqlalchemy.orm import relationship
 from app.db.base import BaseModel
@@ -25,5 +27,19 @@ class RentalCompany(BaseModel):
     logo_file_url = Column(String(500), nullable=True)
     # JSON object keyed by weekday; shared operating-hours contract for all modules.
     operating_hours = Column(Text, nullable=True)
+    # Configuration owned by the rental service.  Keeping it on the service
+    # unit avoids leaking rental-only rules into the generic partner profile.
+    settings_json = Column(Text, nullable=True)
+    terms_file_url = Column(String(500), nullable=True)
     is_active = Column(Boolean, default=True, nullable=False)
     vehicles = relationship("RentalVehicle", back_populates="company")
+
+    @property
+    def settings(self):
+        if not self.settings_json:
+            return {}
+        try:
+            value = json.loads(self.settings_json)
+        except (TypeError, ValueError):
+            return {}
+        return value if isinstance(value, dict) else {}

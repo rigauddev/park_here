@@ -530,6 +530,19 @@ class RentalService:
         db.add(company); await db.commit(); await db.refresh(company); return company
 
     @staticmethod
+    async def update_company(db, company_id, data, current_user):
+        company = await RentalService.company(db, company_id, current_user)
+        if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN} or company.tenant_id != current_user.tenant_id:
+            raise HTTPException(status_code=403, detail="Somente o gestor pode configurar a locadora")
+        changes = data.model_dump(exclude_unset=True)
+        if "operating_hours" in changes:
+            company.operating_hours = json.dumps(changes["operating_hours"] or {})
+        if "settings" in changes:
+            company.settings_json = json.dumps(changes["settings"] or {})
+        await db.commit(); await db.refresh(company)
+        return company
+
+    @staticmethod
     async def upload_company_logo(db, company_id, file, current_user):
         company = await RentalService.company(db, company_id, current_user)
         if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN} or company.tenant_id != current_user.tenant_id:
@@ -558,6 +571,35 @@ class RentalService:
         path = Path(os.getenv('RENTAL_DOCUMENTS_DIR', '/app/storage/rental_documents')) / name
         if not path.exists():
             raise HTTPException(status_code=404, detail='Arquivo da logo não encontrado')
+        return path
+
+    @staticmethod
+    async def upload_company_terms(db, company_id, file, current_user):
+        company = await RentalService.company(db, company_id, current_user)
+        if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN} or company.tenant_id != current_user.tenant_id:
+            raise HTTPException(status_code=403, detail="Sem permissão para alterar os termos")
+        suffix = Path(file.filename or "").suffix.lower()
+        if suffix != ".pdf":
+            raise HTTPException(status_code=415, detail="Os termos devem ser enviados em PDF")
+        content = await file.read()
+        if len(content) > 15 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="O arquivo deve ter no máximo 15 MB")
+        folder = Path(os.getenv("RENTAL_DOCUMENTS_DIR", "/app/storage/rental_documents"))
+        folder.mkdir(parents=True, exist_ok=True)
+        name = f"{company.id}-terms-{uuid4().hex}.pdf"
+        (folder / name).write_bytes(content)
+        company.terms_file_url = f"/rentals/companies/{company.id}/terms/{name}"
+        await db.commit(); await db.refresh(company)
+        return {"terms_file_url": company.terms_file_url}
+
+    @staticmethod
+    async def read_company_terms(db, company_id, name, current_user):
+        company = await RentalService.company(db, company_id, current_user)
+        if not company.terms_file_url or not company.terms_file_url.endswith("/" + name):
+            raise HTTPException(status_code=404, detail="Termos não encontrados")
+        path = Path(os.getenv("RENTAL_DOCUMENTS_DIR", "/app/storage/rental_documents")) / name
+        if not path.exists():
+            raise HTTPException(status_code=404, detail="Arquivo de termos não encontrado")
         return path
 
     @staticmethod

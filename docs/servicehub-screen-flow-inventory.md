@@ -98,6 +98,51 @@ flowchart LR
 
 Fonte documental: `docs/rental-flow.md`.
 
+### Fluxo de criação e ativação de uma locadora
+
+O cadastro base do parceiro **não é duplicado**. A etapa abaixo é exibida no
+primeiro acesso aprovado ao serviço `vehicle_rental`, ou posteriormente pelo
+gestor em **Gestão do serviço → Configurar locadora**.
+
+```mermaid
+flowchart TD
+  A[Cadastro do parceiro existente] --> B[Validação de e-mail e documentos]
+  B --> C{Aprovação administrativa}
+  C -->|Pendente| D[Tela de análise documental]
+  C -->|Aprovado| E[Primeiro login do gestor]
+  E --> F[Dados do serviço: identidade e endereço já cadastrados]
+  F --> G[Horários e disponibilidade]
+  G --> H[Reserva e cancelamento: taxa fixa ou percentual, reembolso]
+  H --> I[Proteções e acessórios]
+  I --> J[Termos em PDF e publicação]
+  J --> K[Frota: grupos, veículos, documentos e manutenção]
+  K --> L[Catálogo público de veículos]
+  L --> M[Reservas e operação: pagamento, retirada, vistoria, devolução]
+```
+
+### Tela aprovada: Configuração da locadora
+
+Fonte visual: `exec-c412b66a`.
+
+| Etapa | Persistência | Responsável | Resultado |
+| --- | --- | --- | --- |
+| Dados do serviço | dados do serviço criado no cadastro parceiro | gestor | não cria outra empresa |
+| Horários e disponibilidade | `rental_companies.operating_hours` | gestor | consulta de períodos disponíveis respeita agenda e 3h de revisão/limpeza |
+| Reserva e cancelamento | `rental_companies.settings_json`; taxa por plano | gestor | taxa fixa/percentual e política informada ao cliente |
+| Proteções e acessórios | proteções nos planos; acessórios em `rental_items` | gestor | básica obrigatória; opcionais agregados à diária |
+| Termos e publicação | PDF protegido por locadora | gestor | cliente lê antes de aceitar a reserva |
+
+### Navegação da locadora
+
+- **Gestão do parceiro:** Painel, Dados da empresa, Equipe e acessos.
+- **Serviços:** nome da locadora → Configurar locadora, Gestão da frota,
+  Serviços ativos.
+- **Operação:** Reservas de locação → confirmar, liberar veículo, check-in,
+  pagamento complementar, checkout, revisão breve e retorno à disponibilidade.
+- **Funcionalidades contratáveis:** Financeiro, Departamento pessoal,
+  Dashboard inteligente e Conveniência. Conveniência separa inventário de
+  **uso interno** e de **revenda**, inclusive quando importar XML de NF.
+
 ```mermaid
 flowchart TD
   Setup[Gestor configura serviço] --> Fleet[Frota, grupos, tarifas, proteção, acessórios, termos]

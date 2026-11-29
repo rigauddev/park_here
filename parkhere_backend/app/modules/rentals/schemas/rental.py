@@ -26,6 +26,8 @@ class RentalCompanyOut(RentalCompanyCreate):
     is_active: bool
     service_type: str
     unit_kind: str
+    settings: dict[str, Any] = Field(default_factory=dict)
+    terms_file_url: str | None = None
 
     @field_validator("operating_hours", mode="before")
     @classmethod
@@ -38,6 +40,23 @@ class RentalCompanyOut(RentalCompanyCreate):
             except json.JSONDecodeError:
                 return {}
         return value if isinstance(value, dict) else {}
+
+    @field_validator("settings", mode="before")
+    @classmethod
+    def normalize_settings(cls, value):
+        if value in (None, ""):
+            return {}
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except json.JSONDecodeError:
+                return {}
+        return value if isinstance(value, dict) else {}
+
+
+class RentalCompanyUpdate(BaseModel):
+    operating_hours: dict[str, Any] | None = None
+    settings: dict[str, Any] | None = None
 
 class VehicleCreate(BaseModel):
     company_id: str

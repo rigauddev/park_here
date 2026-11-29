@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/services/local_storage_service.dart';
 import '../services/rental_service.dart';
+import 'rental_configuration_page.dart';
 import 'rental_reservations_page.dart';
 
 /// Modelos mais comuns para acelerar o cadastro. O catálogo remoto continua
@@ -799,6 +800,22 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
                       },
                     ),
                   ),
+                  if (widget.managementMode)
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final changed = await Navigator.of(context).push<bool>(
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                RentalConfigurationPage(company: _selected!),
+                          ),
+                        );
+                        if (changed == true && mounted) {
+                          setState(() => _future = _load());
+                        }
+                      },
+                      icon: const Icon(Icons.tune_outlined),
+                      label: const Text('Configurar locadora'),
+                    ),
                 ],
               ),
               const SizedBox(height: 22),
