@@ -33,12 +33,19 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
       _service.groups(companyId, token),
       _service.plans(companyId, token),
       _service.items(companyId, token),
+      _service.companies(token),
     ]);
+    final companies = results[4];
+    final configuredCompany = companies.cast<Map<String, dynamic>?>().firstWhere(
+      (item) => item?['id']?.toString() == companyId,
+      orElse: () => null,
+    );
     return _RentalPageData(
       vehicles: results[0],
       groups: results[1],
       plans: results[2],
       items: results[3],
+      company: configuredCompany ?? widget.company,
     );
   }
 
@@ -241,18 +248,11 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
       lastDate: DateTime.now().add(const Duration(days: 365)),
     );
     if (picked == null || !mounted) return;
-    final pickup = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.now(),
-      helpText: 'Horário de retirada',
-    );
-    if (pickup == null || !mounted) return;
-    final returned = await showTimePicker(
-      context: context,
-      initialTime: pickup,
-      helpText: 'Horário de devolução',
-    );
-    if (returned == null || !mounted) return;
+    // A seleção inicial serve apenas para filtrar a frota. Horários fazem
+    // parte da reserva do veículo escolhido, para não antecipar decisões e
+    // tornar a busca em desktop e celular desnecessariamente longa.
+    const pickup = TimeOfDay(hour: 9, minute: 0);
+    const returned = TimeOfDay(hour: 9, minute: 0);
     final start = DateTime(
       picked.start.year,
       picked.start.month,
@@ -286,7 +286,7 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
       setState(() {
         _filteredVehicles = available;
         _periodLabel =
-            '${_dateTime(start, TimeOfDay(hour: pickup.hour, minute: pickup.minute))} até ${_dateTime(end, TimeOfDay(hour: returned.hour, minute: returned.minute))}';
+            '${_date(start)} até ${_date(end)}';
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -317,8 +317,12 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
           item?['group_id'] == null,
       orElse: () => null,
     );
+    final companySettings =
+        (data.company['settings'] as Map<String, dynamic>?) ?? const {};
     final configuredProtections =
-        ((plan?['protection_options'] as List<dynamic>?) ?? const [])
+        ((companySettings['protection_options'] as List<dynamic>?) ??
+                (plan?['protection_options'] as List<dynamic>?) ??
+                const [])
             .whereType<Map<String, dynamic>>()
             .toList();
     final protections = configuredProtections.isEmpty
@@ -334,8 +338,11 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
         : configuredProtections;
     String protectionCode = 'basic';
     final reservationFeeMode =
-        plan?['reservation_fee_mode']?.toString() ?? 'percentage';
+        companySettings['reservation_fee_mode']?.toString() ??
+        plan?['reservation_fee_mode']?.toString() ??
+        'percentage';
     final configuredReservationFee =
+        (companySettings['reservation_fee_value'] as num?)?.toDouble() ??
         (plan?['reservation_fee_value'] as num?)?.toDouble() ??
         (plan?['reservation_fee_percent'] as num?)?.toDouble() ??
         0;
@@ -992,6 +999,13 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
               'A partir de R\$ ${price?.toStringAsFixed(2) ?? '0,00'} / dia',
               style: const TextStyle(fontWeight: FontWeight.w700),
             ),
+            const SizedBox(height: 8),
+            FilledButton.icon(
+              onPressed: () =>
+                  _showReservationDialog(data, initialVehicle: first),
+              icon: const Icon(Icons.calendar_month_outlined),
+              label: const Text('Reservar veículo disponível'),
+            ),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -1057,9 +1071,11 @@ class _RentalPageData {
   final List<Map<String, dynamic>> groups;
   final List<Map<String, dynamic>> plans;
   final List<Map<String, dynamic>> items;
+  final Map<String, dynamic> company;
 
   const _RentalPageData({
     required this.vehicles,
+    required this.company,
     this.groups = const [],
     this.plans = const [],
     this.items = const [],
