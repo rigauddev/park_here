@@ -915,10 +915,27 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                           }
                         } catch (error) {
                           if (context.mounted) {
+                            final selected = customerResults
+                                .where(
+                                  (customer) =>
+                                      customer['id']?.toString() == value,
+                                )
+                                .toList();
+                            if (selected.isNotEmpty) {
+                              setDialogState(
+                                () => selectedCustomerProfile = {
+                                  ...selected.first,
+                                  'user_id': value,
+                                  'has_cnh_document': false,
+                                  'has_cnh_back_document': false,
+                                  'cnh_document_is_pdf': false,
+                                },
+                              );
+                            }
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
+                              const SnackBar(
                                 content: Text(
-                                  'Não foi possível carregar o cadastro de locação: $error',
+                                  'Este cliente ainda não possui cadastro de locação. Complete a CNH para continuar.',
                                 ),
                               ),
                             );

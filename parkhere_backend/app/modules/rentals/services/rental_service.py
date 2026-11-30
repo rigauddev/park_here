@@ -664,9 +664,8 @@ class RentalService:
         Documents remain behind their own authenticated file endpoints; this
         payload only tells the operator whether the required files exist.
         """
-        company, _ = await RentalService._customer_profile_for_company(
-            db, company_id, customer_id, current_user
-        )
+        company = await RentalService.company(db, company_id, current_user)
+        await RentalService._require_company_access(db, company, current_user)
         customer = await db.scalar(
             select(User).where(
                 User.id == customer_id,
