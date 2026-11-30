@@ -2166,7 +2166,9 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
               onPressed: () => Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => const TourismOperationsPage(),
+                  builder: (_) => TourismOperationsPage(
+                    unitId: _selected?['id']?.toString(),
+                  ),
                 ),
               ),
               icon: const Icon(Icons.event_note_outlined),

@@ -187,11 +187,15 @@ class _PartnerManagementBody extends StatelessWidget {
           PartnerServiceHubMode.management => TourismServicesPage(
             managementMode: !isOperator,
             salesMode: isOperator,
+            initialUnitId: unit.id,
           ),
-          PartnerServiceHubMode.operations => const TourismOperationsPage(),
-          PartnerServiceHubMode.reservations => const TourismServicesPage(
+          PartnerServiceHubMode.operations => TourismOperationsPage(
+            unitId: unit.id,
+          ),
+          PartnerServiceHubMode.reservations => TourismServicesPage(
             managementMode: true,
             salesMode: true,
+            initialUnitId: unit.id,
           ),
         });
       case 'sports_field':

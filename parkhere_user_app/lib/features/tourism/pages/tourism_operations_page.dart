@@ -11,7 +11,9 @@ import '../../../core/services/location_service.dart';
 import '../../partner_management/pages/barcode_scanner_page.dart';
 
 class TourismOperationsPage extends StatefulWidget {
-  const TourismOperationsPage({super.key});
+  final String? unitId;
+
+  const TourismOperationsPage({super.key, this.unitId});
   @override
   State<TourismOperationsPage> createState() => _TourismOperationsPageState();
 }
@@ -30,10 +32,16 @@ class _TourismOperationsPageState extends State<TourismOperationsPage> {
   Future<List<Map<String, dynamic>>> _load() async {
     final token = (await LocalStorageService().getTokens())['access'];
     if (token == null) throw Exception('Sessão expirada.');
-    return (await _api.getAuthorized(
+    final reservations = (await _api.getAuthorized(
       '/tourism/reservations',
       token,
     )).cast<Map<String, dynamic>>();
+    if (widget.unitId == null) return reservations;
+    return reservations
+        .where(
+          (reservation) => reservation['unit_id']?.toString() == widget.unitId,
+        )
+        .toList();
   }
 
   void _refresh() => setState(() => _future = _load());
