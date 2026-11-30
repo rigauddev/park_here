@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:image_picker/image_picker.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 
 import '../../../core/services/local_storage_service.dart';
 import '../services/rental_service.dart';
@@ -266,7 +268,10 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                   try {
                     await _service.acceptContract(
                       reservationId: reservationId,
-                      role: 'customer',
+                      // A equipe só registra o aceite da locadora. O aceite
+                      // do cliente permanece vinculado à sessão do cliente,
+                      // preservando a evidência de assinatura digital.
+                      role: 'partner',
                       token: token,
                     );
                     if (dialogContext.mounted) Navigator.pop(dialogContext);
@@ -286,8 +291,13 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                     }
                   }
                 },
-                child: const Text('Aceitar contrato'),
+                child: const Text('Registrar aceite da locadora'),
               ),
+            OutlinedButton.icon(
+              onPressed: () => _printOrShareContract(contract, reservationId),
+              icon: const Icon(Icons.print_outlined),
+              label: const Text('Imprimir ou compartilhar'),
+            ),
           ],
         ),
       );
@@ -300,6 +310,34 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
         );
       }
     }
+  }
+
+  Future<void> _printOrShareContract(
+    Map<String, dynamic> contract,
+    String reservationId,
+  ) async {
+    final document = pw.Document();
+    final number = _reservationNumber({'id': reservationId});
+    document.addPage(
+      pw.MultiPage(
+        build: (_) => [
+          pw.Text(
+            'Contrato de locação · $number',
+            style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
+          ),
+          pw.SizedBox(height: 16),
+          pw.Text(
+            contract['terms_text']?.toString() ?? 'Termos não informados.',
+          ),
+          pw.SizedBox(height: 24),
+          pw.Text('Documento gerado pelo ServiceHub.'),
+        ],
+      ),
+    );
+    await Printing.sharePdf(
+      bytes: await document.save(),
+      filename: 'contrato-locacao-$number.pdf',
+    );
   }
 
   @override
