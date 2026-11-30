@@ -23,8 +23,15 @@ class RentalReservationsPage extends StatefulWidget {
 class _ReservationProgressItem extends StatelessWidget {
   final String number;
   final String label;
+  final bool completed;
+  final bool active;
 
-  const _ReservationProgressItem({required this.number, required this.label});
+  const _ReservationProgressItem({
+    required this.number,
+    required this.label,
+    this.completed = false,
+    this.active = false,
+  });
 
   @override
   Widget build(BuildContext context) => Column(
@@ -32,10 +39,16 @@ class _ReservationProgressItem extends StatelessWidget {
     children: [
       CircleAvatar(
         radius: 14,
-        backgroundColor: Theme.of(context).colorScheme.primary,
-        foregroundColor: Theme.of(context).colorScheme.onPrimary,
+        backgroundColor: completed
+            ? Colors.green
+            : active
+            ? Theme.of(context).colorScheme.primary
+            : Theme.of(context).colorScheme.surfaceContainerHighest,
+        foregroundColor: completed || active
+            ? Theme.of(context).colorScheme.onPrimary
+            : Theme.of(context).colorScheme.onSurfaceVariant,
         child: Text(
-          number,
+          completed ? '✓' : number,
           style: const TextStyle(fontWeight: FontWeight.w800),
         ),
       ),
@@ -587,6 +600,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     String? availabilityError;
     String? createdReservationId;
     Map<String, dynamic>? createdReservation;
+    var activeStep = 1;
     bool hasCompleteDocuments(Map<String, dynamic>? profile) {
       if (profile == null || profile['has_cnh_document'] != true) return false;
       return profile['cnh_document_is_pdf'] == true ||
@@ -649,7 +663,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Nova reserva assistida'),
+          title: Text('Nova reserva assistida · Etapa $activeStep de 6'),
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 640),
             child: SingleChildScrollView(
@@ -657,360 +671,372 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _assistantProgress(context),
+                  _assistantProgress(context, activeStep),
                   const SizedBox(height: 16),
                   Text(
                     'Defina o período, localize o cliente, escolha um veículo disponível e registre o pagamento para liberar a retirada.',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 12),
-                  if (companies.isNotEmpty) ...[
+                  if (activeStep == 1) ...[
+                    if (companies.isNotEmpty) ...[
+                      _reservationStepCard(
+                        context,
+                        title: 'Locadora responsável',
+                        icon: Icons.apartment_outlined,
+                        child: DropdownButtonFormField<String>(
+                          isExpanded: true,
+                          value: companyId,
+                          decoration: const InputDecoration(
+                            labelText: 'Escolha a locadora',
+                          ),
+                          items: companies
+                              .map(
+                                (company) => DropdownMenuItem(
+                                  value: company['id']?.toString(),
+                                  child: Text(
+                                    _text(company['name']),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (value) => setDialogState(() {
+                            companyId = value;
+                            vehicleId = null;
+                            selectedVehicle = null;
+                            vehicles = [];
+                            availabilityError = null;
+                          }),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     _reservationStepCard(
                       context,
-                      title: 'Locadora responsável',
-                      icon: Icons.apartment_outlined,
-                      child: DropdownButtonFormField<String>(
-                        isExpanded: true,
-                        value: companyId,
-                        decoration: const InputDecoration(
-                          labelText: 'Escolha a locadora',
+                      title: '1. Período da locação',
+                      icon: Icons.calendar_month_outlined,
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.date_range_outlined),
+                        label: Text(
+                          period == null
+                              ? 'Selecionar retirada e devolução'
+                              : '${period!.start.day.toString().padLeft(2, '0')}/${period!.start.month.toString().padLeft(2, '0')} ${pickupTime?.format(context) ?? '--:--'} → ${period!.end.day.toString().padLeft(2, '0')}/${period!.end.month.toString().padLeft(2, '0')} ${returnTime?.format(context) ?? '--:--'}',
                         ),
-                        items: companies
+                        onPressed: () async {
+                          if (companyId == null || companyId!.isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Escolha a locadora antes de informar o período.',
+                                ),
+                              ),
+                            );
+                            return;
+                          }
+                          final selected = await showDateRangePicker(
+                            context: context,
+                            firstDate: DateTime.now(),
+                            lastDate: DateTime.now().add(
+                              const Duration(days: 365),
+                            ),
+                            initialDateRange: period,
+                          );
+                          if (selected == null || !context.mounted) return;
+                          final pickup = await showTimePicker(
+                            context: context,
+                            initialTime:
+                                pickupTime ??
+                                const TimeOfDay(hour: 9, minute: 0),
+                            helpText: 'Hora de retirada',
+                          );
+                          if (pickup == null || !context.mounted) return;
+                          final returned = await showTimePicker(
+                            context: context,
+                            initialTime: returnTime ?? pickup,
+                            helpText: 'Hora de devolução',
+                          );
+                          if (returned == null || !context.mounted) return;
+                          final start = DateTime(
+                            selected.start.year,
+                            selected.start.month,
+                            selected.start.day,
+                            pickup.hour,
+                            pickup.minute,
+                          );
+                          final end = DateTime(
+                            selected.end.year,
+                            selected.end.month,
+                            selected.end.day,
+                            returned.hour,
+                            returned.minute,
+                          );
+                          if (!end.isAfter(start)) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'A devolução deve ser posterior à retirada.',
+                                ),
+                              ),
+                            );
+                            return;
+                          }
+                          setDialogState(() {
+                            period = selected;
+                            pickupTime = pickup;
+                            returnTime = returned;
+                          });
+                          await loadAvailability(
+                            selected,
+                            pickup,
+                            returned,
+                            setDialogState,
+                          );
+                        },
+                      ),
+                    ),
+                    if (loadingAvailability)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 12),
+                        child: LinearProgressIndicator(),
+                      )
+                    else if (period != null && availabilityError != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          'Não foi possível consultar a disponibilidade: $availabilityError',
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      )
+                    else if (period != null && vehicles.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 8),
+                        child: Text('Nenhum veículo livre neste período.'),
+                      ),
+                  ],
+                  if (activeStep == 2) ...[
+                    const SizedBox(height: 16),
+                    const Divider(),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: customerQuery,
+                      decoration: InputDecoration(
+                        labelText:
+                            'Buscar cliente por nome, CPF, e-mail ou telefone',
+                        suffixIcon: searching
+                            ? const Padding(
+                                padding: EdgeInsets.all(12),
+                                child: SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
+                              )
+                            : IconButton(
+                                tooltip: 'Buscar cliente',
+                                icon: const Icon(Icons.search),
+                                onPressed: () async {
+                                  if (customerQuery.text.trim().length < 3) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Informe ao menos 3 caracteres.',
+                                        ),
+                                      ),
+                                    );
+                                    return;
+                                  }
+                                  setDialogState(() => searching = true);
+                                  try {
+                                    final rows = await _service.searchCustomers(
+                                      query: customerQuery.text.trim(),
+                                      token: token,
+                                    );
+                                    if (context.mounted) {
+                                      setDialogState(
+                                        () => customerResults = rows,
+                                      );
+                                    }
+                                  } catch (error) {
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            'Busca indisponível: $error',
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                  } finally {
+                                    if (context.mounted) {
+                                      setDialogState(() => searching = false);
+                                    }
+                                  }
+                                },
+                              ),
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        icon: const Icon(Icons.person_add_alt_1_outlined),
+                        label: const Text('Cadastrar novo cliente'),
+                        onPressed: companyId == null
+                            ? null
+                            : () async {
+                                final registered =
+                                    await _showCustomerRegistrationDialog(
+                                      companyId: companyId!,
+                                      token: token,
+                                    );
+                                if (registered == null || !context.mounted)
+                                  return;
+                                setDialogState(() {
+                                  customerId = registered['user_id']
+                                      ?.toString();
+                                  selectedCustomerProfile = registered;
+                                  customerResults = [
+                                    {
+                                      'id': customerId,
+                                      'name': registered['name'],
+                                      'cpf': registered['cpf'],
+                                      'email': registered['email'],
+                                    },
+                                  ];
+                                });
+                              },
+                      ),
+                    ),
+                    if (customerResults.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        initialValue: customerId,
+                        decoration: const InputDecoration(
+                          labelText: 'Cliente da reserva',
+                        ),
+                        items: customerResults
                             .map(
-                              (company) => DropdownMenuItem(
-                                value: company['id']?.toString(),
+                              (customer) => DropdownMenuItem(
+                                value: customer['id']?.toString(),
                                 child: Text(
-                                  _text(company['name']),
+                                  '${_text(customer['name'])} · ${_text(customer['cpf'] ?? customer['email'])}',
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                             )
                             .toList(),
-                        onChanged: (value) => setDialogState(() {
-                          companyId = value;
-                          vehicleId = null;
-                          selectedVehicle = null;
-                          vehicles = [];
-                          availabilityError = null;
-                        }),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  _reservationStepCard(
-                    context,
-                    title: '1. Período da locação',
-                    icon: Icons.calendar_month_outlined,
-                    child: OutlinedButton.icon(
-                      icon: const Icon(Icons.date_range_outlined),
-                      label: Text(
-                        period == null
-                            ? 'Selecionar retirada e devolução'
-                            : '${period!.start.day.toString().padLeft(2, '0')}/${period!.start.month.toString().padLeft(2, '0')} ${pickupTime?.format(context) ?? '--:--'} → ${period!.end.day.toString().padLeft(2, '0')}/${period!.end.month.toString().padLeft(2, '0')} ${returnTime?.format(context) ?? '--:--'}',
-                      ),
-                      onPressed: () async {
-                        if (companyId == null || companyId!.isEmpty) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Escolha a locadora antes de informar o período.',
-                              ),
-                            ),
-                          );
-                          return;
-                        }
-                        final selected = await showDateRangePicker(
-                          context: context,
-                          firstDate: DateTime.now(),
-                          lastDate: DateTime.now().add(
-                            const Duration(days: 365),
-                          ),
-                          initialDateRange: period,
-                        );
-                        if (selected == null || !context.mounted) return;
-                        final pickup = await showTimePicker(
-                          context: context,
-                          initialTime:
-                              pickupTime ?? const TimeOfDay(hour: 9, minute: 0),
-                          helpText: 'Hora de retirada',
-                        );
-                        if (pickup == null || !context.mounted) return;
-                        final returned = await showTimePicker(
-                          context: context,
-                          initialTime: returnTime ?? pickup,
-                          helpText: 'Hora de devolução',
-                        );
-                        if (returned == null || !context.mounted) return;
-                        final start = DateTime(
-                          selected.start.year,
-                          selected.start.month,
-                          selected.start.day,
-                          pickup.hour,
-                          pickup.minute,
-                        );
-                        final end = DateTime(
-                          selected.end.year,
-                          selected.end.month,
-                          selected.end.day,
-                          returned.hour,
-                          returned.minute,
-                        );
-                        if (!end.isAfter(start)) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'A devolução deve ser posterior à retirada.',
-                              ),
-                            ),
-                          );
-                          return;
-                        }
-                        setDialogState(() {
-                          period = selected;
-                          pickupTime = pickup;
-                          returnTime = returned;
-                        });
-                        await loadAvailability(
-                          selected,
-                          pickup,
-                          returned,
-                          setDialogState,
-                        );
-                      },
-                    ),
-                  ),
-                  if (loadingAvailability)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 12),
-                      child: LinearProgressIndicator(),
-                    )
-                  else if (period != null && availabilityError != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        'Não foi possível consultar a disponibilidade: $availabilityError',
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                      ),
-                    )
-                  else if (period != null && vehicles.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 8),
-                      child: Text('Nenhum veículo livre neste período.'),
-                    ),
-                  const SizedBox(height: 16),
-                  const Divider(),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: customerQuery,
-                    decoration: InputDecoration(
-                      labelText:
-                          'Buscar cliente por nome, CPF, e-mail ou telefone',
-                      suffixIcon: searching
-                          ? const Padding(
-                              padding: EdgeInsets.all(12),
-                              child: SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              ),
-                            )
-                          : IconButton(
-                              tooltip: 'Buscar cliente',
-                              icon: const Icon(Icons.search),
-                              onPressed: () async {
-                                if (customerQuery.text.trim().length < 3) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text(
-                                        'Informe ao menos 3 caracteres.',
-                                      ),
-                                    ),
-                                  );
-                                  return;
-                                }
-                                setDialogState(() => searching = true);
-                                try {
-                                  final rows = await _service.searchCustomers(
-                                    query: customerQuery.text.trim(),
-                                    token: token,
-                                  );
-                                  if (context.mounted) {
-                                    setDialogState(
-                                      () => customerResults = rows,
-                                    );
-                                  }
-                                } catch (error) {
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          'Busca indisponível: $error',
-                                        ),
-                                      ),
-                                    );
-                                  }
-                                } finally {
-                                  if (context.mounted) {
-                                    setDialogState(() => searching = false);
-                                  }
-                                }
-                              },
-                            ),
-                    ),
-                  ),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      icon: const Icon(Icons.person_add_alt_1_outlined),
-                      label: const Text('Cadastrar novo cliente'),
-                      onPressed: companyId == null
-                          ? null
-                          : () async {
-                              final registered =
-                                  await _showCustomerRegistrationDialog(
-                                    companyId: companyId!,
-                                    token: token,
-                                  );
-                              if (registered == null || !context.mounted)
-                                return;
-                              setDialogState(() {
-                                customerId = registered['user_id']?.toString();
-                                selectedCustomerProfile = registered;
-                                customerResults = [
-                                  {
-                                    'id': customerId,
-                                    'name': registered['name'],
-                                    'cpf': registered['cpf'],
-                                    'email': registered['email'],
+                        onChanged: (value) async {
+                          setDialogState(() {
+                            customerId = value;
+                            selectedCustomerProfile = null;
+                          });
+                          if (value == null || companyId == null) return;
+                          try {
+                            final profile = await _service.customerProfile(
+                              companyId: companyId!,
+                              customerId: value,
+                              token: token,
+                            );
+                            if (context.mounted) {
+                              setDialogState(
+                                () => selectedCustomerProfile = profile,
+                              );
+                            }
+                          } catch (error) {
+                            if (context.mounted) {
+                              final selected = customerResults
+                                  .where(
+                                    (customer) =>
+                                        customer['id']?.toString() == value,
+                                  )
+                                  .toList();
+                              if (selected.isNotEmpty) {
+                                setDialogState(
+                                  () => selectedCustomerProfile = {
+                                    ...selected.first,
+                                    'user_id': value,
+                                    'has_cnh_document': false,
+                                    'has_cnh_back_document': false,
+                                    'cnh_document_is_pdf': false,
                                   },
-                                ];
-                              });
-                            },
-                    ),
-                  ),
-                  if (customerResults.isNotEmpty) ...[
-                    const SizedBox(height: 8),
+                                );
+                              }
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Este cliente ainda não possui cadastro de locação. Complete a CNH para continuar.',
+                                  ),
+                                ),
+                              );
+                            }
+                          }
+                        },
+                      ),
+                      if (selectedCustomerProfile != null) ...[
+                        const SizedBox(height: 10),
+                        _customerProfileSummary(
+                          context,
+                          profile: selectedCustomerProfile!,
+                          companyId: companyId!,
+                          customerId: customerId!,
+                          token: token,
+                          onComplete: () async {
+                            final updated =
+                                await _showCustomerRegistrationDialog(
+                                  companyId: companyId!,
+                                  token: token,
+                                  initialCustomer: selectedCustomerProfile,
+                                );
+                            if (updated != null && context.mounted) {
+                              setDialogState(
+                                () => selectedCustomerProfile = updated,
+                              );
+                            }
+                          },
+                        ),
+                      ],
+                    ],
+                  ],
+                  if (activeStep == 3) ...[
+                    const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
                       isExpanded: true,
-                      initialValue: customerId,
+                      initialValue: vehicleId,
                       decoration: const InputDecoration(
-                        labelText: 'Cliente da reserva',
+                        labelText: 'Veículo disponível',
                       ),
-                      items: customerResults
+                      items: vehicles
                           .map(
-                            (customer) => DropdownMenuItem(
-                              value: customer['id']?.toString(),
+                            (vehicle) => DropdownMenuItem(
+                              value: vehicle['id']?.toString(),
                               child: Text(
-                                '${_text(customer['name'])} · ${_text(customer['cpf'] ?? customer['email'])}',
+                                '${_text(vehicle['brand'])} ${_text(vehicle['model'])} · ${_text(vehicle['plate'])}',
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           )
                           .toList(),
-                      onChanged: (value) async {
-                        setDialogState(() {
-                          customerId = value;
-                          selectedCustomerProfile = null;
-                        });
-                        if (value == null || companyId == null) return;
-                        try {
-                          final profile = await _service.customerProfile(
-                            companyId: companyId!,
-                            customerId: value,
-                            token: token,
-                          );
-                          if (context.mounted) {
-                            setDialogState(
-                              () => selectedCustomerProfile = profile,
-                            );
-                          }
-                        } catch (error) {
-                          if (context.mounted) {
-                            final selected = customerResults
-                                .where(
-                                  (customer) =>
-                                      customer['id']?.toString() == value,
-                                )
-                                .toList();
-                            if (selected.isNotEmpty) {
-                              setDialogState(
-                                () => selectedCustomerProfile = {
-                                  ...selected.first,
-                                  'user_id': value,
-                                  'has_cnh_document': false,
-                                  'has_cnh_back_document': false,
-                                  'cnh_document_is_pdf': false,
-                                },
-                              );
-                            }
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Este cliente ainda não possui cadastro de locação. Complete a CNH para continuar.',
-                                ),
-                              ),
-                            );
+                      onChanged: (value) => setDialogState(() {
+                        vehicleId = value;
+                        selectedVehicle = null;
+                        for (final vehicle in vehicles) {
+                          if (vehicle['id']?.toString() == value) {
+                            selectedVehicle = vehicle;
+                            break;
                           }
                         }
-                      },
+                      }),
                     ),
-                    if (selectedCustomerProfile != null) ...[
-                      const SizedBox(height: 10),
-                      _customerProfileSummary(
-                        context,
-                        profile: selectedCustomerProfile!,
-                        companyId: companyId!,
-                        customerId: customerId!,
-                        token: token,
-                        onComplete: () async {
-                          final updated = await _showCustomerRegistrationDialog(
-                            companyId: companyId!,
-                            token: token,
-                            initialCustomer: selectedCustomerProfile,
-                          );
-                          if (updated != null && context.mounted) {
-                            setDialogState(
-                              () => selectedCustomerProfile = updated,
-                            );
-                          }
-                        },
-                      ),
-                    ],
                   ],
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    isExpanded: true,
-                    initialValue: vehicleId,
-                    decoration: const InputDecoration(
-                      labelText: 'Veículo disponível',
-                    ),
-                    items: vehicles
-                        .map(
-                          (vehicle) => DropdownMenuItem(
-                            value: vehicle['id']?.toString(),
-                            child: Text(
-                              '${_text(vehicle['brand'])} ${_text(vehicle['model'])} · ${_text(vehicle['plate'])}',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (value) => setDialogState(() {
-                      vehicleId = value;
-                      selectedVehicle = null;
-                      for (final vehicle in vehicles) {
-                        if (vehicle['id']?.toString() == value) {
-                          selectedVehicle = vehicle;
-                          break;
-                        }
-                      }
-                    }),
-                  ),
-                  if (period != null &&
+                  if (activeStep == 4 &&
+                      period != null &&
                       customerId != null &&
                       selectedCustomerProfile != null &&
                       vehicleId != null) ...[
@@ -1038,59 +1064,88 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
               onPressed: () => Navigator.pop(dialogContext, false),
               child: const Text('Cancelar'),
             ),
+            if (activeStep > 1)
+              OutlinedButton(
+                onPressed: () => setDialogState(() => activeStep -= 1),
+                child: const Text('Voltar'),
+              ),
             FilledButton(
-              onPressed:
-                  companyId == null ||
-                      customerId == null ||
-                      !hasCompleteDocuments(selectedCustomerProfile) ||
-                      vehicleId == null ||
-                      period == null ||
-                      pickupTime == null ||
-                      returnTime == null
-                  ? null
-                  : () async {
-                      try {
-                        final start = DateTime(
-                          period!.start.year,
-                          period!.start.month,
-                          period!.start.day,
-                          pickupTime!.hour,
-                          pickupTime!.minute,
-                        );
-                        final end = DateTime(
-                          period!.end.year,
-                          period!.end.month,
-                          period!.end.day,
-                          returnTime!.hour,
-                          returnTime!.minute,
-                        );
-                        createdReservation = await _service.reserve(
-                          companyId: companyId!,
-                          vehicleId: vehicleId!,
-                          customerUserId: customerId,
-                          start: start,
-                          end: end,
-                          token: token,
-                          termsAccepted: true,
-                        );
-                        createdReservationId = createdReservation?['id']
-                            ?.toString();
-                        if (dialogContext.mounted) {
-                          Navigator.pop(dialogContext, true);
-                        }
-                      } catch (error) {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                'Não foi possível criar a reserva: $error',
-                              ),
-                            ),
-                          );
-                        }
-                      }
-                    },
-              child: const Text('Avançar para pagamento'),
+              onPressed: () async {
+                final hasPeriod =
+                    companyId != null &&
+                    period != null &&
+                    pickupTime != null &&
+                    returnTime != null;
+                if (activeStep == 1) {
+                  if (!hasPeriod) return;
+                  setDialogState(() => activeStep = 2);
+                  return;
+                }
+                if (activeStep == 2) {
+                  if (customerId == null ||
+                      !hasCompleteDocuments(selectedCustomerProfile)) {
+                    return;
+                  }
+                  setDialogState(() => activeStep = 3);
+                  return;
+                }
+                if (activeStep == 3) {
+                  if (vehicleId == null) return;
+                  setDialogState(() => activeStep = 4);
+                  return;
+                }
+                if (!hasPeriod ||
+                    customerId == null ||
+                    !hasCompleteDocuments(selectedCustomerProfile) ||
+                    vehicleId == null) {
+                  return;
+                }
+                try {
+                  final start = DateTime(
+                    period!.start.year,
+                    period!.start.month,
+                    period!.start.day,
+                    pickupTime!.hour,
+                    pickupTime!.minute,
+                  );
+                  final end = DateTime(
+                    period!.end.year,
+                    period!.end.month,
+                    period!.end.day,
+                    returnTime!.hour,
+                    returnTime!.minute,
+                  );
+                  createdReservation = await _service.reserve(
+                    companyId: companyId!,
+                    vehicleId: vehicleId!,
+                    customerUserId: customerId,
+                    start: start,
+                    end: end,
+                    token: token,
+                    termsAccepted: true,
+                  );
+                  createdReservationId = createdReservation?['id']?.toString();
+                  if (dialogContext.mounted) {
+                    Navigator.pop(dialogContext, true);
+                  }
+                } catch (error) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'Não foi possível criar a reserva: $error',
+                        ),
+                      ),
+                    );
+                  }
+                }
+              },
+              child: Text(switch (activeStep) {
+                1 => 'Próximo: cliente e CNH',
+                2 => 'Próximo: veículo',
+                3 => 'Ver resumo',
+                _ => 'Avançar para pagamento',
+              }),
             ),
           ],
         ),
@@ -1587,24 +1642,54 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     return PlatformFile(name: image.name, size: bytes.length, bytes: bytes);
   }
 
-  Widget _assistantProgress(BuildContext context) => SingleChildScrollView(
-    scrollDirection: Axis.horizontal,
-    child: Row(
-      children: const [
-        _ReservationProgressItem(number: '1', label: 'Período'),
-        SizedBox(width: 20, child: Divider()),
-        _ReservationProgressItem(number: '2', label: 'Cliente e CNH'),
-        SizedBox(width: 20, child: Divider()),
-        _ReservationProgressItem(number: '3', label: 'Veículo'),
-        SizedBox(width: 20, child: Divider()),
-        _ReservationProgressItem(number: '4', label: 'Resumo'),
-        SizedBox(width: 20, child: Divider()),
-        _ReservationProgressItem(number: '5', label: 'Pagamento'),
-        SizedBox(width: 20, child: Divider()),
-        _ReservationProgressItem(number: '6', label: 'Contrato e retirada'),
-      ],
-    ),
-  );
+  Widget _assistantProgress(BuildContext context, int activeStep) =>
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            _ReservationProgressItem(
+              number: '1',
+              label: 'Período',
+              completed: activeStep > 1,
+              active: activeStep == 1,
+            ),
+            SizedBox(width: 20, child: Divider()),
+            _ReservationProgressItem(
+              number: '2',
+              label: 'Cliente e CNH',
+              completed: activeStep > 2,
+              active: activeStep == 2,
+            ),
+            SizedBox(width: 20, child: Divider()),
+            _ReservationProgressItem(
+              number: '3',
+              label: 'Veículo',
+              completed: activeStep > 3,
+              active: activeStep == 3,
+            ),
+            SizedBox(width: 20, child: Divider()),
+            _ReservationProgressItem(
+              number: '4',
+              label: 'Resumo',
+              completed: activeStep > 4,
+              active: activeStep == 4,
+            ),
+            SizedBox(width: 20, child: Divider()),
+            _ReservationProgressItem(
+              number: '5',
+              label: 'Pagamento',
+              completed: activeStep > 5,
+              active: activeStep == 5,
+            ),
+            SizedBox(width: 20, child: Divider()),
+            _ReservationProgressItem(
+              number: '6',
+              label: 'Contrato e retirada',
+              active: activeStep == 6,
+            ),
+          ],
+        ),
+      );
 
   Widget _reservationStepCard(
     BuildContext context, {
