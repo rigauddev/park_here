@@ -177,15 +177,22 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
                     value: _selectedPeriod == null
                         ? 'Escolha a data e a hora'
                         : _dateTime(_selectedPeriod!.start, _pickupTime),
+                    onTap: _loadingAvailability
+                        ? null
+                        : () => _selectPickup(data),
                   ),
-                  _periodField(
-                    context,
-                    icon: Icons.logout_outlined,
-                    title: 'Devolução',
-                    value: _selectedPeriod == null
-                        ? 'Escolha a data e a hora'
-                        : _dateTime(_selectedPeriod!.end, _returnTime),
-                  ),
+                  if (!compact || _pickupTime != null)
+                    _periodField(
+                      context,
+                      icon: Icons.logout_outlined,
+                      title: 'Devolução',
+                      value: _returnTime == null
+                          ? 'Escolha a data e a hora'
+                          : _dateTime(_selectedPeriod!.end, _returnTime),
+                      onTap: _pickupTime == null || _loadingAvailability
+                          ? null
+                          : () => _selectReturnAndSearch(data),
+                    ),
                 ];
                 return Wrap(
                   spacing: 12,
@@ -201,9 +208,17 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
                     FilledButton.icon(
                       onPressed: _loadingAvailability
                           ? null
-                          : () => _showPeriodFilter(data),
+                          : _pickupTime == null
+                          ? () => _selectPickup(data)
+                          : () => _selectReturnAndSearch(data),
                       icon: const Icon(Icons.search),
-                      label: const Text('Buscar veículos'),
+                      label: Text(
+                        _pickupTime == null
+                            ? 'Informar retirada'
+                            : _returnTime == null
+                            ? 'Informar devolução'
+                            : 'Atualizar veículos',
+                      ),
                     ),
                   ],
                 );
@@ -227,67 +242,101 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
     required IconData icon,
     required String title,
     required String value,
-  }) => DecoratedBox(
-    decoration: BoxDecoration(
-      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+    required VoidCallback? onTap,
+  }) => Material(
+    color: Colors.transparent,
+    child: InkWell(
+      onTap: onTap,
       borderRadius: BorderRadius.circular(12),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: Row(
-        children: [
-          Icon(icon, color: Theme.of(context).colorScheme.primary),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: Theme.of(context).textTheme.labelMedium),
-                const SizedBox(height: 2),
-                Text(value, overflow: TextOverflow.ellipsis),
-              ],
-            ),
+      child: Ink(
+        decoration: BoxDecoration(
+          border: Border.all(
+            color: Theme.of(context).colorScheme.outlineVariant,
           ),
-        ],
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Icon(icon, color: Theme.of(context).colorScheme.primary),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: Theme.of(context).textTheme.labelMedium),
+                    const SizedBox(height: 2),
+                    Text(value, overflow: TextOverflow.ellipsis),
+                  ],
+                ),
+              ),
+              const Icon(Icons.edit_calendar_outlined, size: 18),
+            ],
+          ),
+        ),
       ),
     ),
   );
 
-  Future<void> _showPeriodFilter(_RentalPageData data) async {
-    final token = (await LocalStorageService().getTokens())['access'];
-    if (token == null || !mounted) return;
-    final picked = await showDateRangePicker(
+  Future<void> _selectPickup(_RentalPageData data) async {
+    final date = await showDatePicker(
       context: context,
       firstDate: DateTime.now(),
       lastDate: DateTime.now().add(const Duration(days: 365)),
-      initialDateRange: _selectedPeriod,
+      initialDate: _selectedPeriod?.start ?? DateTime.now(),
+      helpText: 'Data de retirada',
     );
-    if (picked == null || !mounted) return;
-    final pickup = await showTimePicker(
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(
       context: context,
       initialTime: _pickupTime ?? const TimeOfDay(hour: 9, minute: 0),
-      helpText: 'Horário de retirada',
+      helpText: 'Hora de retirada',
     );
-    if (pickup == null || !mounted) return;
-    final returned = await showTimePicker(
+    if (time == null || !mounted) return;
+    setState(() {
+      _selectedPeriod = DateTimeRange(start: date, end: date);
+      _pickupTime = time;
+      _returnTime = null;
+      _filteredVehicles = null;
+      _periodLabel = null;
+    });
+  }
+
+  Future<void> _selectReturnAndSearch(_RentalPageData data) async {
+    final pickupDate = _selectedPeriod?.start;
+    final pickupTime = _pickupTime;
+    if (pickupDate == null || pickupTime == null) {
+      await _selectPickup(data);
+      return;
+    }
+    final date = await showDatePicker(
       context: context,
-      initialTime: _returnTime ?? pickup,
-      helpText: 'Horário de devolução',
+      firstDate: pickupDate,
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+      initialDate: _selectedPeriod?.end ?? pickupDate,
+      helpText: 'Data de devolução',
     );
-    if (returned == null || !mounted) return;
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: _returnTime ?? pickupTime,
+      helpText: 'Hora de devolução',
+    );
+    if (time == null || !mounted) return;
     final start = DateTime(
-      picked.start.year,
-      picked.start.month,
-      picked.start.day,
-      pickup.hour,
-      pickup.minute,
+      pickupDate.year,
+      pickupDate.month,
+      pickupDate.day,
+      pickupTime.hour,
+      pickupTime.minute,
     );
     final end = DateTime(
-      picked.end.year,
-      picked.end.month,
-      picked.end.day,
-      returned.hour,
-      returned.minute,
+      date.year,
+      date.month,
+      date.day,
+      time.hour,
+      time.minute,
     );
     if (!end.isAfter(start)) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -297,6 +346,36 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
       );
       return;
     }
+    await _searchAvailability(
+      data,
+      period: DateTimeRange(start: pickupDate, end: date),
+      pickup: pickupTime,
+      returned: time,
+    );
+  }
+
+  Future<void> _searchAvailability(
+    _RentalPageData data, {
+    required DateTimeRange period,
+    required TimeOfDay pickup,
+    required TimeOfDay returned,
+  }) async {
+    final token = (await LocalStorageService().getTokens())['access'];
+    if (token == null || !mounted) return;
+    final start = DateTime(
+      period.start.year,
+      period.start.month,
+      period.start.day,
+      pickup.hour,
+      pickup.minute,
+    );
+    final end = DateTime(
+      period.end.year,
+      period.end.month,
+      period.end.day,
+      returned.hour,
+      returned.minute,
+    );
     setState(() => _loadingAvailability = true);
     try {
       final available = await _service.availableVehicles(
@@ -308,19 +387,12 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
       if (!mounted) return;
       setState(() {
         _filteredVehicles = available;
-        _selectedPeriod = picked;
+        _selectedPeriod = period;
         _pickupTime = pickup;
         _returnTime = returned;
         _periodLabel =
-            '${_dateTime(picked.start, pickup)} até ${_dateTime(picked.end, returned)}';
+            '${_dateTime(period.start, pickup)} até ${_dateTime(period.end, returned)}';
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '${available.length} veículo(s) disponível(is). Selecione um para reservar.',
-          ),
-        ),
-      );
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -330,7 +402,9 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
         );
       }
     } finally {
-      if (mounted) setState(() => _loadingAvailability = false);
+      if (mounted) {
+        setState(() => _loadingAvailability = false);
+      }
     }
   }
 
@@ -990,24 +1064,16 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
               const SizedBox(height: 14),
               FilledButton(
                 onPressed: () async {
-                  if (_selectedPeriod == null ||
-                      _pickupTime == null ||
-                      _returnTime == null) {
-                    await _showPeriodFilter(data);
-                    return;
-                  }
                   if (!context.mounted) return;
                   await _showReservationDialog(
                     data,
                     initialVehicle: vehicle,
-                    initialRange: _selectedPeriod,
-                    initialPickupTime: _pickupTime,
+                    initialRange: _returnTime == null ? null : _selectedPeriod,
+                    initialPickupTime: _returnTime == null ? null : _pickupTime,
                     initialReturnTime: _returnTime,
                   );
                 },
-                child: Text(
-                  _selectedPeriod == null ? 'Informar período' : 'Reservar',
-                ),
+                child: const Text('Reservar'),
               ),
               Align(
                 alignment: Alignment.center,

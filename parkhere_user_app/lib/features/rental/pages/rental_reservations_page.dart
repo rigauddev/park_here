@@ -20,6 +20,31 @@ class RentalReservationsPage extends StatefulWidget {
   State<RentalReservationsPage> createState() => _RentalReservationsPageState();
 }
 
+class _ReservationProgressItem extends StatelessWidget {
+  final String number;
+  final String label;
+
+  const _ReservationProgressItem({required this.number, required this.label});
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      CircleAvatar(
+        radius: 14,
+        backgroundColor: Theme.of(context).colorScheme.primary,
+        foregroundColor: Theme.of(context).colorScheme.onPrimary,
+        child: Text(
+          number,
+          style: const TextStyle(fontWeight: FontWeight.w800),
+        ),
+      ),
+      const SizedBox(height: 4),
+      Text(label, style: Theme.of(context).textTheme.labelSmall),
+    ],
+  );
+}
+
 class _RentalReservationsPageState extends State<RentalReservationsPage> {
   final _service = RentalService();
   final Map<String, Uint8List> _previewBytes = {};
@@ -425,6 +450,8 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     var vehicles = <Map<String, dynamic>>[];
     final customerQuery = TextEditingController();
     DateTimeRange? period;
+    TimeOfDay? pickupTime;
+    TimeOfDay? returnTime;
     String? customerId;
     String? vehicleId;
     var customerResults = <Map<String, dynamic>>[];
@@ -436,20 +463,24 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     Map<String, dynamic>? createdReservation;
     Future<void> loadAvailability(
       DateTimeRange selected,
+      TimeOfDay pickup,
+      TimeOfDay returned,
       StateSetter setDialogState,
     ) async {
       final start = DateTime(
         selected.start.year,
         selected.start.month,
         selected.start.day,
-        9,
+        pickup.hour,
+        pickup.minute,
       );
       final end = DateTime(
         selected.end.year,
         selected.end.month,
         selected.end.day,
-        9,
-      ).add(const Duration(days: 1));
+        returned.hour,
+        returned.minute,
+      );
       setDialogState(() {
         loadingAvailability = true;
         availabilityError = null;
@@ -485,30 +516,84 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  _assistantProgress(context),
+                  const SizedBox(height: 16),
                   Text(
-                    '1. Escolha o período para consultar a agenda. 2. Selecione um veículo livre. 3. Vincule o cliente.',
+                    'Defina o período, encontre ou cadastre o cliente e escolha somente veículos livres na agenda.',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.date_range_outlined),
-                    label: Text(
-                      period == null
-                          ? 'Selecionar período da locação'
-                          : '${period!.start.day.toString().padLeft(2, '0')}/${period!.start.month.toString().padLeft(2, '0')}/${period!.start.year} → ${period!.end.day.toString().padLeft(2, '0')}/${period!.end.month.toString().padLeft(2, '0')}/${period!.end.year}',
+                  _reservationStepCard(
+                    context,
+                    title: '1. Período da locação',
+                    icon: Icons.calendar_month_outlined,
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.date_range_outlined),
+                      label: Text(
+                        period == null
+                            ? 'Selecionar retirada e devolução'
+                            : '${period!.start.day.toString().padLeft(2, '0')}/${period!.start.month.toString().padLeft(2, '0')} ${pickupTime?.format(context) ?? '--:--'} → ${period!.end.day.toString().padLeft(2, '0')}/${period!.end.month.toString().padLeft(2, '0')} ${returnTime?.format(context) ?? '--:--'}',
+                      ),
+                      onPressed: () async {
+                        final selected = await showDateRangePicker(
+                          context: context,
+                          firstDate: DateTime.now(),
+                          lastDate: DateTime.now().add(
+                            const Duration(days: 365),
+                          ),
+                          initialDateRange: period,
+                        );
+                        if (selected == null || !context.mounted) return;
+                        final pickup = await showTimePicker(
+                          context: context,
+                          initialTime:
+                              pickupTime ?? const TimeOfDay(hour: 9, minute: 0),
+                          helpText: 'Hora de retirada',
+                        );
+                        if (pickup == null || !context.mounted) return;
+                        final returned = await showTimePicker(
+                          context: context,
+                          initialTime: returnTime ?? pickup,
+                          helpText: 'Hora de devolução',
+                        );
+                        if (returned == null || !context.mounted) return;
+                        final start = DateTime(
+                          selected.start.year,
+                          selected.start.month,
+                          selected.start.day,
+                          pickup.hour,
+                          pickup.minute,
+                        );
+                        final end = DateTime(
+                          selected.end.year,
+                          selected.end.month,
+                          selected.end.day,
+                          returned.hour,
+                          returned.minute,
+                        );
+                        if (!end.isAfter(start)) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'A devolução deve ser posterior à retirada.',
+                              ),
+                            ),
+                          );
+                          return;
+                        }
+                        setDialogState(() {
+                          period = selected;
+                          pickupTime = pickup;
+                          returnTime = returned;
+                        });
+                        await loadAvailability(
+                          selected,
+                          pickup,
+                          returned,
+                          setDialogState,
+                        );
+                      },
                     ),
-                    onPressed: () async {
-                      final selected = await showDateRangePicker(
-                        context: context,
-                        firstDate: DateTime.now(),
-                        lastDate: DateTime.now().add(const Duration(days: 365)),
-                        initialDateRange: period,
-                      );
-                      if (selected != null && context.mounted) {
-                        setDialogState(() => period = selected);
-                        await loadAvailability(selected, setDialogState);
-                      }
-                    },
                   ),
                   if (loadingAvailability)
                     const Padding(
@@ -689,6 +774,8 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                   customerId == null ||
                       vehicleId == null ||
                       period == null ||
+                      pickupTime == null ||
+                      returnTime == null ||
                       !termsRecorded
                   ? null
                   : () async {
@@ -697,14 +784,16 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                           period!.start.year,
                           period!.start.month,
                           period!.start.day,
-                          9,
+                          pickupTime!.hour,
+                          pickupTime!.minute,
                         );
                         final end = DateTime(
                           period!.end.year,
                           period!.end.month,
                           period!.end.day,
-                          9,
-                        ).add(const Duration(days: 1));
+                          returnTime!.hour,
+                          returnTime!.minute,
+                        );
                         createdReservation = await _service.reserve(
                           companyId: companyId,
                           vehicleId: vehicleId!,
@@ -765,7 +854,6 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     final email = TextEditingController();
     final phone = TextEditingController();
     final cnhNumber = TextEditingController();
-    XFile? liveFace;
     PlatformFile? cnhFile;
     var consent = false;
     var saving = false;
@@ -784,7 +872,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const Text(
-                      'Informe os dados reais do condutor. A foto é capturada agora pela câmera e será usada somente como evidência operacional; o MVP não realiza reconhecimento facial.',
+                      'Informe os dados reais do condutor. A evidência fotográfica será registrada na vistoria de retirada, pelo operador, junto das fotos obrigatórias do veículo.',
                     ),
                     const SizedBox(height: 12),
                     TextFormField(
@@ -854,31 +942,6 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                       onPressed: saving
                           ? null
                           : () async {
-                              final photo = await ImagePicker().pickImage(
-                                source: ImageSource.camera,
-                                imageQuality: 78,
-                                maxWidth: 1280,
-                              );
-                              if (photo != null && context.mounted) {
-                                setDialogState(() => liveFace = photo);
-                              }
-                            },
-                      icon: Icon(
-                        liveFace == null
-                            ? Icons.camera_front_outlined
-                            : Icons.check_circle,
-                      ),
-                      label: Text(
-                        liveFace == null
-                            ? 'Capturar foto do rosto agora'
-                            : 'Foto do rosto capturada',
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      onPressed: saving
-                          ? null
-                          : () async {
                               final result = await FilePicker.platform
                                   .pickFiles(
                                     type: FileType.custom,
@@ -918,10 +981,10 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                           : (value) =>
                                 setDialogState(() => consent = value ?? false),
                       title: const Text(
-                        'Cliente consentiu com a captura da foto',
+                        'Cliente consentiu com a vistoria de retirada',
                       ),
                       subtitle: const Text(
-                        'Finalidade: cadastro, segurança operacional e execução da locação. Sem reconhecimento facial automático.',
+                        'A vistoria registra fotos do veículo e evidências necessárias para a execução da locação. Sem reconhecimento facial automático.',
                       ),
                     ),
                   ],
@@ -939,13 +1002,11 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                   ? null
                   : () async {
                       if (!(formKey.currentState?.validate() ?? false)) return;
-                      if (liveFace == null ||
-                          cnhFile?.bytes == null ||
-                          !consent) {
+                      if (cnhFile?.bytes == null || !consent) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
                             content: Text(
-                              'Capture a foto, anexe a CNH e registre o consentimento.',
+                              'Anexe a CNH e registre o consentimento.',
                             ),
                           ),
                         );
@@ -967,13 +1028,6 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                         if (customerId == null) {
                           throw Exception('Cadastro sem identificador');
                         }
-                        await _service.uploadCustomerLiveFace(
-                          companyId: companyId,
-                          customerId: customerId,
-                          token: token,
-                          fileName: liveFace!.name,
-                          bytes: await liveFace!.readAsBytes(),
-                        );
                         await _service.uploadCustomerCnh(
                           companyId: companyId,
                           customerId: customerId,
@@ -1007,6 +1061,47 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
       ),
     );
   }
+
+  Widget _assistantProgress(BuildContext context) => Row(
+    children: const [
+      _ReservationProgressItem(number: '1', label: 'Período'),
+      Expanded(child: Divider()),
+      _ReservationProgressItem(number: '2', label: 'Cliente'),
+      Expanded(child: Divider()),
+      _ReservationProgressItem(number: '3', label: 'Veículo'),
+    ],
+  );
+
+  Widget _reservationStepCard(
+    BuildContext context, {
+    required String title,
+    required IconData icon,
+    required Widget child,
+  }) => Card(
+    margin: EdgeInsets.zero,
+    color: Theme.of(context).colorScheme.surfaceContainerLowest,
+    child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                icon,
+                size: 18,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              const SizedBox(width: 8),
+              Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          child,
+        ],
+      ),
+    ),
+  );
 
   Widget _contractStatusChip({required String label, required bool accepted}) =>
       Chip(
