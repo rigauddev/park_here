@@ -233,10 +233,11 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
         setState(() => _future = _load());
       }
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('$error')));
+      }
     }
   }
 
@@ -246,15 +247,37 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     try {
       final contract = await _service.contract(reservationId, token);
       if (!mounted) return;
-      final accepted = contract['customer_accepted_at'] != null;
+      final customerAccepted = contract['customer_accepted_at'] != null;
+      final partnerAccepted = contract['partner_accepted_at'] != null;
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('Contrato de locação'),
           content: SingleChildScrollView(
-            child: Text(
-              contract['terms_text']?.toString() ??
-                  'Termos da locação não informados.',
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _contractStatusChip(
+                      label: 'Cliente',
+                      accepted: customerAccepted,
+                    ),
+                    _contractStatusChip(
+                      label: 'Locadora',
+                      accepted: partnerAccepted,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  contract['terms_text']?.toString() ??
+                      'Termos da locação não informados.',
+                ),
+              ],
             ),
           ),
           actions: [
@@ -262,7 +285,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
               onPressed: () => Navigator.pop(dialogContext),
               child: const Text('Fechar'),
             ),
-            if (!accepted)
+            if (!partnerAccepted)
               FilledButton(
                 onPressed: () async {
                   try {
@@ -278,7 +301,9 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                     if (mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                          content: Text('Contrato aceito com sucesso.'),
+                          content: Text(
+                            'Aceite da locadora registrado com sucesso.',
+                          ),
                         ),
                       );
                       setState(() => _future = _load());
@@ -311,6 +336,16 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
       }
     }
   }
+
+  Widget _contractStatusChip({required String label, required bool accepted}) =>
+      Chip(
+        avatar: Icon(
+          accepted ? Icons.check_circle : Icons.schedule_outlined,
+          color: accepted ? Colors.green.shade700 : Colors.orange.shade800,
+          size: 18,
+        ),
+        label: Text('$label: ${accepted ? 'aceite registrado' : 'aguardando'}'),
+      );
 
   Future<void> _printOrShareContract(
     Map<String, dynamic> contract,

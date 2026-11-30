@@ -72,12 +72,29 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
       final settings = Map<String, dynamic>.from(
         widget.company['settings'] as Map? ?? const {},
       );
+      final operatingHours = Map<String, dynamic>.from(
+        widget.company['operating_hours'] as Map? ?? const {},
+      );
+      final weekdayHours = Map<String, dynamic>.from(
+        operatingHours['monday'] as Map? ?? const {},
+      );
+      final protections = (settings['protection_options'] as List? ?? const [])
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
       _items = items;
-      _feeMode = settings['reservation_fee_mode']?.toString() ?? 'percentage';
+      _feeMode = settings['reservation_fee_mode'] == 'fixed'
+          ? 'fixed'
+          : 'percentage';
       _fee.text = (settings['reservation_fee_value'] ?? 50).toString();
       _refundDeadline = settings['refund_deadline_hours']?.toString() ?? '72';
       _afterDeadline =
           settings['after_deadline_policy']?.toString() ?? 'credit_70';
+      _opening.text = weekdayHours['open']?.toString() ?? _opening.text;
+      _closing.text = weekdayHours['close']?.toString() ?? _closing.text;
+      _setProtectionPrice(_basic, protections, 'basic');
+      _setProtectionPrice(_intermediate, protections, 'intermediate');
+      _setProtectionPrice(_premium, protections, 'premium');
       _termsUrl = widget.company['terms_file_url']?.toString();
     } catch (error) {
       if (mounted) {
@@ -85,6 +102,17 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
       }
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _setProtectionPrice(
+    TextEditingController controller,
+    List<Map<String, dynamic>> protections,
+    String code,
+  ) {
+    final protection = protections.where((item) => item['code'] == code);
+    if (protection.isNotEmpty) {
+      controller.text = (protection.first['price_per_day'] ?? 0).toString();
     }
   }
 
