@@ -370,7 +370,12 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
       // Offers created before departures keep the date-only availability flow.
     }
     final price = (offer['price'] as num?)?.toDouble() ?? 0;
-    final affiliateCode = TextEditingController();
+    // Links compartilhados por afiliados chegam à página do serviço com o
+    // código na URL. O cliente pode ver e manter o código, mas não precisa
+    // digitá-lo novamente para que a reserva seja atribuída corretamente.
+    final affiliateCode = TextEditingController(
+      text: Uri.base.queryParameters['affiliate']?.trim().toUpperCase() ?? '',
+    );
     final promotionCode = TextEditingController();
     final passengerFields = <List<TextEditingController>>[
       [
