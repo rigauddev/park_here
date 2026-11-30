@@ -1,0 +1,13 @@
+# Fluxos do ServiceHub
+
+Este diretório separa os fluxos por funcionalidade. Toda alteração de regra,
+tela, request ou permissão deve atualizar o arquivo do fluxo correspondente e
+o inventário visual em `docs/servicehub-screen-flow-inventory.md`.
+
+| Fluxo | Referência |
+| --- | --- |
+| Afiliados | [affiliate-referral.md](affiliate-referral.md) |
+| Login e MFA | a documentar a partir do fluxo atual antes de alterações |
+| Cadastro de cliente | a documentar a partir do fluxo atual antes de alterações |
+| Onboarding de parceiro | a documentar a partir do fluxo atual antes de alterações |
+| Locação de veículos | `../rental-flow.md` |

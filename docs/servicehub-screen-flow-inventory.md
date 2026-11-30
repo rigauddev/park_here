@@ -58,8 +58,12 @@ tela própria. Não esconder métricas, comissão nem CTA de gerar link.
 - Backend: vínculo genérico por serviço e endpoints de links/métricas já
   existem.
 - Flutter: há uma primeira tela funcional de indicações.
-- Falta para fidelidade: drawer exclusivo, páginas separadas de marketplace,
-  página pública, ganhos/materiais e prévia visual idêntica à referência.
+- Drawer exclusivo e páginas distintas para **Minhas indicações**,
+  **Empresas parceiras** e **Minha página pública** são obrigatórios. Ponto,
+  escala, caixa e operação nunca aparecem para afiliados.
+- O link abre a página inicial do serviço e transporta `affiliate` +
+  `ref_link`; a conversão é registrada somente quando esses dados chegam ao
+  request de criação da reserva.
 
 ## Guia turístico — referência aprovada
 
@@ -128,8 +132,8 @@ Fonte visual: `exec-c412b66a`.
 | --- | --- | --- | --- |
 | Dados do serviço | dados do serviço criado no cadastro parceiro | gestor | não cria outra empresa |
 | Horários e disponibilidade | `rental_companies.operating_hours` | gestor | consulta de períodos disponíveis respeita agenda e 3h de revisão/limpeza |
-| Reserva e cancelamento | `rental_companies.settings_json`; taxa por plano | gestor | taxa fixa/percentual e política informada ao cliente |
-| Proteções e acessórios | proteções nos planos; acessórios em `rental_items` | gestor | básica obrigatória; opcionais agregados à diária |
+| Reserva e cancelamento | `rental_companies.settings_json`; taxa por reserva | gestor | taxa fixa/percentual e política informada ao cliente |
+| Proteções e acessórios | proteções em `settings_json`; acessórios em `rental_items` | gestor | básica obrigatória; opcionais agregados à diária |
 | Termos e publicação | PDF protegido por locadora | gestor | cliente lê antes de aceitar a reserva |
 
 ### Navegação da locadora
@@ -171,7 +175,7 @@ flowchart TD
 | --- | --- | --- |
 | `RentalCompaniesPage` | lista de locadoras | reutilizar |
 | `RentalCompanyPage` | cliente: catálogo, filtro de período e reserva | revisar composição web/mobile |
-| `RentalManagementPage` | gestor: frota, grupos, planos, acessórios, manutenção | separar da operação |
+| `RentalManagementPage` | gestor: frota, grupos, acessórios, manutenção | separar da operação; diária é sempre individual por veículo |
 | `RentalReservationsPage` | operador: reserva, pagamento pendente, retirada e devolução | evoluir para calendário operacional |
 | Backend rentals | veículos, grupos, planos, acessórios, contrato, manutenção, multas, alertas, reserva, pagamento, check-in e checkout | manter contratos existentes |
 

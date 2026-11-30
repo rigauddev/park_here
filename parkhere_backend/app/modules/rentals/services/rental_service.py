@@ -753,18 +753,14 @@ class RentalService:
                 RentalVehicleGroup.is_blocked.is_(True),
             )):
                 raise HTTPException(status_code=409, detail="A categoria deste veículo está bloqueada")
-        else:
-            # The customer chooses the vehicle, not an internal commercial
-            # plan. Resolve the active plan automatically for pricing and
-            # protection options configured by the partner.
-            plan = await db.scalar(select(RentalPlan).where(
-                RentalPlan.company_id == company.id,
-                RentalPlan.is_active.is_(True),
-                or_(RentalPlan.group_id == vehicle.group_id, RentalPlan.group_id.is_(None)),
-            ).order_by(RentalPlan.group_id.desc(), RentalPlan.created_at.asc()))
+        # A vehicle has its own daily rate. Legacy plans remain readable for
+        # old reservations only; they must never silently override the price
+        # shown for the selected vehicle.
         days = max(1, ceil((data.end_date - data.start_date).total_seconds() / 86400))
-        daily_price = plan.price_per_day if plan else vehicle.price_per_day
-        protection_options = (plan.protection_options or []) if plan else []
+        daily_price = vehicle.price_per_day
+        protection_options = (company.settings or {}).get("protection_options", [])
+        if not protection_options and plan:
+            protection_options = plan.protection_options or []
         if not protection_options:
             protection_options = [{"code": "basic", "name": "Proteção básica", "description": "Cobertura obrigatória", "price_per_day": 0, "mandatory": True}]
         selected = next((item for item in protection_options if item.get("code") == data.protection_code), None)

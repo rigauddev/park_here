@@ -30,7 +30,6 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
   String _feeMode = 'percentage';
   String _refundDeadline = '72';
   String _afterDeadline = 'credit_70';
-  List<Map<String, dynamic>> _plans = [];
   List<Map<String, dynamic>> _items = [];
   String? _termsUrl;
 
@@ -65,27 +64,18 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
     try {
       _token = (await LocalStorageService().getTokens())['access'];
       if (_token == null) throw Exception('Sessão expirada.');
-      final results = await Future.wait([
-        _service.plans(widget.company['id'].toString(), _token!),
-        _service.items(widget.company['id'].toString(), _token!),
-      ]);
+      // O preço é definido por veículo. Planos antigos não participam mais
+      // desta configuração comercial para não conflitar com a diária.
+      final items = await _service.items(
+        widget.company['id'].toString(),
+        _token!,
+      );
       final settings = Map<String, dynamic>.from(
         widget.company['settings'] as Map? ?? const {},
       );
-      final rentalPlans = results[0];
-      final plan = rentalPlans.firstOrNull;
-      _plans = rentalPlans;
-      _items = results[1];
-      _feeMode =
-          settings['reservation_fee_mode']?.toString() ??
-          plan?['reservation_fee_mode']?.toString() ??
-          'percentage';
-      _fee.text =
-          (settings['reservation_fee_value'] ??
-                  plan?['reservation_fee_value'] ??
-                  plan?['reservation_fee_percent'] ??
-                  50)
-              .toString();
+      _items = items;
+      _feeMode = settings['reservation_fee_mode']?.toString() ?? 'percentage';
+      _fee.text = (settings['reservation_fee_value'] ?? 50).toString();
       _refundDeadline = settings['refund_deadline_hours']?.toString() ?? '72';
       _afterDeadline =
           settings['after_deadline_policy']?.toString() ?? 'credit_70';
@@ -125,6 +115,7 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
         'refund_deadline_hours': int.tryParse(_refundDeadline) ?? 72,
         'after_deadline_policy': _afterDeadline,
         'basic_protection_required': true,
+        'protection_options': _protections(),
       };
       await _service.updateCompany(
         companyId: widget.company['id'].toString(),
@@ -132,18 +123,6 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
         operatingHours: hours,
         settings: settings,
       );
-      if (_plans.isEmpty) {
-        await _service.createPlan(
-          companyId: widget.company['id'].toString(),
-          token: _token!,
-          name: 'Diária padrão',
-          pricePerDay: 1,
-          reservationFeeMode: _feeMode,
-          reservationFeeValue: _number(_fee),
-          reservationFeePercent: _feeMode == 'percentage' ? _number(_fee) : 0,
-          protectionOptions: _protections(),
-        );
-      }
       if (mounted) {
         _notice('Configurações salvas. A locadora está pronta para publicar.');
         Navigator.of(context).pop(true);

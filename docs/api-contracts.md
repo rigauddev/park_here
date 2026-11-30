@@ -2135,10 +2135,14 @@ ao usuário autenticado por `affiliate_service_links`:
     "commission_type": "percentage",
     "commission_value": 10,
     "affiliate_code": "AF-VAL-001",
-    "reservation_url": "/services/tourism_company/unit-uuid?affiliate=AF-VAL-001"
+    "reservation_url": "/services/tourism_company/unit-uuid?affiliate=AF-VAL-001&ref_link=link-uuid"
   }
 ]
 ```
+
+`reservation_url` abre a página inicial do serviço do parceiro, e não uma tela
+operacional. O cliente preserva `affiliate` e `ref_link` até criar a reserva;
+o backend valida que o vínculo está aprovado antes de registrar a comissão.
 
 `GET /partners/affiliate/dashboard` devolve agregados mínimos para a página de
 indicações: `affiliate_code`, `approved_services`,

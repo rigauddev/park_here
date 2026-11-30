@@ -925,12 +925,9 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
                       icon: const Icon(Icons.block_outlined),
                       label: const Text('Categorias'),
                     ),
-                  if (!widget.operatorMode)
-                    OutlinedButton.icon(
-                      onPressed: () => _createPlan(data.groups),
-                      icon: const Icon(Icons.sell_outlined),
-                      label: Text('Planos e tarifas (${data.plans.length})'),
-                    ),
+                  // A diária é definida no próprio veículo. As regras
+                  // comerciais (taxa, cancelamento e proteções) ficam em
+                  // Configurar locadora, evitando dois preços concorrentes.
                   if (!widget.operatorMode)
                     OutlinedButton.icon(
                       onPressed: () => _manageItems(data.items),

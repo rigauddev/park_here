@@ -69,6 +69,8 @@ enum _MainArea {
   tourismManagement,
   tourismReservations,
   affiliateIndications,
+  affiliateMarketplace,
+  affiliatePublicPage,
 }
 
 class MainNavigation extends ConsumerStatefulWidget {
@@ -344,7 +346,9 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
     final isAffiliate = isPartner && partnerProfile?.serviceType == 'affiliate';
     // The navigation family is shared, but the affiliate branch below has its
     // own labels/pages and never exposes guide operations.
-    final isGuide = auth.isTourGuide || isAffiliate;
+    // Afiliado e guia turístico são perfis diferentes. Um afiliado não herda
+    // navegação de passeios, escala ou operação de um guia.
+    final isGuide = auth.isTourGuide && !isAffiliate;
     final isOperator = auth.isOperator;
     final isAdmin = auth.role == 'super_admin';
     final serviceUnits =
@@ -544,13 +548,19 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
               label: 'Repasse',
             ),
           ],
-          if (!isAdmin && isPartner && (isPartnerOwner || isGuide))
+          if (!isAdmin &&
+              isPartner &&
+              !isAffiliate &&
+              (isPartnerOwner || isGuide))
             const NavigationDestination(
               icon: Icon(Icons.business_center_outlined),
               selectedIcon: Icon(Icons.business_center),
               label: 'Gestão',
             ),
-          if (!isAdmin && isPartner && (!isOperator || _operatorHasShiftToday))
+          if (!isAdmin &&
+              isPartner &&
+              !isAffiliate &&
+              (!isOperator || _operatorHasShiftToday))
             NavigationDestination(
               icon: const Icon(Icons.local_parking_outlined),
               selectedIcon: const Icon(Icons.local_parking),
@@ -565,6 +575,7 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
           if (!isAdmin &&
               isPartner &&
               !isGuide &&
+              !isAffiliate &&
               (!isOperator || _operatorHasShiftToday))
             const NavigationDestination(
               icon: Icon(Icons.confirmation_number_outlined),
@@ -589,7 +600,11 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
               selectedIcon: Icon(Icons.person),
               label: 'Perfil',
             ),
-          if (!isAdmin && isPartner && isPartnerOwner && !isGuide)
+          if (!isAdmin &&
+              isPartner &&
+              isPartnerOwner &&
+              !isGuide &&
+              !isAffiliate)
             const NavigationDestination(
               icon: Icon(Icons.lock_outline),
               selectedIcon: Icon(Icons.lock),
@@ -598,6 +613,7 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
           if (!isAdmin &&
               isPartner &&
               !isGuide &&
+              !isAffiliate &&
               (!isOperator || _operatorHasShiftToday))
             const NavigationDestination(
               icon: Icon(Icons.person_outline),
@@ -627,7 +643,15 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
     if (isPartner && partnerProfile?.serviceType == 'affiliate') {
       // Affiliates have a dedicated non-operational workspace. They do not
       // inherit parking, shift, cash-box or guide-service pages.
-      return const AffiliateIndicationsPage();
+      return switch (area) {
+        _MainArea.affiliateMarketplace => const AffiliateIndicationsPage(
+          initialSection: AffiliateWorkspaceSection.marketplace,
+        ),
+        _MainArea.affiliatePublicPage => const AffiliateIndicationsPage(
+          initialSection: AffiliateWorkspaceSection.publicPage,
+        ),
+        _ => const AffiliateIndicationsPage(),
+      };
     }
     if (isOperator && !operatorHasShiftToday && !_isOperatorAllowedArea(area)) {
       return const PartnerShiftsPage();
@@ -782,6 +806,14 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
         return const TourismServicesPage(managementMode: true, salesMode: true);
       case _MainArea.affiliateIndications:
         return const AffiliateIndicationsPage();
+      case _MainArea.affiliateMarketplace:
+        return const AffiliateIndicationsPage(
+          initialSection: AffiliateWorkspaceSection.marketplace,
+        );
+      case _MainArea.affiliatePublicPage:
+        return const AffiliateIndicationsPage(
+          initialSection: AffiliateWorkspaceSection.publicPage,
+        );
     }
   }
 
@@ -873,6 +905,8 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       case _MainArea.tourismReservations:
         return 0;
       case _MainArea.affiliateIndications:
+      case _MainArea.affiliateMarketplace:
+      case _MainArea.affiliatePublicPage:
         return 0;
     }
   }
@@ -1091,7 +1125,7 @@ class _WebMenu extends ConsumerWidget {
                   ),
                 ),
               const SizedBox(height: 18),
-              if (!isAdmin && isPartner && !isGuide)
+              if (!isAdmin && isPartner && !isGuide && !isAffiliate)
                 _MenuCategory(
                   expanded: expanded,
                   title: 'Gestão do parceiro',
@@ -1102,7 +1136,7 @@ class _WebMenu extends ConsumerWidget {
                         'Minha empresa',
                         _MainArea.management,
                       ),
-                    if (isPartner && isPartnerOwner && !isGuide)
+                    if (isPartner && isPartnerOwner && !isGuide && !isAffiliate)
                       _MenuItem(
                         Icons.group_outlined,
                         'Usuarios',
@@ -1112,7 +1146,11 @@ class _WebMenu extends ConsumerWidget {
                   selectedArea: selectedArea,
                   onSelected: onSelected,
                 ),
-              if (!isAdmin && isPartner && isPartnerOwner && !isGuide)
+              if (!isAdmin &&
+                  isPartner &&
+                  isPartnerOwner &&
+                  !isGuide &&
+                  !isAffiliate)
                 _MenuCategory(
                   expanded: expanded,
                   title: 'Funcionalidades',
@@ -1136,7 +1174,7 @@ class _WebMenu extends ConsumerWidget {
                   selectedArea: selectedArea,
                   onSelected: onSelected,
                 ),
-              if (!isAdmin && isPartner && !isGuide)
+              if (!isAdmin && isPartner && !isGuide && !isAffiliate)
                 _OperationalServiceSections(
                   expanded: expanded,
                   groups: (!isOperator || operatorHasShiftToday)
@@ -1148,6 +1186,7 @@ class _WebMenu extends ConsumerWidget {
               if (!isAdmin &&
                   isPartner &&
                   !isGuide &&
+                  !isAffiliate &&
                   serviceUnits.any(
                     (unit) =>
                         unit.serviceType == 'parking' ||
@@ -1188,7 +1227,7 @@ class _WebMenu extends ConsumerWidget {
                   selectedArea: selectedArea,
                   onSelected: onSelected,
                 ),
-              if (!isAdmin && isPartner && isGuide)
+              if (!isAdmin && isPartner && (isGuide || isAffiliate))
                 _MenuCategory(
                   expanded: expanded,
                   title: isAffiliate ? 'Afiliado' : 'Guia turístico',
@@ -1202,12 +1241,12 @@ class _WebMenu extends ConsumerWidget {
                           _MenuItem(
                             Icons.storefront_outlined,
                             'Empresas parceiras',
-                            _MainArea.affiliateIndications,
+                            _MainArea.affiliateMarketplace,
                           ),
                           _MenuItem(
                             Icons.public_outlined,
                             'Minha página pública',
-                            _MainArea.affiliateIndications,
+                            _MainArea.affiliatePublicPage,
                           ),
                         ]
                       : const [
@@ -1543,7 +1582,7 @@ class _MobileDrawer extends StatelessWidget {
                   onTap: () => onSelected(_MainArea.management, 3),
                 ),
               ] else ...[
-                if (isPartner && !isGuide) ...[
+                if (isPartner && !isGuide && !isAffiliate) ...[
                   _MobileMenuGroup(
                     title: 'Gestão do parceiro',
                     icon: Icons.business_center_outlined,
@@ -1611,7 +1650,7 @@ class _MobileDrawer extends StatelessWidget {
                           ),
                       ],
                     ),
-                ] else if (isGuide) ...[
+                ] else if (isGuide || isAffiliate) ...[
                   ListTile(
                     leading: Icon(
                       isAffiliate
@@ -1638,10 +1677,16 @@ class _MobileDrawer extends StatelessWidget {
                     ),
                     onTap: () => onSelected(
                       isAffiliate
-                          ? _MainArea.affiliateIndications
+                          ? _MainArea.affiliateMarketplace
                           : _MainArea.services,
                     ),
                   ),
+                  if (isAffiliate)
+                    ListTile(
+                      leading: const Icon(Icons.public_outlined),
+                      title: const Text('Minha página pública'),
+                      onTap: () => onSelected(_MainArea.affiliatePublicPage),
+                    ),
                 ] else ...[
                   ListTile(
                     leading: const Icon(Icons.local_parking),

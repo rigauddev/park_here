@@ -1285,7 +1285,14 @@ async def list_affiliate_links(
             "commission_type": link.commission_type,
             "commission_value": float(link.commission_value or 0),
             "affiliate_code": profile.affiliate_code,
-            "reservation_url": f"/services/{link.service_type}/{link.service_unit_id}?affiliate={profile.affiliate_code or ''}",
+            # The public link opens the partner's initial service page.  Both
+            # values must be preserved by the client until a reservation is
+            # created; `affiliate` is kept for existing tourism URLs and
+            # `ref_link` identifies the approved partner relationship.
+            "reservation_url": (
+                f"/services/{link.service_type}/{link.service_unit_id}"
+                f"?affiliate={profile.affiliate_code or ''}&ref_link={link.id}"
+            ),
         })
     return payload
 
