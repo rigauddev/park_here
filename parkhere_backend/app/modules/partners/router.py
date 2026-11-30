@@ -374,7 +374,9 @@ class FinancialEntryRequest(BaseModel):
     service_type: str | None = Field(default=None, max_length=40)
     service_unit_id: str | None = Field(default=None, max_length=36)
     cost_center_id: str | None = None
-    account_id: str | None = None
+    # Every manual entry must have an origin/destination account. This keeps
+    # the cash book auditable and prevents a launch that cannot be reconciled.
+    account_id: str = Field(min_length=1, max_length=36)
     entry_type: str = Field(pattern="^(income|expense)$")
     category: str = Field(min_length=2, max_length=80)
     description: str = Field(min_length=2, max_length=255)
@@ -2557,15 +2559,13 @@ async def create_financial_entry(
         if cost_center is None:
             raise HTTPException(status_code=422, detail='Centro de custo inválido para esta empresa')
 
-    account = None
-    if data.account_id:
-        account = await db.scalar(select(FinancialAccount).where(
-            FinancialAccount.id == data.account_id,
-            FinancialAccount.tenant_id == current_user.tenant_id,
-            FinancialAccount.is_active.is_(True),
-        ))
-        if account is None:
-            raise HTTPException(status_code=422, detail='Conta financeira inválida para esta empresa')
+    account = await db.scalar(select(FinancialAccount).where(
+        FinancialAccount.id == data.account_id,
+        FinancialAccount.tenant_id == current_user.tenant_id,
+        FinancialAccount.is_active.is_(True),
+    ))
+    if account is None:
+        raise HTTPException(status_code=422, detail='Conta financeira inválida para esta empresa')
 
     entry_date = data.entry_date or datetime.utcnow()
     entry = FinancialEntry(
@@ -2582,7 +2582,7 @@ async def create_financial_entry(
         description=data.description.strip(),
         amount=round(data.amount, 2),
         payment_method=data.payment_method,
-        account_name=account.name if account else (data.account_name.strip() if data.account_name else None),
+        account_name=account.name,
         entry_date=entry_date,
         status="completed",
         notes=data.notes.strip() if data.notes else None,
@@ -2600,7 +2600,7 @@ async def create_financial_entry(
         "payment_method": entry.payment_method,
         "account_id": entry.account_id,
         "account_name": entry.account_name,
-        "account_type": account.account_type if account else None,
+        "account_type": account.account_type,
         "service_type": entry.service_type,
         "service_unit_id": entry.service_unit_id,
         "entry_date": entry.entry_date.isoformat(),

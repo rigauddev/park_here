@@ -23,6 +23,7 @@ from app.modules.parkings.convenience_models import (
 )
 from app.modules.platform_fees.models import PlatformFee, PartnerPlatformFee
 from app.modules.partners.models import PartnerProfile
+from app.modules.partners.financial_models import FinancialAccount
 from app.modules.partners.operator_assignment_models import OperatorParkingAssignment, OperatorWorkShift
 from app.modules.partners.operator_service_assignment_models import OperatorServiceAssignment
 from app.modules.partners.work_schedule_models import OperatorWorkProfile
@@ -1254,6 +1255,39 @@ async def seed_homologation_valenca():
                         permissions=json.dumps(permissions),
                         is_active=True,
                     ))
+        # Financeiro Pro exige uma conta de origem/destino para cada
+        # lançamento. As empresas demonstrativas já nascem com Caixa e PIX
+        # para que o fluxo manual não pare antes do primeiro lançamento.
+        operational_tenants = [
+            tenant.id,
+            rental_tenant.id,
+            hybrid_tenant.id,
+            cotia_tenant.id,
+            sports_tenant.id,
+            tourism_tenant.id,
+            car_wash_tenant.id,
+        ]
+        for tenant_id in operational_tenants:
+            for account_name, account_type in (
+                ("Caixa principal", "cash"),
+                ("Carteira PIX", "pix"),
+            ):
+                existing_account = await db.scalar(
+                    select(FinancialAccount).where(
+                        FinancialAccount.tenant_id == tenant_id,
+                        FinancialAccount.name == account_name,
+                    )
+                )
+                if existing_account is None:
+                    db.add(
+                        FinancialAccount(
+                            tenant_id=tenant_id,
+                            name=account_name,
+                            account_type=account_type,
+                            opening_balance=0,
+                            is_active=True,
+                        )
+                    )
         for profile_name, permissions in {
             "Administração": ["*"],
             "Gestão do sistema": ["partners.view", "partners.edit", "features.manage", "fees.manage", "audit.view"],

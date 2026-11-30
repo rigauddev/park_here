@@ -1533,8 +1533,23 @@ class _FinancialDashboardViewState
     AsyncValue<List<Map<String, dynamic>>> costCentersAsync,
   ) async {
     final costCenters = costCentersAsync.asData?.value ?? [];
-    final accounts =
-        ref.read(partnerFinancialAccountsProvider).asData?.value ?? [];
+    List<Map<String, dynamic>> accounts;
+    try {
+      // The account selector must use the current server result. Reading only
+      // AsyncData made a fast tap on “Lançamento” look like there were no
+      // accounts while the provider was still loading.
+      accounts = await ref.read(partnerFinancialAccountsProvider.future);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Não foi possível carregar as contas: $error'),
+          ),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
     String entryType = 'expense';
     String? selectedCostCenterId = costCenters.isNotEmpty
         ? costCenters.first['id'] as String?
@@ -1673,9 +1688,27 @@ class _FinancialDashboardViewState
                 const SizedBox(height: 12),
 
                 if (accounts.isEmpty)
-                  const Text(
-                    'Cadastre uma conta em “Contas” antes de criar o lançamento.',
-                    style: TextStyle(color: AppTheme.textMuted),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Crie uma conta para definir de onde sai ou onde entra este valor.',
+                        style: TextStyle(color: AppTheme.textMuted),
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          Navigator.pop(dialogCtx);
+                          await _showNewFinancialAccountDialog();
+                          ref.invalidate(partnerFinancialAccountsProvider);
+                          if (mounted) {
+                            await _showNewEntryDialog(costCentersAsync);
+                          }
+                        },
+                        icon: const Icon(Icons.add_card_outlined),
+                        label: const Text('Criar conta financeira'),
+                      ),
+                    ],
                   )
                 else
                   DropdownButtonFormField<String>(

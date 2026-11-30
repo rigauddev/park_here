@@ -1280,6 +1280,7 @@ e credenciais apenas no backend.
     "description": "Troca de lâmpadas do estacionamento",
     "amount": 150.00,
     "payment_method": "pix",
+    "account_id": "uuid-da-conta-financeira",
     "cost_center_id": "uuid...",
     "entry_date": "2026-10-31T12:00:00Z"
   }
@@ -1311,10 +1312,10 @@ relatório legado exclusivo de estacionamento na aba financeira.
   `service_type`/`service_unit_id`.
 - `DELETE /partners/financial/accounts/{id}` faz desativação lógica; não apaga
   lançamentos já auditados.
-- `POST /partners/financial/entries` aceita `account_id`. O servidor valida
+- `POST /partners/financial/entries` exige `account_id`. O servidor valida
   que a conta pertence ao tenant autenticado, persiste o ID e uma cópia do
-  nome para preservar o histórico. `account_name` continua temporariamente
-  aceito apenas para compatibilidade de lançamentos antigos.
+  nome para preservar o histórico. Isso impede lançamento manual sem origem ou
+  destino financeiro conciliável.
 
 ## Sangria de Caixa (Conveniência & Estacionamento)
 
@@ -1790,11 +1791,11 @@ substituí-lo sem alterar o contrato da tela.
   `service_type`, `service_unit_id`, latitude/longitude e horário oficial de
   Brasília. O registro é vinculado ao operador e ao tenant.
 
-Lançamentos do livro caixa (`/partners/financial/entries`) aceitam também
-`account_name`, identificando a conta de origem ou destino (Caixa principal,
-Banco, Pix etc.). O campo retorna nas consultas e no lançamento criado.
-Também aceitam `service_type` e `service_unit_id`, separando lançamentos de
-locadora, quadras e demais módulos sem reutilizar `parking_id`.
+Lançamentos do livro caixa (`/partners/financial/entries`) exigem uma conta
+financeira ativa (Caixa principal, Banco, Pix etc.). O nome da conta é
+registrado como snapshot e retorna nas consultas. Também aceitam
+`service_type` e `service_unit_id`, separando lançamentos de locadora, quadras
+e demais módulos sem reutilizar `parking_id`.
 
 Locadoras e serviços turísticos aceitam `operating_hours` (objeto por dia da
 semana) no cadastro. O campo é persistido como JSON para manter o mesmo
@@ -1808,7 +1809,10 @@ manualmente: `cliente@parkhere.test`, `cliente2@servicehub.test` e
 teste mascarado. Também cria parceiros aprovados dos módulos de estacionamento,
 locação, campos/quadras, serviços turísticos e guias, com unidades principais
 no endereço de Valença informado na homologação. Reservas não são criadas pelo
-seed; cada reserva deve ser criada durante o teste.
+seed; cada reserva deve ser criada durante o teste. Cada empresa operacional
+recebe as contas financeiras demonstrativas `Caixa principal` e `Carteira PIX`,
+além de centros de custo automáticos, para que entradas e saídas possam ser
+testadas imediatamente.
 ### Turismo — número curto de reserva
 
 `POST /tourism/reservations` retorna `reservation_number` (formato `SH-XXXXXXXX`) para comunicação e QR Code. O UUID `id` permanece interno. A mensagem de WhatsApp usa nome do cliente, passeio, data, quantidade e esse número curto; nunca expõe o UUID.
