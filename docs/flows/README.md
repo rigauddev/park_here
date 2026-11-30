@@ -7,6 +7,7 @@ o inventário visual em `docs/servicehub-screen-flow-inventory.md`.
 | Fluxo | Referência |
 | --- | --- |
 | Afiliados | [affiliate-referral.md](affiliate-referral.md) |
+| Gestão de serviços do parceiro | [partner-service-management.md](partner-service-management.md) |
 | Login e MFA | a documentar a partir do fluxo atual antes de alterações |
 | Cadastro de cliente | a documentar a partir do fluxo atual antes de alterações |
 | Onboarding de parceiro | a documentar a partir do fluxo atual antes de alterações |

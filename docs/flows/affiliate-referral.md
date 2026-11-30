@@ -33,6 +33,26 @@ parâmetros durante a navegação e enviá-los na criação da reserva. O backen
 deve validar o vínculo aprovado antes de creditar comissão: um código digitado
 ou link adulterado não é suficiente.
 
+## Atribuição e pagamento
+
+O código na URL não pode ser a única evidência. Antes do pagamento, a API deve
+resolver o vínculo aprovado e congelar na reserva:
+
+- `affiliate_user_id`;
+- `affiliate_service_link_id`;
+- modalidade e valor da comissão;
+- regra de cancelamento/reversão;
+- status de repasse.
+
+O webhook autenticado do provedor de pagamento é a única origem para converter
+uma pré-reserva em reserva paga e liberar uma comissão. A interface não confirma
+comissão e não aceita valores calculados pelo cliente.
+
+Para split, o parceiro precisa autorizar a conta recebedora no provedor via
+OAuth/KYC. Até a modalidade 1:N estar habilitada contratualmente no Mercado
+Pago, a comissão do afiliado fica em conta a pagar no Financeiro; não se deve
+prometer transferência automática ao afiliado no momento da cobrança.
+
 ## Telas
 
 1. **Minhas indicações:** métricas, serviços já aprovados e CTA de gerar link.

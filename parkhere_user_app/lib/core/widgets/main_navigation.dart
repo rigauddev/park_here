@@ -736,8 +736,12 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
         return const WalletPage();
       case _MainArea.management:
         if (isGuide) return const GuideDashboardPage();
+        // "Minha empresa" is the common entry point for every service
+        // module. From there the manager selects a unit and opens its own
+        // configuration/operation, instead of being redirected to whichever
+        // module happened to be the matrix.
         return isPartnerOwner
-            ? _partnerServiceManagementPage(isOperator: isOperator)
+            ? const PartnerManagementHomePage()
             : _pageFor(
                 _defaultPartnerOperationalArea(reservations: false),
                 isPartner,
