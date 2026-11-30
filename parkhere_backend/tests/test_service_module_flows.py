@@ -32,6 +32,7 @@ class ServiceModuleFlows(unittest.IsolatedAsyncioTestCase):
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
         self.rental_id = self.sports_id = self.tourism_id = self.departure_id = None
         self.rental_company_id = self.rental_company_settings = None
+        self.rental_vehicle_id = self.rental_vehicle_status = None
         async with self.sessions() as db:
             self.customer = await db.scalar(select(User).where(User.email == "cliente@parkhere.test"))
             self.rental_manager = await db.scalar(select(User).where(User.email == "gestor.locadora@servicehub.test"))
@@ -60,6 +61,10 @@ class ServiceModuleFlows(unittest.IsolatedAsyncioTestCase):
                 company = await db.get(RentalCompany, self.rental_company_id)
                 if company is not None:
                     company.settings_json = self.rental_company_settings
+            if self.rental_vehicle_id:
+                vehicle = await db.get(RentalVehicle, self.rental_vehicle_id)
+                if vehicle is not None and self.rental_vehicle_status is not None:
+                    vehicle.status = self.rental_vehicle_status
             await db.commit()
         await self.engine.dispose()
 
@@ -68,8 +73,11 @@ class ServiceModuleFlows(unittest.IsolatedAsyncioTestCase):
         async with self.sessions() as db:
             company = await db.scalar(select(RentalCompany).where(RentalCompany.tenant_id == self.rental_manager.tenant_id, RentalCompany.is_active.is_(True)))
             vehicle = await db.scalar(select(RentalVehicle).where(RentalVehicle.company_id == company.id, RentalVehicle.status == "available", RentalVehicle.is_active.is_(True)))
+            self.assertIsNotNone(vehicle, "A locadora demo precisa ter veículo disponível")
             self.rental_company_id = company.id
             self.rental_company_settings = company.settings_json
+            self.rental_vehicle_id = vehicle.id
+            self.rental_vehicle_status = vehicle.status
             company.settings_json = json.dumps({
                 **company.settings,
                 "reservation_fee_mode": "fixed",
