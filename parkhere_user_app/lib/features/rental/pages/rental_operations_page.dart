@@ -8,7 +8,9 @@ import 'rental_reservations_page.dart';
 /// [RentalManagementPage]; aqui a equipe acompanha retirada, devolução e a
 /// revisão obrigatória antes da nova disponibilidade.
 class RentalOperationsPage extends StatefulWidget {
-  const RentalOperationsPage({super.key});
+  final String? companyId;
+
+  const RentalOperationsPage({super.key, this.companyId});
 
   @override
   State<RentalOperationsPage> createState() => _RentalOperationsPageState();
@@ -28,7 +30,12 @@ class _RentalOperationsPageState extends State<RentalOperationsPage> {
   Future<_RentalOperationData> _load() async {
     final token = (await LocalStorageService().getTokens())['access'];
     if (token == null || token.isEmpty) throw Exception('Sessão expirada.');
-    final companies = await _service.companies(token);
+    final allCompanies = await _service.companies(token);
+    final companies = widget.companyId == null
+        ? allCompanies
+        : allCompanies
+              .where((company) => company['id']?.toString() == widget.companyId)
+              .toList();
     final results = await Future.wait([_service.reservations(token)]);
     final reservations = results.single
         .where(
@@ -415,7 +422,8 @@ class _RentalOperationsPageState extends State<RentalOperationsPage> {
                 trailing: OutlinedButton(
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute(
-                      builder: (_) => const RentalReservationsPage(),
+                      builder: (_) =>
+                          RentalReservationsPage(companyId: widget.companyId),
                     ),
                   ),
                   child: Text(action),

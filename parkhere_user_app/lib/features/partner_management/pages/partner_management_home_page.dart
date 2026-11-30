@@ -169,10 +169,17 @@ class _PartnerManagementBody extends StatelessWidget {
         _open(context, switch (mode) {
           PartnerServiceHubMode.management =>
             isOperator
-                ? const RentalOperationsPage()
-                : const RentalManagementPage(managementMode: true),
-          PartnerServiceHubMode.operations => const RentalOperationsPage(),
-          PartnerServiceHubMode.reservations => const RentalReservationsPage(),
+                ? RentalOperationsPage(companyId: unit.id)
+                : RentalManagementPage(
+                    managementMode: true,
+                    companyId: unit.id,
+                  ),
+          PartnerServiceHubMode.operations => RentalOperationsPage(
+            companyId: unit.id,
+          ),
+          PartnerServiceHubMode.reservations => RentalReservationsPage(
+            companyId: unit.id,
+          ),
         });
       case 'tourism_company':
       case 'tourism':

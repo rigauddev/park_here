@@ -11,7 +11,9 @@ import '../services/rental_service.dart';
 /// Lista operacional das reservas da locadora, separada da gestão da frota.
 /// A separação evita misturar manutenção/cadastro de veículos com atendimento.
 class RentalReservationsPage extends StatefulWidget {
-  const RentalReservationsPage({super.key});
+  final String? companyId;
+
+  const RentalReservationsPage({super.key, this.companyId});
 
   @override
   State<RentalReservationsPage> createState() => _RentalReservationsPageState();
@@ -31,7 +33,14 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
   Future<List<Map<String, dynamic>>> _load() async {
     final token = (await LocalStorageService().getTokens())['access'];
     if (token == null || token.isEmpty) throw Exception('Sessão expirada.');
-    return _service.reservations(token);
+    final reservations = await _service.reservations(token);
+    if (widget.companyId == null) return reservations;
+    return reservations
+        .where(
+          (reservation) =>
+              reservation['company_id']?.toString() == widget.companyId,
+        )
+        .toList();
   }
 
   String _text(Object? value) =>

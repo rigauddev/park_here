@@ -12,10 +12,10 @@ acessórios e manutenção.
 
 1. O gestor abre **Gestão do serviço**.
 2. Em **Categorias**, cria ou bloqueia grupos (carro, moto, bicicleta etc.).
-3. Em **Planos e tarifas**, define a diária e a taxa de reserva, além das
+3. Em **Configuração da locadora**, define a taxa de reserva, cancelamento,
    proteções básica (obrigatória), intermediária e premium com preço diário.
 4. Em **Acessórios**, cadastra itens opcionais disponíveis para reservas.
-5. Em **Cadastrar veículo**, associa marca/modelo/ano, categoria, preço,
+5. Em **Cadastrar veículo**, associa marca/modelo/ano, categoria, diária,
    documentos e quilometragem.
 6. Em **Revisões e manutenção**, registra peças, custo, fotos e intervalo de
    quilometragem. O card do veículo sinaliza revisão próxima ou vencida.
@@ -68,8 +68,11 @@ acessórios e manutenção.
 
 Locação é um módulo de serviço, não uma conta paralela. Em “Adicionar
 serviço” o gestor escolhe Locação de veículos e abre a configuração específica:
-frota, grupos/tarifas, acessórios, texto do contrato, regras de confirmação e
+frota, grupos comerciais, acessórios, texto do contrato, regras de confirmação e
 cancelamento e limite de operadores (dois por serviço). O check-in pode exigir
 geolocalização quando essa opção estiver ativa; quando desativada, a equipe
 confirma manualmente no local. A tela de operação (reservas, check-in e
 checkout) é separada da gestão (frota, preços e regras).
+
+> A diária pertence ao veículo. Grupos são somente categorias comerciais e não
+> devem voltar a ser uma segunda fonte de preço para a reserva.

@@ -33,10 +33,15 @@ class RentalManagementPage extends StatefulWidget {
   final bool operatorMode;
   final bool managementMode;
 
+  /// Unidade selecionada em Gestão de serviços. Quando ausente, a tela mantém
+  /// o seletor legado para gestores que entraram pelo atalho global.
+  final String? companyId;
+
   const RentalManagementPage({
     super.key,
     this.operatorMode = false,
     this.managementMode = false,
+    this.companyId,
   });
 
   @override
@@ -62,7 +67,12 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
   Future<_RentalDashboardData> _load() async {
     _token = (await LocalStorageService().getTokens())['access'];
     if (_token == null) throw Exception('Sessão expirada.');
-    final companies = await _service.companies(_token!);
+    final allCompanies = await _service.companies(_token!);
+    final companies = widget.companyId == null
+        ? allCompanies
+        : allCompanies
+              .where((company) => company['id']?.toString() == widget.companyId)
+              .toList();
     if (_selected != null) {
       final id = _selected!['id'];
       _selected = companies.where((item) => item['id'] == id).firstOrNull;
@@ -671,7 +681,9 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
               tooltip: 'Reservas e operação',
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute(
-                  builder: (_) => const RentalReservationsPage(),
+                  builder: (_) => RentalReservationsPage(
+                    companyId: _selected?['id']?.toString(),
+                  ),
                 ),
               ),
               icon: const Icon(Icons.assignment_outlined),
