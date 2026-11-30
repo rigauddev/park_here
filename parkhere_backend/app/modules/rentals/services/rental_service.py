@@ -810,16 +810,41 @@ class RentalService:
         ), 2)
         platform_fee = round(customer_fee + establishment_fee, 2)
         final_total = round(base_amount + customer_fee, 2)
-        reservation_fee_mode = (plan.reservation_fee_mode or "percentage") if plan else "percentage"
-        # Existing plans predate reservation_fee_value and keep their value in
-        # reservation_fee_percent. New plans use the explicit mode/value pair.
-        reservation_fee_value = float(plan.reservation_fee_value or 0) if plan else 0
+        # Commercial booking rules belong to the rental company, not to a
+        # legacy rental plan. A plan may still be attached to old reservations,
+        # so it is only a backwards-compatible fallback when this company has
+        # not completed the new configuration yet.
+        company_settings = company.settings or {}
+        reservation_fee_mode = company_settings.get("reservation_fee_mode")
+        reservation_fee_value = company_settings.get("reservation_fee_value")
+        if reservation_fee_mode not in {"percentage", "fixed"}:
+            reservation_fee_mode = (
+                (plan.reservation_fee_mode or "percentage")
+                if plan
+                else "percentage"
+            )
+        try:
+            reservation_fee_value = float(reservation_fee_value)
+        except (TypeError, ValueError):
+            reservation_fee_value = (
+                float(plan.reservation_fee_value or 0) if plan else 0
+            )
+        if reservation_fee_value < 0:
+            raise HTTPException(
+                status_code=422,
+                detail="A taxa de reserva configurada não pode ser negativa",
+            )
         if reservation_fee_mode == "fixed":
             reservation_fee_amount = round(min(final_total, reservation_fee_value), 2)
         else:
             reservation_fee_percent = reservation_fee_value or (
                 float(plan.reservation_fee_percent or 0) if plan else 0
             )
+            if reservation_fee_percent > 100:
+                raise HTTPException(
+                    status_code=422,
+                    detail="A taxa percentual de reserva deve ser de no máximo 100%",
+                )
             reservation_fee_amount = round(final_total * reservation_fee_percent / 100, 2)
         balance_due_amount = round(final_total - reservation_fee_amount, 2)
         reservation = RentalReservation(tenant_id=company.tenant_id, user_id=current_user.id,

@@ -31,6 +31,7 @@ class ServiceModuleFlows(unittest.IsolatedAsyncioTestCase):
         self.engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
         self.rental_id = self.sports_id = self.tourism_id = self.departure_id = None
+        self.rental_company_id = self.rental_company_settings = None
         async with self.sessions() as db:
             self.customer = await db.scalar(select(User).where(User.email == "cliente@parkhere.test"))
             self.rental_manager = await db.scalar(select(User).where(User.email == "gestor.locadora@servicehub.test"))
@@ -55,6 +56,10 @@ class ServiceModuleFlows(unittest.IsolatedAsyncioTestCase):
             if self.departure_id:
                 await db.execute(delete(TourismVehicleCheckin).where(TourismVehicleCheckin.departure_id == self.departure_id))
                 await db.execute(delete(TourismDeparture).where(TourismDeparture.id == self.departure_id))
+            if self.rental_company_id:
+                company = await db.get(RentalCompany, self.rental_company_id)
+                if company is not None:
+                    company.settings_json = self.rental_company_settings
             await db.commit()
         await self.engine.dispose()
 
@@ -63,8 +68,17 @@ class ServiceModuleFlows(unittest.IsolatedAsyncioTestCase):
         async with self.sessions() as db:
             company = await db.scalar(select(RentalCompany).where(RentalCompany.tenant_id == self.rental_manager.tenant_id, RentalCompany.is_active.is_(True)))
             vehicle = await db.scalar(select(RentalVehicle).where(RentalVehicle.company_id == company.id, RentalVehicle.status == "available", RentalVehicle.is_active.is_(True)))
+            self.rental_company_id = company.id
+            self.rental_company_settings = company.settings_json
+            company.settings_json = json.dumps({
+                **company.settings,
+                "reservation_fee_mode": "fixed",
+                "reservation_fee_value": 123,
+            })
+            await db.commit()
             rental = await RentalService.create_reservation(db, RentalReservationCreate(company_id=company.id, vehicle_id=vehicle.id, start_date=start, end_date=start + timedelta(days=2), terms_accepted=True), self.customer)
             self.rental_id = rental.id
+            self.assertEqual(rental.reservation_fee_amount, 123)
             paid = await RentalService.pay_reservation(db, rental.id, "pix", self.customer, "full")
             self.assertEqual((paid.status, paid.payment_status), ("confirmed", "paid"))
             await RentalService.checkin(db, CheckinCreate(reservation_id=rental.id, km=100, photos=["left", "right", "front", "rear", "panel"]), self.rental_manager)
