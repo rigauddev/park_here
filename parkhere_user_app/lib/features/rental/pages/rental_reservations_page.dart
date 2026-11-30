@@ -92,6 +92,21 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     _ => status,
   };
 
+  String _protectionLabel(String code) => switch (code) {
+    'basic' => 'Proteção básica',
+    'intermediate' => 'Proteção intermediária',
+    'premium' => 'Proteção premium',
+    _ => 'Não informada',
+  };
+
+  String _paymentMethodLabel(String method) => switch (method) {
+    'pix' => 'PIX',
+    'credit_card' => 'Cartão de crédito',
+    'debit_card' => 'Cartão de débito',
+    'cash' => 'Dinheiro',
+    _ => 'A confirmar',
+  };
+
   String _reservationNumber(Map<String, dynamic> reservation) {
     final number = reservation['reservation_number']?.toString();
     if (number != null && number.trim().isNotEmpty) return number;
@@ -162,7 +177,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(
-                'Use este registro somente após conferir o pagamento presencial ou o comprovante. A integração automática será feita com o Mercado Pago.',
+                'Confira a forma e o valor recebidos antes de confirmar. A reserva ficará pronta para a retirada após o registro do pagamento.',
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(
@@ -521,7 +536,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                 onPressed: () =>
                     _printOrShareContract(contract, reservationId, reservation),
                 icon: const Icon(Icons.print_outlined),
-                label: const Text('Imprimir ou compartilhar'),
+                label: const Text('Abrir PDF para imprimir'),
               ),
             ],
           ),
@@ -645,7 +660,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                   _assistantProgress(context),
                   const SizedBox(height: 16),
                   Text(
-                    'Defina o período, encontre ou cadastre o cliente e escolha somente veículos livres na agenda.',
+                    'Defina o período, localize o cliente, escolha um veículo disponível e registre o pagamento para liberar a retirada.',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 12),
@@ -1002,7 +1017,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                     const SizedBox(height: 12),
                     _reservationStepCard(
                       context,
-                      title: '4. Resumo antes do pagamento',
+                      title: '4. Resumo da reserva',
                       icon: Icons.receipt_long_outlined,
                       child: Text(
                         '${_text(selectedCustomerProfile!['name'])}\n'
@@ -1010,7 +1025,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                         '${_text(selectedVehicle?['model'])}\n'
                         '${period!.start.day.toString().padLeft(2, '0')}/${period!.start.month.toString().padLeft(2, '0')} ${pickupTime?.format(context) ?? '--:--'} → '
                         '${period!.end.day.toString().padLeft(2, '0')}/${period!.end.month.toString().padLeft(2, '0')} ${returnTime?.format(context) ?? '--:--'}\n'
-                        'Ao criar a pré-reserva, a próxima etapa é registrar o pagamento.',
+                        'Revise os dados antes de avançar para o pagamento.',
                       ),
                     ),
                   ],
@@ -1068,14 +1083,14 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text(
-                                'Não foi possível criar a pré-reserva: $error',
+                                'Não foi possível criar a reserva: $error',
                               ),
                             ),
                           );
                         }
                       }
                     },
-              child: const Text('Criar pré-reserva'),
+              child: const Text('Avançar para pagamento'),
             ),
           ],
         ),
@@ -1085,7 +1100,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Pré-reserva criada. Aguarde o pagamento e o aceite do contrato para liberar o veículo.',
+            'Reserva criada. Registre o pagamento para preparar o contrato e a retirada.',
           ),
         ),
       );
@@ -1099,14 +1114,6 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
               reservation: createdReservation,
             );
           }
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Pré-reserva criada e enviada para aceite. Após o aceite, registre o pagamento e imprima o contrato.',
-              ),
-            ),
-          );
         }
       }
     }
@@ -1580,14 +1587,23 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     return PlatformFile(name: image.name, size: bytes.length, bytes: bytes);
   }
 
-  Widget _assistantProgress(BuildContext context) => Row(
-    children: const [
-      _ReservationProgressItem(number: '1', label: 'Período'),
-      Expanded(child: Divider()),
-      _ReservationProgressItem(number: '2', label: 'Cliente'),
-      Expanded(child: Divider()),
-      _ReservationProgressItem(number: '3', label: 'Veículo'),
-    ],
+  Widget _assistantProgress(BuildContext context) => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    child: Row(
+      children: const [
+        _ReservationProgressItem(number: '1', label: 'Período'),
+        SizedBox(width: 20, child: Divider()),
+        _ReservationProgressItem(number: '2', label: 'Cliente e CNH'),
+        SizedBox(width: 20, child: Divider()),
+        _ReservationProgressItem(number: '3', label: 'Veículo'),
+        SizedBox(width: 20, child: Divider()),
+        _ReservationProgressItem(number: '4', label: 'Resumo'),
+        SizedBox(width: 20, child: Divider()),
+        _ReservationProgressItem(number: '5', label: 'Pagamento'),
+        SizedBox(width: 20, child: Divider()),
+        _ReservationProgressItem(number: '6', label: 'Contrato e retirada'),
+      ],
+    ),
   );
 
   Widget _reservationStepCard(
@@ -1650,13 +1666,29 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
             'Resumo da reserva',
             style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
           ),
-          pw.Text('Veículo: ${_text(reservation?['vehicle_name'])}'),
           pw.Text('Locadora: ${_text(reservation?['company_name'])}'),
+          pw.SizedBox(height: 8),
+          pw.Text(
+            'Dados do cliente',
+            style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+          ),
+          pw.Text('Nome: ${_text(reservation?['customer_name'])}'),
+          pw.Text('CPF: ${_text(reservation?['customer_cpf'])}'),
+          pw.Text('E-mail: ${_text(reservation?['customer_email'])}'),
+          pw.Text('Telefone: ${_text(reservation?['customer_phone'])}'),
+          pw.SizedBox(height: 8),
+          pw.Text('Veículo: ${_text(reservation?['vehicle_name'])}'),
           pw.Text(
             'Período: ${_text(reservation?['start_date'])} a ${_text(reservation?['end_date'])}',
           ),
           pw.Text(
             'Valor total: R\$ ${_text(reservation?['final_total'] ?? reservation?['total_price'])}',
+          ),
+          pw.Text(
+            'Cobertura selecionada: ${_protectionLabel(_text(reservation?['protection_code']))}',
+          ),
+          pw.Text(
+            'Forma de pagamento: ${_paymentMethodLabel(_text(reservation?['payment_method']))}',
           ),
           pw.SizedBox(height: 16),
           pw.Text(
@@ -1667,9 +1699,9 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
         ],
       ),
     );
-    await Printing.sharePdf(
-      bytes: await document.save(),
-      filename: 'contrato-locacao-$number.pdf',
+    await Printing.layoutPdf(
+      name: 'contrato-locacao-$number.pdf',
+      onLayout: (_) async => document.save(),
     );
   }
 
@@ -1727,7 +1759,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
         title: const Text('Reservas da locadora'),
         actions: [
           IconButton(
-            tooltip: 'Criar pré-reserva',
+            tooltip: 'Criar reserva assistida',
             onPressed: _showCreateReservationDialog,
             icon: const Icon(Icons.add_circle_outline),
           ),

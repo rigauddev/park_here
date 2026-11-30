@@ -21,6 +21,18 @@ from app.modules.rentals.schemas.rental import (
 
 
 class RentalModuleContractTests(unittest.TestCase):
+
+    def test_reservation_response_contains_contract_customer_identity_fields(self):
+        from app.modules.rentals.schemas.rental import ReservationOut
+
+        fields = ReservationOut.model_fields
+        for field in (
+            "customer_name",
+            "customer_cpf",
+            "customer_email",
+            "customer_phone",
+        ):
+            self.assertIn(field, fields)
     def test_vehicle_registration_accepts_legal_identifiers_and_media(self):
         vehicle = VehicleCreate(
             company_id="company-1",

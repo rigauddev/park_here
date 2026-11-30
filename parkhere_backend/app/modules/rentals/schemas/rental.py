@@ -277,6 +277,10 @@ class ReservationOut(BaseModel):
     vehicle_id: str
     vehicle_name: str | None = None
     company_name: str | None = None
+    customer_name: str | None = None
+    customer_cpf: str | None = None
+    customer_email: str | None = None
+    customer_phone: str | None = None
     plan_id: str | None = None
     start_date: datetime
     end_date: datetime

@@ -41,6 +41,7 @@ class RentalReservation(BaseModel):
     cancelled_fee_amount = Column(Float, nullable=False, default=0)
     company = relationship("RentalCompany")
     vehicle = relationship("RentalVehicle")
+    user = relationship("User", foreign_keys=[user_id])
     plan = relationship("RentalPlan")
     checkin = relationship("RentalCheckin", back_populates="reservation", uselist=False)
     checkout = relationship("RentalCheckout", back_populates="reservation", uselist=False)
@@ -54,3 +55,19 @@ class RentalReservation(BaseModel):
     @property
     def company_name(self):
         return self.company.name if self.company is not None else None
+
+    @property
+    def customer_name(self):
+        return self.user.name if self.user is not None else None
+
+    @property
+    def customer_cpf(self):
+        return self.user.cpf if self.user is not None else None
+
+    @property
+    def customer_email(self):
+        return self.user.email if self.user is not None else None
+
+    @property
+    def customer_phone(self):
+        return self.user.phone if self.user is not None else None

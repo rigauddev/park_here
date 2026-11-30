@@ -1281,6 +1281,7 @@ class RentalService:
                 selectinload(RentalReservation.vehicle),
                 selectinload(RentalReservation.company),
                 selectinload(RentalReservation.plan),
+                selectinload(RentalReservation.user),
             )
             .where(RentalReservation.id == reservation_id)
         )
@@ -1300,7 +1301,11 @@ class RentalService:
     @staticmethod
     async def list_reservations(db, current_user):
         stmt = (select(RentalReservation)
-                .options(selectinload(RentalReservation.vehicle), selectinload(RentalReservation.company))
+                .options(
+                    selectinload(RentalReservation.vehicle),
+                    selectinload(RentalReservation.company),
+                    selectinload(RentalReservation.user),
+                )
                 .order_by(RentalReservation.created_at.desc()))
         if current_user.role == UserRoleEnum.CUSTOMER:
             stmt = stmt.where(RentalReservation.user_id == current_user.id)

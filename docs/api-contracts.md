@@ -1453,13 +1453,10 @@ locadora e revalida a disponibilidade antes de mudar o status para aprovado.
 Reservas assistidas criadas por operador ou gestor já nascem aprovadas: o
 atendente não precisa aceitar uma reserva que ele próprio está registrando.
 
-`POST /rentals/reservations/{reservation_id}/pay` exige o aceite do contrato
-feito por `POST /rentals/reservations/{reservation_id}/contract/accept`.
-Sem esse aceite, a API retorna `409` e não altera o registro da forma de
-pagamento. No MVP atual o endpoint apenas registra `payment_method` e
-`payment_mode`, retornando `payment_status=method_registered`; ele não cobra,
-não confirma a reserva e não libera repasse. A confirmação financeira voltará
-somente após o webhook autenticado do Mercado Pago.
+`POST /rentals/reservations/{reservation_id}/pay` preserva o endpoint legado
+para compatibilidade. O registro operacional de pagamento deve usar
+`POST /rentals/reservations/{reservation_id}/payment-confirmation` e não
+depende de aceite prévio do parceiro.
 
 Enquanto a integração está em desenvolvimento,
 `POST /rentals/reservations/{reservation_id}/payment-confirmation` permite que
@@ -1469,6 +1466,12 @@ restrita à equipe da própria locadora. O contrato é
 assinado na etapa de retirada, antes do check-in, para que a impressão reúna
 o resumo final da reserva e os aceites. Essa operação não representa
 uma cobrança automática nem substitui o futuro webhook autenticado.
+
+As respostas de `GET /rentals/reservations` e de criação de reserva incluem
+`customer_name`, `customer_cpf`, `customer_email` e `customer_phone` para que
+a equipe gere o contrato e o comprovante da locação. Esses campos são
+restritos ao cliente titular, à equipe da locadora responsável e à gestão da
+plataforma; não devem ser expostos em listagens públicas.
 
 `POST /rentals/checkin` recebe `reservation_id`, quilometragem, fotos, itens e
 observações e move uma reserva confirmada e paga para `checked_in`. A lista de
