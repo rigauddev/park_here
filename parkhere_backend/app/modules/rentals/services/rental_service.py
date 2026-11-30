@@ -1010,6 +1010,11 @@ class RentalService:
 
     @staticmethod
     async def pay_reservation(db, reservation_id, method, current_user, payment_mode=None):
+        """Record the selected payment form until the payment provider is live.
+
+        This endpoint keeps its legacy name for the mobile contract, but must
+        not simulate money receipt, booking confirmation or partner payout.
+        """
         reservation = await RentalService.get_reservation(db, reservation_id, current_user)
         if reservation.status in {"cancelled", "completed", "checked_in"}:
             raise HTTPException(status_code=409, detail="Reserva não aceita pagamento neste status")
@@ -1027,13 +1032,12 @@ class RentalService:
         if mode == "reservation_fee" and reservation.reservation_fee_amount <= 0:
             raise HTTPException(status_code=422, detail="Esta locadora não configurou taxa de reserva")
         reservation.payment_mode = mode
-        reservation.payment_status = "paid" if mode == "full" else "reservation_fee_paid"
+        reservation.payment_status = "method_registered"
         reservation.payment_method = method
-        # Full payment confirms automatically. A reservation-fee payment is
-        # held until the locadora explicitly confirms the requested pickup.
-        reservation.status = "confirmed" if mode == "full" else "pending"
-        reservation.payment_hold_status = "held"
-        reservation.reservation_fee_status = "paid" if mode == "reservation_fee" else "not_applicable"
+        reservation.payment_hold_status = "not_started"
+        reservation.reservation_fee_status = (
+            "method_registered" if mode == "reservation_fee" else "not_applicable"
+        )
         await db.commit()
         return await RentalService._reservation_with_relations(db, reservation.id)
 

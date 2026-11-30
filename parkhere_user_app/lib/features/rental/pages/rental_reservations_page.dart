@@ -49,6 +49,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
   String _statusLabel(String status) => switch (status) {
     'pending' => 'Pendente',
     'pending_payment' => 'Aguardando pagamento',
+    'method_registered' => 'Forma de pagamento registrada',
     'reservation_fee_paid' => 'Taxa paga',
     'confirmed' => 'Confirmada',
     'checked_in' => 'Em locação',
@@ -776,7 +777,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                                 OutlinedButton.icon(
                                   onPressed: () => _action(id, 'pay'),
                                   icon: const Icon(Icons.payments_outlined),
-                                  label: const Text('Pagar (simulação)'),
+                                  label: const Text('Registrar pagamento'),
                                 ),
                               if (canCancel)
                                 TextButton.icon(
@@ -807,11 +808,11 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                             ],
                           ),
                         if (reservation['payment_status'] ==
-                            'reservation_fee_paid')
+                            'method_registered')
                           const Padding(
                             padding: EdgeInsets.only(top: 6),
                             child: Text(
-                              'Taxa de reserva paga. Confirme para liberar o agendamento.',
+                              'Forma de pagamento registrada. A confirmação financeira será habilitada com a integração de pagamentos.',
                               style: TextStyle(
                                 color: Colors.orange,
                                 fontWeight: FontWeight.w600,

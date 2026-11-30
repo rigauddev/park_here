@@ -37,7 +37,12 @@ from app.modules.partners.guide_service_models import GuideService
 from app.modules.partners.operator_assignment_models import OperatorParkingAssignment, OperatorWorkShift
 from app.modules.partners.operator_service_assignment_models import OperatorServiceAssignment
 from app.modules.partners.cash_session_models import PartnerCashSession, PartnerCashBleed
-from app.modules.partners.financial_models import FinancialAccount, FinancialCostCenter, FinancialEntry
+from app.modules.partners.financial_models import (
+    FinancialAccount,
+    FinancialCostCenter,
+    FinancialEntry,
+    FinancialPayrollRecord,
+)
 from app.modules.partners.permission_profile_models import PartnerPermissionProfile
 from app.modules.partners.work_schedule_models import OperatorWorkProfile, OperatorScheduleHistory
 from app.modules.partners.hr_models import AttendanceRecord, VacationPlan
@@ -393,6 +398,25 @@ class FinancialAccountRequest(BaseModel):
     opening_balance: float = 0
     service_type: str | None = Field(default=None, max_length=40)
     service_unit_id: str | None = Field(default=None, max_length=36)
+
+
+class PayrollRecordRequest(BaseModel):
+    employee_id: str | None = Field(default=None, max_length=36)
+    employee_name: str = Field(min_length=2, max_length=160)
+    competence: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    gross_amount: float = Field(gt=0)
+    discounts_amount: float = Field(default=0, ge=0)
+    due_date: datetime
+    account_id: str = Field(min_length=1, max_length=36)
+    cost_center_id: str | None = Field(default=None, max_length=36)
+    service_type: str | None = Field(default=None, max_length=40)
+    service_unit_id: str | None = Field(default=None, max_length=36)
+    notes: str | None = Field(default=None, max_length=1500)
+
+
+class PayrollPaymentRequest(BaseModel):
+    payment_method: str = Field(default="bank_transfer", pattern=r"^(cash|pix|bank_transfer|credit_card|debit_card)$")
+    paid_at: datetime | None = None
 
 
 class FeatureActivationRequest(BaseModel):
@@ -2611,6 +2635,159 @@ async def create_financial_entry(
         "created_by_id": entry.created_by_id,
         "created_by_name": entry.created_by_name,
     }
+
+
+def _payroll_payload(row: FinancialPayrollRecord) -> dict:
+    return {
+        "id": row.id,
+        "employee_id": row.employee_id,
+        "employee_name": row.employee_name,
+        "competence": row.competence,
+        "gross_amount": round(float(row.gross_amount or 0), 2),
+        "discounts_amount": round(float(row.discounts_amount or 0), 2),
+        "net_amount": round(float(row.net_amount or 0), 2),
+        "due_date": row.due_date.isoformat() if row.due_date else None,
+        "paid_at": row.paid_at.isoformat() if row.paid_at else None,
+        "status": row.status,
+        "account_id": row.account_id,
+        "cost_center_id": row.cost_center_id,
+        "service_type": row.service_type,
+        "service_unit_id": row.service_unit_id,
+        "financial_entry_id": row.financial_entry_id,
+        "notes": row.notes,
+    }
+
+
+@router.get('/financial/payroll')
+async def list_payroll_records(
+    competence: str | None = Query(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
+    status: str | None = Query(default=None, pattern=r"^(pending|paid|cancelled)$"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """List payroll records without exposing another partner's employees."""
+    await _ensure_partner_manager(db, current_user)
+    await _ensure_partner_feature(db, current_user, 'financial_management')
+    stmt = select(FinancialPayrollRecord).where(
+        FinancialPayrollRecord.tenant_id == current_user.tenant_id,
+        FinancialPayrollRecord.deleted_at.is_(None),
+    )
+    if competence:
+        stmt = stmt.where(FinancialPayrollRecord.competence == competence)
+    if status:
+        stmt = stmt.where(FinancialPayrollRecord.status == status)
+    rows = (await db.scalars(stmt.order_by(
+        FinancialPayrollRecord.competence.desc(),
+        FinancialPayrollRecord.due_date.desc(),
+    ))).all()
+    return [_payroll_payload(row) for row in rows]
+
+
+@router.post('/financial/payroll', status_code=201)
+async def create_payroll_record(
+    data: PayrollRecordRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Create an amount payable.  It is not an expense until paid."""
+    await _ensure_partner_manager(db, current_user)
+    await _ensure_partner_feature(db, current_user, 'financial_management')
+    if data.discounts_amount >= data.gross_amount:
+        raise HTTPException(status_code=422, detail='Descontos devem ser menores que o valor bruto')
+    account = await db.scalar(select(FinancialAccount).where(
+        FinancialAccount.id == data.account_id,
+        FinancialAccount.tenant_id == current_user.tenant_id,
+        FinancialAccount.is_active.is_(True),
+    ))
+    if account is None:
+        raise HTTPException(status_code=422, detail='Conta financeira inválida para esta empresa')
+    cost_center_id = data.cost_center_id
+    if cost_center_id:
+        cost_center = await db.scalar(select(FinancialCostCenter).where(
+            FinancialCostCenter.id == cost_center_id,
+            FinancialCostCenter.tenant_id == current_user.tenant_id,
+            FinancialCostCenter.is_active.is_(True),
+        ))
+        if cost_center is None:
+            raise HTTPException(status_code=422, detail='Centro de custo inválido para esta empresa')
+    employee_name = data.employee_name.strip()
+    if data.employee_id:
+        employee = await db.scalar(select(User).where(
+            User.id == data.employee_id,
+            User.tenant_id == current_user.tenant_id,
+            User.deleted_at.is_(None),
+        ))
+        if employee is None:
+            raise HTTPException(status_code=422, detail='Colaborador inválido para esta empresa')
+        employee_name = employee.name
+    row = FinancialPayrollRecord(
+        tenant_id=current_user.tenant_id,
+        employee_id=data.employee_id,
+        employee_name=employee_name,
+        competence=data.competence,
+        gross_amount=round(data.gross_amount, 2),
+        discounts_amount=round(data.discounts_amount, 2),
+        net_amount=round(data.gross_amount - data.discounts_amount, 2),
+        due_date=data.due_date,
+        account_id=data.account_id,
+        cost_center_id=cost_center_id,
+        service_type=data.service_type,
+        service_unit_id=data.service_unit_id,
+        notes=data.notes.strip() if data.notes else None,
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return _payroll_payload(row)
+
+
+@router.post('/financial/payroll/{payroll_id}/pay')
+async def pay_payroll_record(
+    payroll_id: str,
+    data: PayrollPaymentRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Settle a payroll record and write one idempotent cash-book expense."""
+    await _ensure_partner_manager(db, current_user)
+    await _ensure_partner_feature(db, current_user, 'financial_management')
+    row = await db.scalar(select(FinancialPayrollRecord).where(
+        FinancialPayrollRecord.id == payroll_id,
+        FinancialPayrollRecord.tenant_id == current_user.tenant_id,
+        FinancialPayrollRecord.deleted_at.is_(None),
+    ).with_for_update())
+    if row is None:
+        raise HTTPException(status_code=404, detail='Folha não encontrada')
+    if row.status == 'cancelled':
+        raise HTTPException(status_code=409, detail='Folha cancelada não pode ser paga')
+    if row.status == 'paid':
+        return _payroll_payload(row)
+    entry = FinancialEntry(
+        tenant_id=current_user.tenant_id,
+        cost_center_id=row.cost_center_id,
+        account_id=row.account_id,
+        payroll_record_id=row.id,
+        created_by_id=current_user.id,
+        created_by_name=current_user.name,
+        entry_type='expense',
+        category='Folha de pagamento',
+        description=f'Folha {row.competence} · {row.employee_name}',
+        amount=row.net_amount,
+        payment_method=data.payment_method,
+        entry_date=data.paid_at or datetime.now(ZoneInfo('UTC')).replace(tzinfo=None),
+        status='completed',
+        notes=row.notes,
+        service_type=row.service_type,
+        service_unit_id=row.service_unit_id,
+    )
+    db.add(entry)
+    await db.flush()
+    row.status = 'paid'
+    row.paid_at = data.paid_at or datetime.now(ZoneInfo('UTC')).replace(tzinfo=None)
+    row.financial_entry_id = entry.id
+    await db.commit()
+    await db.refresh(row)
+    return _payroll_payload(row)
 
 
 # ============================================================================

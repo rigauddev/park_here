@@ -159,6 +159,12 @@ class ReservationPayment(BaseModel):
 
 
 class TourismPaymentIntentCreate(BaseModel):
+    """Temporary payment-method registration until the provider is enabled.
+
+    ``transaction_reference`` is optional because PIX/card confirmation does
+    not exist in this MVP phase.  It can be filled when a payment happens at
+    the counter, but it never settles a reservation by itself.
+    """
     method: str = Field(pattern=r"^(pix|credit_card|debit_card|in_person)$")
     amount: float | None = Field(default=None, gt=0)
     transaction_reference: str | None = Field(default=None, min_length=3, max_length=120)
@@ -326,33 +332,28 @@ async def _create_tourism_payment_intent(
     amount: float | None = None,
     transaction_reference: str | None = None,
 ) -> TourismPaymentIntent:
-    """Persist a request; only a provider webhook can settle it in production."""
-    if settings.PAYMENT_PROVIDER not in {"mock", "mercado_pago"}:
-        raise HTTPException(status_code=503, detail="Provedor de pagamento não configurado")
+    """Register a chosen method without creating/confirming a charge.
+
+    The endpoint name is retained for Flutter compatibility.  Until Mercado
+    Pago is connected, this record is an auditable *payment preference*, not a
+    checkout, PIX charge, payment link or approval.
+    """
     pending_amount = round(max(0, (reservation.agreed_amount or 0) - (reservation.amount_paid or 0)), 2)
     requested_amount = round(amount if amount is not None else pending_amount, 2)
     if requested_amount <= 0 or requested_amount > pending_amount:
         raise HTTPException(status_code=422, detail="Valor de pagamento inválido para esta reserva")
-    if method == "in_person" and not (transaction_reference or "").strip():
-        raise HTTPException(
-            status_code=422,
-            detail="Informe o número da transação da maquininha para pagamento presencial",
-        )
     reference = f"tourism:{reservation.id}:{secrets.token_hex(8)}"
     row = TourismPaymentIntent(
         reservation_id=reservation.id,
         tenant_id=reservation.tenant_id,
-        provider=settings.PAYMENT_PROVIDER,
+        provider="manual_registration",
+        status="payment_method_registered",
         method=method,
         amount=requested_amount,
         external_reference=reference,
         transaction_reference=transaction_reference.strip() if transaction_reference else None,
-        qr_code=f"SERVICEHUB-PIX-{reservation.reservation_number}" if settings.PAYMENT_PROVIDER == "mock" and method == "pix" else None,
-        checkout_url=(
-            f"https://pay.servicehub.test/tourism/{reservation.id}?intent={reference}"
-            if settings.PAYMENT_PROVIDER == "mock" and method in {"credit_card", "debit_card"}
-            else None
-        ),
+        qr_code=None,
+        checkout_url=None,
     )
     db.add(row)
     await db.flush()
@@ -1537,7 +1538,7 @@ async def create_tourism_payment_intent(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Create a provider payment request without accepting card data or confirming it."""
+    """Register a preferred form of payment without collecting payment data."""
     reservation = await db.scalar(select(TourismReservation).where(
         TourismReservation.id == reservation_id
     ).with_for_update())
@@ -1668,39 +1669,12 @@ async def confirm_reservation(reservation_id: str, data: ReservationConfirm, db:
 
 @router.post("/reservations/{reservation_id}/pay")
 async def pay_reservation(reservation_id: str, data: ReservationPayment | None = None, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
-    if settings.PAYMENT_PROVIDER != "mock":
-        raise HTTPException(
-            status_code=409,
-            detail="O pagamento deve ser confirmado pelo provedor. Aguarde a confirmação do PIX ou cartão.",
-        )
-    row = await db.scalar(select(TourismReservation).where(TourismReservation.id == reservation_id, TourismReservation.customer_user_id == current_user.id))
-    if row is None or row.status != "pending_payment": raise HTTPException(status_code=409, detail="Reserva não está aguardando pagamento")
-    row.payment_mode = data.payment_mode if data else (row.payment_mode or "full")
-    if row.payment_mode == "full":
-        row.amount_paid = row.agreed_amount
-        row.payment_status = "paid"
-    else:
-        amount = data.amount if data else None
-        if amount is None or amount >= row.agreed_amount:
-            raise HTTPException(status_code=422, detail="Informe uma entrada menor que o valor total")
-        row.amount_paid = min(row.agreed_amount, (row.amount_paid or 0) + amount)
-        row.payment_status = "partial"
-    answers = json.loads(row.answers or "{}")
-    for passenger in answers.get("passengers", []):
-        if isinstance(passenger, dict):
-            passenger["payment_status"] = row.payment_status
-    row.answers = json.dumps(answers, ensure_ascii=False)
-    participant_rows = (await db.scalars(select(TourismReservationParticipant).where(
-        TourismReservationParticipant.reservation_id == row.id,
-        TourismReservationParticipant.deleted_at.is_(None),
-    ))).all()
-    now = datetime.now(timezone.utc)
-    for participant in participant_rows:
-        participant.payment_status = row.payment_status
-        participant.paid_at = now if row.payment_status == "paid" else None
-    row.status = "confirmed" if row.payment_status == "paid" else "pending_payment"
-    await db.commit(); await db.refresh(row)
-    return _reservation_payload(row, participants=participant_rows)
+    # Kept as an explicit guard for old app versions. Never let a client-side
+    # call settle a reservation, including while the provider is mocked.
+    raise HTTPException(
+        status_code=409,
+        detail="Integração de pagamento ainda não está ativa. Registre apenas a forma de pagamento.",
+    )
 
 
 class TourismCheckin(BaseModel):

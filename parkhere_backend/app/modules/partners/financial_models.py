@@ -43,6 +43,11 @@ class FinancialEntry(BaseModel):
 
     tenant_id = Column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
     parking_id = Column(String(36), ForeignKey("parkings.id"), nullable=True, index=True)
+    # Generic service linkage exists in the database since the Finance Pro
+    # migration.  Keeping it on the ORM model is required so manual entries,
+    # payroll and reports can remain scoped to a service unit.
+    service_type = Column(String(40), nullable=True, index=True)
+    service_unit_id = Column(String(36), nullable=True, index=True)
     cost_center_id = Column(String(36), ForeignKey("financial_cost_centers.id"), nullable=True, index=True)
     account_id = Column(String(36), ForeignKey("financial_accounts.id"), nullable=True, index=True)
     created_by_id = Column(String(36), ForeignKey("users.id"), nullable=False)
@@ -54,10 +59,45 @@ class FinancialEntry(BaseModel):
     payment_method = Column(String(30), nullable=False, default="cash")
     # Conta financeira de origem/destino do lançamento (caixa, banco, PIX etc.).
     account_name = Column(String(120), nullable=True)
+    # A payroll record creates exactly one ledger expense once it is paid.
+    # Keeping this link prevents duplicate cash-book entries when the payroll
+    # screen is retried after a network interruption.
+    payroll_record_id = Column(String(36), nullable=True, unique=True, index=True)
     entry_date = Column(DateTime(timezone=True), nullable=False)
     status = Column(String(20), nullable=False, default="completed")
     notes = Column(Text, nullable=True)
 
     cost_center = relationship("FinancialCostCenter")
     account = relationship("FinancialAccount")
+
+
+class FinancialPayrollRecord(BaseModel):
+    """Partner payroll by competence, independent from reservation revenue.
+
+    Payroll is intentionally recorded as a separate, auditable source.  It
+    becomes a financial expense only when the manager marks it as paid, so a
+    draft/payable payroll never distorts the cash book or Finance Pro totals.
+    """
+
+    __tablename__ = "financial_payroll_records"
+
+    tenant_id = Column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    employee_id = Column(String(36), ForeignKey("users.id"), nullable=True, index=True)
+    employee_name = Column(String(160), nullable=False)
+    competence = Column(String(7), nullable=False, index=True)  # YYYY-MM
+    gross_amount = Column(Float, nullable=False)
+    discounts_amount = Column(Float, nullable=False, default=0)
+    net_amount = Column(Float, nullable=False)
+    due_date = Column(DateTime(timezone=True), nullable=False)
+    paid_at = Column(DateTime(timezone=True), nullable=True)
+    status = Column(String(20), nullable=False, default="pending")  # pending, paid, cancelled
+    account_id = Column(String(36), ForeignKey("financial_accounts.id"), nullable=False, index=True)
+    cost_center_id = Column(String(36), ForeignKey("financial_cost_centers.id"), nullable=True, index=True)
+    service_type = Column(String(40), nullable=True, index=True)
+    service_unit_id = Column(String(36), nullable=True, index=True)
+    financial_entry_id = Column(String(36), ForeignKey("financial_entries.id"), nullable=True, unique=True)
+    notes = Column(Text, nullable=True)
+
+    account = relationship("FinancialAccount", foreign_keys=[account_id])
+    cost_center = relationship("FinancialCostCenter", foreign_keys=[cost_center_id])
 

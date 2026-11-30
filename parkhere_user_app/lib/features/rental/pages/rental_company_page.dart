@@ -36,10 +36,12 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
       _service.companies(token),
     ]);
     final companies = results[4];
-    final configuredCompany = companies.cast<Map<String, dynamic>?>().firstWhere(
-      (item) => item?['id']?.toString() == companyId,
-      orElse: () => null,
-    );
+    final configuredCompany = companies
+        .cast<Map<String, dynamic>?>()
+        .firstWhere(
+          (item) => item?['id']?.toString() == companyId,
+          orElse: () => null,
+        );
     return _RentalPageData(
       vehicles: results[0],
       groups: results[1],
@@ -285,8 +287,7 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
       if (!mounted) return;
       setState(() {
         _filteredVehicles = available;
-        _periodLabel =
-            '${_date(start)} até ${_date(end)}';
+        _periodLabel = '${_date(start)} até ${_date(end)}';
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -814,17 +815,14 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
                   labelText: 'Forma de pagamento',
                 ),
                 items: const [
-                  DropdownMenuItem(
-                    value: 'pix',
-                    child: Text('PIX (simulação)'),
-                  ),
+                  DropdownMenuItem(value: 'pix', child: Text('PIX')),
                   DropdownMenuItem(
                     value: 'credit_card',
-                    child: Text('Cartão de crédito (simulação)'),
+                    child: Text('Cartão de crédito'),
                   ),
                   DropdownMenuItem(
                     value: 'debit_card',
-                    child: Text('Cartão de débito (simulação)'),
+                    child: Text('Cartão de débito'),
                   ),
                 ],
                 onChanged: (value) => setState(() => method = value ?? 'pix'),
@@ -834,11 +832,11 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Pagar depois'),
+              child: const Text('Decidir depois'),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(dialogContext, method),
-              child: const Text('Pagar agora'),
+              child: const Text('Registrar forma'),
             ),
           ],
         ),
@@ -854,14 +852,12 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
         method: selected,
       );
       if (!mounted) return;
-      final waiting =
-          result['payment_status']?.toString() == 'reservation_fee_paid';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            waiting
-                ? 'Taxa paga. A locadora precisa confirmar a reserva.'
-                : 'Pagamento aprovado e reserva confirmada.',
+            result['payment_status']?.toString() == 'method_registered'
+                ? 'Forma de pagamento registrada. Nenhuma cobrança foi realizada.'
+                : 'Forma de pagamento registrada.',
           ),
         ),
       );
@@ -870,7 +866,7 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Reserva criada, mas o pagamento não foi concluído: $error',
+              'Reserva criada, mas não foi possível registrar a forma de pagamento: $error',
             ),
           ),
         );

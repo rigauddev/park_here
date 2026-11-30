@@ -1317,6 +1317,18 @@ relatório legado exclusivo de estacionamento na aba financeira.
   nome para preservar o histórico. Isso impede lançamento manual sem origem ou
   destino financeiro conciliável.
 
+### 9. Folha de pagamento
+
+- `GET /partners/financial/payroll?competence=AAAA-MM` lista folhas do tenant.
+- `POST /partners/financial/payroll` recebe colaborador, competência, bruto,
+  descontos, vencimento, conta e centro de custo. Cria somente uma conta a
+  pagar; não altera o livro-caixa.
+- `POST /partners/financial/payroll/{id}/pay` marca a folha como paga e cria
+  uma única saída `Folha de pagamento` vinculada ao lançamento. Repetir a
+  chamada não cria despesa duplicada.
+- Os três endpoints exigem gestor com `financial_management` ativo e nunca
+  retornam folhas de outro tenant.
+
 ## Sangria de Caixa (Conveniência & Estacionamento)
 
 ### 1. `POST /parkings/{parking_id}/cash-bleed`
@@ -1424,11 +1436,11 @@ do parceiro.
 
 `POST /rentals/reservations/{reservation_id}/pay` exige o aceite do contrato
 feito por `POST /rentals/reservations/{reservation_id}/contract/accept`.
-Sem esse aceite, a API retorna `409` e não altera o status de pagamento.
-Após o pagamento da taxa de reserva, a equipe da locadora pode confirmar o
-agendamento com `POST /rentals/reservations/{reservation_id}/confirm`.
-Esse endpoint é restrito a gestor/operador do tenant, exige
-`payment_status=reservation_fee_paid` e altera o status para `confirmed`.
+Sem esse aceite, a API retorna `409` e não altera o registro da forma de
+pagamento. No MVP atual o endpoint apenas registra `payment_method` e
+`payment_mode`, retornando `payment_status=method_registered`; ele não cobra,
+não confirma a reserva e não libera repasse. A confirmação financeira voltará
+somente após o webhook autenticado do Mercado Pago.
 
 `POST /rentals/checkin` recebe `reservation_id`, quilometragem, fotos, itens e
 observações e move `pending` para `checked_in`. `POST /rentals/checkout` exige
@@ -1714,13 +1726,10 @@ de cada modalidade, gestor, operador e escala para testes manuais.
   locadora configura as proteções em `protection_options`, com preço diário e
   descrição. O valor da proteção é multiplicado pelas diárias e compõe o
   total da reserva.
-- `POST /rentals/reservations/{id}/pay` confirma o pagamento de homologação
-  (`pix`, `credit_card`, `debit_card` ou `cash`) e registra o método. Com
-  `payment_mode=full`, o status muda para `confirmed` e o total fica retido
-  (`payment_hold_status=held`). Com `payment_mode=reservation_fee`, apenas a
-  taxa configurada pela locadora é paga (`reservation_fee_paid`), a reserva
-  permanece `pending` até a confirmação da equipe e o saldo é devido na
-  retirada.
+- `POST /rentals/reservations/{id}/pay` mantém o nome por compatibilidade, mas
+  nesta fase apenas registra a forma/modalidade escolhida e devolve
+  `payment_status=method_registered`. Não há pagamento de homologação, link,
+  QR Code, retenção, confirmação nem repasse antes da integração autenticada.
 - `POST /rentals/reservations/{id}/cancel` cancela reservas pendentes ou
   confirmadas e libera o veículo quando não houve check-in. O serviço registra
   `cancelled_fee_amount`: antes de 72 horas da retirada não há taxa; dentro de
@@ -1734,8 +1743,8 @@ de cada modalidade, gestor, operador e escala para testes manuais.
 - `POST /rentals/checkout` finaliza reservas em `checked_in` e devolve o veículo
   à frota disponível.
 
-O pagamento acima é apenas para homologação. A integração Mercado Pago deverá
-substituí-lo sem alterar o contrato da tela.
+O registro acima não executa cobrança. A integração Mercado Pago deverá
+confirmar o pagamento de modo autenticado, sem alterar o contrato da tela.
 
 ## Serviços turísticos
 
@@ -1775,8 +1784,10 @@ substituí-lo sem alterar o contrato da tela.
 - `POST /tourism/reservations/{id}/confirm` recebe `amount` e
   `payment_mode` (`full` ou `partial`), passando a reserva para
   `pending_payment`.
-- `POST /tourism/reservations/{id}/pay` registra o pagamento de homologação e
-  conclui a reserva. A integração Mercado Pago deverá manter esses estados.
+- `POST /tourism/reservations/{id}/payment-intents` registra somente a forma
+  de pagamento e o valor pretendido. Não devolve QR Code/link nem confirma a
+  reserva. `POST /tourism/reservations/{id}/pay` está bloqueado para clientes
+  até que a confirmação autenticada do provedor seja integrada.
 
 ## Departamento pessoal (RH)
 
@@ -1849,11 +1860,10 @@ não inclui comissões, taxa da plataforma, dados de outros tenants nem contexto
 operacional interno. Equipe autorizada recebe somente o contexto operacional
 da própria unidade.
 
-`POST /tourism/reservations/{id}/payment-intents` aceita
-`method`, `amount` e, para `in_person`, `transaction_reference`. A referência
-é exibida no comprovante, mas **não confirma** pagamento: a confirmação segue
-reservada ao webhook/conciliação autenticada do provedor. Nenhum número de
-cartão ou CVV é aceito por este contrato.
+`POST /tourism/reservations/{id}/payment-intents` aceita `method`, `amount` e
+`transaction_reference` opcional. No MVP este contrato registra somente a
+forma preferida; não gera QR, link ou cobrança, e nunca confirma pagamento.
+Nenhum número de cartão ou CVV é aceito por este contrato.
 
 Cada passeio pode definir `max_discount_percent`. Gestor pode ajustar uma
 pré-reserva com `PATCH /tourism/reservations/{id}/amount`; operador só recebe
@@ -1953,12 +1963,12 @@ perder a autoria da venda nem a comissão correspondente.
   respectivo estado de pagamento e vendedor. Dados das reservas antigas em
   `answers.passengers` permanecem legíveis para compatibilidade.
 
-Ao criar uma reserva com `booking_mode: "pay"`, a resposta retorna
-`payment_intent` com `id`, `status: "requires_payment"`, `provider`, `method`,
-`amount`, `currency`, `external_reference`, `qr_code` e `checkout_url` quando
-disponíveis. O payload aceita `payment_method` (`pix`, `credit_card`,
-`debit_card` ou `in_person`); o app não chama um endpoint de confirmação
-diretamente.
+Ao criar uma reserva com `booking_mode: "pay"`, a resposta retorna um registro
+de forma de pagamento com `id`, `status: "payment_method_registered"`,
+`method`, `amount` e `external_reference`. `qr_code` e `checkout_url` são
+`null` até a integração Mercado Pago. O payload aceita `payment_method`
+(`pix`, `credit_card`, `debit_card` ou `in_person`); o app não chama um
+endpoint de confirmação diretamente.
 
 `POST /tourism/reservations/{id}/payment-intents` permite ao cliente dono da
 reserva ou à equipe autorizada gerar uma nova intenção, com:
@@ -1968,13 +1978,12 @@ reserva ou à equipe autorizada gerar uma nova intenção, com:
 ```
 
 `amount` é opcional e, se informado, não pode ultrapassar o saldo pendente.
-Ao gerar a intenção, o servidor grava `payment_mode: partial` se o valor for
+Ao registrar a forma, o servidor grava `payment_mode: partial` se o valor for
 menor que o saldo; caso contrário grava `full`. Isso não liquida nem confirma
-a reserva. O endpoint nunca recebe PAN ou CVV, cria um registro em
-`tourism_payment_intents` e devolve a mesma estrutura de intenção. Em
-homologação (`PAYMENT_PROVIDER=mock`) os dados são claramente identificados
-como simulados; com Mercado Pago a reserva só muda para `confirmed` após a
-confirmação autenticada do provedor/webhook.
+a reserva. O endpoint nunca recebe PAN ou CVV e cria um registro em
+`tourism_payment_intents` exclusivamente para auditoria e futura conciliação.
+Com Mercado Pago, a reserva só poderá mudar para `confirmed` pela confirmação
+autenticada do provedor/webhook.
 
 ### Saídas e lotação por embarcação
 

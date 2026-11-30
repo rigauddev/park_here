@@ -20,6 +20,15 @@ flowchart TD
   Partner --> Sports[Campos e quadras]
 ```
 
+## Convenção transitória de pagamento do MVP
+
+Enquanto Mercado Pago não estiver integrado, uma tela de pagamento deve
+registrar somente a **forma escolhida**. Nenhum componente poderá mostrar QR
+Code, link de cartão, mensagem de aprovação ou status `Pago` por uma ação
+local. A reserva segue pendente de confirmação financeira e o Financeiro só
+considera receita quando a confirmação autenticada existir. Consulte
+`docs/flows/payment-registration-mvp.md`.
+
 Regras:
 
 - **Afiliado** não é guia, não é parceiro operacional e não vê escala, ponto,

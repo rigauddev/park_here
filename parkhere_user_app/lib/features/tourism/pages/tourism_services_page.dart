@@ -689,12 +689,11 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
         await showDialog(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('Pagamento aguardando confirmação'),
+            title: const Text('Forma de pagamento registrada'),
             content: Text(
-              'Valor: R\$ ${((payment['amount'] as num?) ?? 0).toStringAsFixed(2)}\n'
-              'PIX: ${payment['qr_code'] ?? 'será gerado pelo provedor'}\n'
-              'Link do cartão: ${payment['checkout_url'] ?? 'será gerado pelo provedor'}\n\n'
-              'A reserva só será confirmada após a resposta autenticada do pagamento.',
+              'Valor previsto: R\$ ${((payment['amount'] as num?) ?? 0).toStringAsFixed(2)}\n'
+              'Forma selecionada: ${values.$7}\n\n'
+              'Nesta fase não há cobrança no app. A reserva ficará aguardando a confirmação manual da agência ou a futura integração de pagamentos.',
             ),
             actions: [
               FilledButton(
@@ -844,7 +843,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'A reserva só será confirmada quando o provedor retornar o pagamento aprovado.',
+                    'Nesta fase, a forma de pagamento será apenas registrada. Nenhum PIX, cartão ou débito será cobrado pelo app.',
                     style: TextStyle(fontSize: 12),
                   ),
                 ],
@@ -862,7 +861,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                         'method': method,
                         'amount': amount,
                       }),
-                child: const Text('Gerar cobrança'),
+                child: const Text('Registrar forma de pagamento'),
               ),
             ],
           );
@@ -879,18 +878,14 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
       if (!mounted) return;
       final amount = (intent['amount'] as num?)?.toDouble() ?? 0;
       final method = intent['method']?.toString() ?? 'pix';
-      final reference = method == 'pix'
-          ? (intent['qr_code'] ?? 'QR Code será fornecido pelo provedor')
-          : method == 'in_person'
-          ? 'Aguardando confirmação da maquininha.'
-          : (intent['checkout_url'] ?? 'Link será fornecido pelo provedor');
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Cobrança gerada'),
+          title: const Text('Forma de pagamento registrada'),
           content: SelectableText(
-            'Valor: R\$ ${amount.toStringAsFixed(2)}\n\n$reference\n\n'
-            'O status continuará pendente até a confirmação autenticada do provedor.',
+            'Valor previsto: R\$ ${amount.toStringAsFixed(2)}\n\n'
+            'Forma: $method\n'
+            'Nenhuma cobrança foi iniciada. O status continuará pendente até a integração de pagamentos ou uma confirmação manual autorizada.',
           ),
           actions: [
             FilledButton(

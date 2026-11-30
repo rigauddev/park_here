@@ -157,7 +157,7 @@ class _FinancialDashboardViewState
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 5, vsync: this);
+    _tabController = TabController(length: 6, vsync: this);
     final now = DateTime.now();
     _startDate = DateTime(now.year, now.month, 1);
     _endDate = DateTime(now.year, now.month + 1, 0, 23, 59, 59);
@@ -276,6 +276,7 @@ class _FinancialDashboardViewState
     final entriesAsync = ref.watch(partnerFinancialEntriesProvider(params));
     final costCentersAsync = ref.watch(partnerCostCentersProvider);
     final accountsAsync = ref.watch(partnerFinancialAccountsProvider);
+    final payrollAsync = ref.watch(partnerPayrollProvider(_competence()));
     final commissionsAsync = widget.serviceTypes.contains('tourism_company')
         ? ref.watch(partnerTourismCommissionsProvider(params))
         : const AsyncData<Map<String, dynamic>>({});
@@ -429,6 +430,7 @@ class _FinancialDashboardViewState
               text: 'Lançamentos & Custos',
             ),
             const Tab(icon: Icon(Icons.percent_outlined), text: 'Comissões'),
+            const Tab(icon: Icon(Icons.payments_outlined), text: 'Folha'),
           ],
         ),
 
@@ -452,6 +454,11 @@ class _FinancialDashboardViewState
                     accountsAsync,
                   ),
                   _buildCommissionsTab(commissionsAsync),
+                  _buildPayrollTab(
+                    payrollAsync,
+                    accountsAsync,
+                    costCentersAsync,
+                  ),
                 ],
               );
             },
@@ -1179,6 +1186,383 @@ class _FinancialDashboardViewState
           ),
         );
       },
+    );
+  }
+
+  String _competence() {
+    final reference = _startDate ?? DateTime.now();
+    return '${reference.year}-${reference.month.toString().padLeft(2, '0')}';
+  }
+
+  Widget _buildPayrollTab(
+    AsyncValue<List<Map<String, dynamic>>> payrollAsync,
+    AsyncValue<List<Map<String, dynamic>>> accountsAsync,
+    AsyncValue<List<Map<String, dynamic>>> costCentersAsync,
+  ) {
+    return payrollAsync.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, _) =>
+          Center(child: Text('Erro ao carregar folha: $error')),
+      data: (records) {
+        final pending = records
+            .where((row) => row['status']?.toString() == 'pending')
+            .fold<double>(
+              0,
+              (total, row) =>
+                  total + ((row['net_amount'] as num?)?.toDouble() ?? 0),
+            );
+        final paid = records
+            .where((row) => row['status']?.toString() == 'paid')
+            .fold<double>(
+              0,
+              (total, row) =>
+                  total + ((row['net_amount'] as num?)?.toDouble() ?? 0),
+            );
+        return RefreshIndicator(
+          onRefresh: () async =>
+              ref.invalidate(partnerPayrollProvider(_competence())),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Folha de pagamento',
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      Text(
+                        'Competência ${_competence()} · a despesa só entra no livro-caixa ao marcar como paga.',
+                        style: const TextStyle(color: AppTheme.textMuted),
+                      ),
+                    ],
+                  ),
+                  FilledButton.icon(
+                    onPressed: () =>
+                        _showNewPayrollDialog(accountsAsync, costCentersAsync),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Adicionar folha'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  _metricBox(
+                    label: 'A pagar',
+                    value: _money(pending),
+                    icon: Icons.schedule_outlined,
+                    color: Colors.orange.shade700,
+                    subtitle: 'Ainda não lançado no caixa',
+                  ),
+                  _metricBox(
+                    label: 'Pago',
+                    value: _money(paid),
+                    icon: Icons.check_circle_outline,
+                    color: Colors.green.shade700,
+                    subtitle: 'Saída registrada no livro-caixa',
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              if (records.isEmpty)
+                const Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(20),
+                    child: Text('Nenhuma folha cadastrada nesta competência.'),
+                  ),
+                )
+              else
+                ...records.map(
+                  (row) => Card(
+                    child: ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: row['status'] == 'paid'
+                            ? Colors.green.shade50
+                            : Colors.orange.shade50,
+                        foregroundColor: row['status'] == 'paid'
+                            ? Colors.green.shade800
+                            : Colors.orange.shade800,
+                        child: Icon(
+                          row['status'] == 'paid'
+                              ? Icons.check
+                              : Icons.schedule,
+                        ),
+                      ),
+                      title: Text(
+                        row['employee_name']?.toString() ?? 'Colaborador',
+                      ),
+                      subtitle: Text(
+                        'Competência ${row['competence']} · Vencimento ${_shortDate(row['due_date'])}\nBruto ${_money((row['gross_amount'] as num? ?? 0).toDouble())} · descontos ${_money((row['discounts_amount'] as num? ?? 0).toDouble())}',
+                      ),
+                      isThreeLine: true,
+                      trailing: Wrap(
+                        spacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            _money((row['net_amount'] as num? ?? 0).toDouble()),
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          if (row['status'] == 'pending')
+                            FilledButton(
+                              onPressed: () =>
+                                  _payPayroll(row['id']?.toString() ?? ''),
+                              child: const Text('Marcar paga'),
+                            )
+                          else
+                            const Chip(label: Text('Paga')),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  String _shortDate(Object? value) {
+    final parsed = DateTime.tryParse(value?.toString() ?? '');
+    if (parsed == null) return '—';
+    return '${parsed.day.toString().padLeft(2, '0')}/${parsed.month.toString().padLeft(2, '0')}/${parsed.year}';
+  }
+
+  Future<void> _payPayroll(String payrollId) async {
+    if (payrollId.isEmpty) return;
+    final token = ref.read(authProvider).accessToken;
+    if (token == null) return;
+    try {
+      await payPartnerPayrollRecord(token: token, payrollId: payrollId);
+      ref.invalidate(partnerPayrollProvider(_competence()));
+      ref.invalidate(partnerFinancialEntriesProvider(_filterParams));
+      ref.invalidate(partnerFilteredFinancialSummaryProvider(_filterParams));
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Folha paga e saída registrada no livro-caixa.'),
+          ),
+        );
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível registrar a folha: $error')),
+        );
+    }
+  }
+
+  Future<void> _showNewPayrollDialog(
+    AsyncValue<List<Map<String, dynamic>>> accountsAsync,
+    AsyncValue<List<Map<String, dynamic>>> costCentersAsync,
+  ) async {
+    final List<Map<String, dynamic>> accounts =
+        accountsAsync.asData?.value ??
+        await ref.read(partnerFinancialAccountsProvider.future);
+    final List<Map<String, dynamic>> costCenters =
+        costCentersAsync.asData?.value ?? <Map<String, dynamic>>[];
+    if (!mounted) return;
+    if (accounts.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Crie uma conta financeira antes de cadastrar a folha.',
+          ),
+        ),
+      );
+      return;
+    }
+    final name = TextEditingController();
+    final gross = TextEditingController();
+    final discounts = TextEditingController(text: '0');
+    String accountId = accounts.first['id'].toString();
+    String? costCenterId;
+    for (final center in costCenters) {
+      if (center['code'] == 'CC-05') {
+        costCenterId = center['id']?.toString();
+        break;
+      }
+    }
+    DateTime dueDate = DateTime.now();
+    var saving = false;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Nova folha de pagamento'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: name,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(
+                    labelText: 'Colaborador *',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: gross,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: const InputDecoration(
+                          labelText: 'Valor bruto *',
+                          prefixText: 'R\$ ',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextField(
+                        controller: discounts,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: const InputDecoration(
+                          labelText: 'Descontos',
+                          prefixText: 'R\$ ',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: accountId,
+                  decoration: const InputDecoration(
+                    labelText: 'Conta para pagamento *',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final account in accounts)
+                      DropdownMenuItem(
+                        value: account['id'].toString(),
+                        child: Text(account['name']?.toString() ?? 'Conta'),
+                      ),
+                  ],
+                  onChanged: (value) =>
+                      setDialogState(() => accountId = value ?? accountId),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String?>(
+                  value: costCenterId,
+                  decoration: const InputDecoration(
+                    labelText: 'Centro de custo',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text('Sem centro de custo'),
+                    ),
+                    for (final center in costCenters)
+                      DropdownMenuItem<String?>(
+                        value: center['id'].toString(),
+                        child: Text(center['name']?.toString() ?? 'Centro'),
+                      ),
+                  ],
+                  onChanged: (value) =>
+                      setDialogState(() => costCenterId = value),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime(2100),
+                      initialDate: dueDate,
+                    );
+                    if (picked != null) setDialogState(() => dueDate = picked);
+                  },
+                  icon: const Icon(Icons.calendar_month),
+                  label: Text(
+                    'Vencimento: ${_shortDate(dueDate.toIso8601String())}',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final grossValue = double.tryParse(
+                        gross.text.replaceAll(',', '.'),
+                      );
+                      final discountValue =
+                          double.tryParse(
+                            discounts.text.replaceAll(',', '.'),
+                          ) ??
+                          0;
+                      if (name.text.trim().length < 2 ||
+                          grossValue == null ||
+                          grossValue <= 0 ||
+                          discountValue >= grossValue) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Confira colaborador, bruto e descontos.',
+                            ),
+                          ),
+                        );
+                        return;
+                      }
+                      final token = ref.read(authProvider).accessToken;
+                      if (token == null) return;
+                      setDialogState(() => saving = true);
+                      try {
+                        await createPartnerPayrollRecord(
+                          token: token,
+                          employeeName: name.text.trim(),
+                          competence: _competence(),
+                          grossAmount: grossValue,
+                          discountsAmount: discountValue,
+                          dueDate: dueDate,
+                          accountId: accountId,
+                          costCenterId: costCenterId,
+                        );
+                        if (dialogContext.mounted) Navigator.pop(dialogContext);
+                        ref.invalidate(partnerPayrollProvider(_competence()));
+                      } catch (error) {
+                        setDialogState(() => saving = false);
+                        if (mounted)
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Erro ao criar folha: $error'),
+                            ),
+                          );
+                      }
+                    },
+              child: Text(saving ? 'Salvando…' : 'Salvar folha'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

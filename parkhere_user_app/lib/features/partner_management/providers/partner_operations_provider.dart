@@ -208,6 +208,25 @@ final partnerFinancialEntriesProvider =
       return res.whereType<Map<String, dynamic>>().toList();
     });
 
+/// Payroll remains separate from the cash-book until it is settled.  This
+/// avoids counting amounts payable as an expense before they leave an account.
+final partnerPayrollProvider =
+    FutureProvider.family<List<Map<String, dynamic>>, String?>((
+      ref,
+      competence,
+    ) async {
+      final token = ref.read(authProvider).accessToken;
+      if (token == null) throw Exception('Sessao expirada. Entre novamente.');
+      final suffix = competence == null || competence.isEmpty
+          ? ''
+          : '?competence=$competence';
+      final res = await ApiService().getAuthorized(
+        '/partners/financial/payroll$suffix',
+        token,
+      );
+      return res.whereType<Map<String, dynamic>>().toList();
+    });
+
 final partnerFinancialSummaryProvider =
     FutureProvider.family<Map<String, dynamic>, int>((ref, periodDays) async {
       final token = ref.read(authProvider).accessToken;
@@ -447,3 +466,43 @@ Future<void> deactivatePartnerCostCenter({
     token,
   );
 }
+
+Future<Map<String, dynamic>> createPartnerPayrollRecord({
+  required String token,
+  required String employeeName,
+  String? employeeId,
+  required String competence,
+  required double grossAmount,
+  required double discountsAmount,
+  required DateTime dueDate,
+  required String accountId,
+  String? costCenterId,
+  String? serviceType,
+  String? serviceUnitId,
+  String? notes,
+}) => ApiService().postAuthorized('/partners/financial/payroll', {
+  'employee_name': employeeName,
+  if (employeeId != null && employeeId.isNotEmpty) 'employee_id': employeeId,
+  'competence': competence,
+  'gross_amount': grossAmount,
+  'discounts_amount': discountsAmount,
+  'due_date': dueDate.toIso8601String(),
+  'account_id': accountId,
+  if (costCenterId != null && costCenterId.isNotEmpty)
+    'cost_center_id': costCenterId,
+  if (serviceType != null && serviceType.isNotEmpty)
+    'service_type': serviceType,
+  if (serviceUnitId != null && serviceUnitId.isNotEmpty)
+    'service_unit_id': serviceUnitId,
+  if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+}, token);
+
+Future<Map<String, dynamic>> payPartnerPayrollRecord({
+  required String token,
+  required String payrollId,
+  String paymentMethod = 'bank_transfer',
+}) => ApiService().postAuthorized(
+  '/partners/financial/payroll/$payrollId/pay',
+  {'payment_method': paymentMethod},
+  token,
+);

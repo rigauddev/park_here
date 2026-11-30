@@ -18,10 +18,12 @@ from app.core.config import settings
 from app.modules.rentals.models import RentalCheckin, RentalCheckout, RentalCompany, RentalContract, RentalReservation, RentalVehicle
 from app.modules.rentals.schemas.rental import CheckinCreate, CheckoutCreate, ReservationCreate as RentalReservationCreate
 from app.modules.rentals.services.rental_service import RentalService
+from app.modules.partners.financial_models import FinancialAccount, FinancialEntry, FinancialPayrollRecord
+from app.modules.partners.router import PayrollPaymentRequest, PayrollRecordRequest, create_payroll_record, pay_payroll_record
 from app.modules.sports_fields.models import SportsField, SportsFieldReservation
 from app.modules.sports_fields.router import SportsPaymentInput, SportsReservationInput, checkin_reservation as sports_checkin, checkout_reservation as sports_checkout, create_reservation as sports_create, pay_reservation as sports_pay
 from app.modules.tourism.models import TourismDeparture, TourismFleetItem, TourismOffer, TourismPaymentIntent, TourismReservation, TourismReservationParticipant, TourismTripStop, TourismUnit, TourismVehicleCheckin
-from app.modules.tourism.router import DepartureCreate, ParticipantCheckinCreate, ReservationCreate as TourismReservationCreate, TripStopCreate, VehicleCheckinCreate, create_departure, create_reservation as tourism_create, finish_departure, pay_reservation as tourism_pay, register_vehicle_checkin, scan_participant_code, update_departure_position
+from app.modules.tourism.router import DepartureCreate, ParticipantCheckinCreate, ReservationCreate as TourismReservationCreate, TripStopCreate, VehicleCheckinCreate, create_departure, create_reservation as tourism_create, finish_departure, register_vehicle_checkin, scan_participant_code, update_departure_position
 from app.modules.users.models.user_model import User
 
 
@@ -32,6 +34,7 @@ class ServiceModuleFlows(unittest.IsolatedAsyncioTestCase):
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
         self.rental_id = self.sports_id = self.tourism_id = self.departure_id = None
         self.rental_staff_id = None
+        self.payroll_id = self.payroll_entry_id = self.payroll_account_id = None
         self.rental_company_id = self.rental_company_settings = None
         self.rental_vehicle_id = self.rental_vehicle_status = None
         self.rental_staff_vehicle_id = self.rental_staff_vehicle_status = None
@@ -62,6 +65,17 @@ class ServiceModuleFlows(unittest.IsolatedAsyncioTestCase):
             if self.departure_id:
                 await db.execute(delete(TourismVehicleCheckin).where(TourismVehicleCheckin.departure_id == self.departure_id))
                 await db.execute(delete(TourismDeparture).where(TourismDeparture.id == self.departure_id))
+            if self.payroll_id:
+                payroll = await db.get(FinancialPayrollRecord, self.payroll_id)
+                if payroll is not None:
+                    payroll.financial_entry_id = None
+                    await db.flush()
+            if self.payroll_entry_id:
+                await db.execute(delete(FinancialEntry).where(FinancialEntry.id == self.payroll_entry_id))
+            if self.payroll_id:
+                await db.execute(delete(FinancialPayrollRecord).where(FinancialPayrollRecord.id == self.payroll_id))
+            if self.payroll_account_id:
+                await db.execute(delete(FinancialAccount).where(FinancialAccount.id == self.payroll_account_id))
             if self.rental_company_id:
                 company = await db.get(RentalCompany, self.rental_company_id)
                 if company is not None:
@@ -97,7 +111,13 @@ class ServiceModuleFlows(unittest.IsolatedAsyncioTestCase):
             self.rental_id = rental.id
             self.assertEqual(rental.reservation_fee_amount, 123)
             paid = await RentalService.pay_reservation(db, rental.id, "pix", self.customer, "full")
-            self.assertEqual((paid.status, paid.payment_status), ("confirmed", "paid"))
+            self.assertEqual((paid.status, paid.payment_status), ("pending", "method_registered"))
+            # The MVP only records the selected form of payment.  Simulate the
+            # future authenticated provider webhook here so the operational
+            # check-in/checkout lifecycle remains independently testable.
+            paid.status = "confirmed"
+            paid.payment_status = "paid"
+            await db.commit()
             await RentalService.checkin(db, CheckinCreate(reservation_id=rental.id, km=100, photos=["left", "right", "front", "rear", "panel"]), self.rental_manager)
             await RentalService.checkout(db, CheckoutCreate(reservation_id=rental.id, km=110, photos=["left", "right"]), self.rental_manager)
 
@@ -149,8 +169,19 @@ class ServiceModuleFlows(unittest.IsolatedAsyncioTestCase):
             self.departure_id = departure["id"]
             tourism = await tourism_create(TourismReservationCreate(offer_id=offer.id, scheduled_date=departure_at, departure_id=self.departure_id, party_size=1, booking_mode="pay", payment_method="pix", affiliate_code="AF-VAL-001", passengers=[{"name": "Cliente Fluxo", "cpf": "52998224725", "phone": "75999990000", "email": "cliente.fluxo@example.test", "life_vest_requested": True}]), db, self.customer)
             self.tourism_id = tourism["reservation"]["id"]
-            paid_tourism = await tourism_pay(self.tourism_id, None, db, self.customer)
-            self.assertEqual((paid_tourism["status"], paid_tourism["payment_status"]), ("confirmed", "paid"))
+            tourism_row = await db.get(TourismReservation, self.tourism_id)
+            self.assertEqual(tourism_row.payment_status, "pending")
+            # Simulates the future authenticated provider webhook. The public
+            # endpoint must never settle a payment from a client action.
+            tourism_row.status = "confirmed"
+            tourism_row.payment_status = "paid"
+            tourism_row.amount_paid = tourism_row.agreed_amount
+            participants = (await db.scalars(select(TourismReservationParticipant).where(
+                TourismReservationParticipant.reservation_id == self.tourism_id,
+            ))).all()
+            for item in participants:
+                item.payment_status = "paid"
+            await db.commit()
             await register_vehicle_checkin(self.departure_id, VehicleCheckinCreate(photo_urls=["left", "right", "front", "rear", "panel"], fuel_before_liters=80, fuel_refueled_liters=20, meter_reading=123.4), db, self.tourism_manager)
             passenger = await db.scalar(select(TourismReservationParticipant).where(TourismReservationParticipant.reservation_id == self.tourism_id))
             await scan_participant_code(self.departure_id, ParticipantCheckinCreate(participant_code=passenger.checkin_code), db, self.tourism_manager)
@@ -158,4 +189,39 @@ class ServiceModuleFlows(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await finish_departure(self.departure_id, db, self.tourism_manager))["status"], "completed")
             reservation = await db.get(TourismReservation, self.tourism_id)
             self.assertGreater(reservation.affiliate_commission_amount, 0)
+
+            # Finance Pro: payable payroll becomes a cash-book expense exactly
+            # once, only after the manager settles it.
+            account = FinancialAccount(
+                tenant_id=self.tourism_manager.tenant_id,
+                name=f"Conta QA {self.tourism_id[:8]}",
+                account_type="bank",
+                opening_balance=0,
+                is_active=True,
+            )
+            db.add(account)
+            await db.commit()
+            self.payroll_account_id = account.id
+            payroll = await create_payroll_record(
+                PayrollRecordRequest(
+                    employee_name="Colaborador QA",
+                    competence="2026-11",
+                    gross_amount=1000,
+                    discounts_amount=100,
+                    due_date=datetime.now(timezone.utc),
+                    account_id=account.id,
+                ),
+                db,
+                self.tourism_manager,
+            )
+            self.payroll_id = payroll["id"]
+            self.assertEqual(payroll["status"], "pending")
+            settled = await pay_payroll_record(
+                self.payroll_id,
+                PayrollPaymentRequest(),
+                db,
+                self.tourism_manager,
+            )
+            self.assertEqual((settled["status"], settled["net_amount"]), ("paid", 900))
+            self.payroll_entry_id = settled["financial_entry_id"]
 
