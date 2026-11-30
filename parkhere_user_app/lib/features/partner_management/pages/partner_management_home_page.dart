@@ -67,62 +67,43 @@ class _PartnerManagementBody extends StatelessWidget {
       children: [
         _PartnerHeader(partner: partner),
         const SizedBox(height: 16),
-        if (partner.serviceUnits.length > 1) ...[
-          Text(
-            'Serviços e unidades da conta',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 8),
+        Text(
+          'Gestão de serviços',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Escolha uma unidade para configurar o serviço, os itens oferecidos, as reservas e a operação.',
+          style: TextStyle(color: AppTheme.textMuted),
+        ),
+        const SizedBox(height: 8),
+        if (partner.serviceUnits.isEmpty)
+          const Card(
+            child: ListTile(
+              leading: Icon(Icons.business_outlined),
+              title: Text('Nenhum serviço cadastrado'),
+              subtitle: Text(
+                'Conclua o cadastro do primeiro serviço para liberar a gestão.',
+              ),
+            ),
+          )
+        else
           ...partner.serviceUnits.map(
             (unit) => Card(
               child: ListTile(
-                leading: Icon(
-                  unit.serviceType == 'vehicle_rental'
-                      ? Icons.directions_car_filled_outlined
-                      : unit.serviceType == 'sports_field'
-                      ? Icons.sports_soccer_outlined
-                      : Icons.local_parking_outlined,
-                ),
+                leading: Icon(_unitIcon(unit.serviceType)),
                 title: Text(unit.name),
                 subtitle: Text(
-                  '${unit.serviceLabel} · ${unit.unitKind == 'matrix' ? 'Matriz' : 'Filial'}',
+                  '${unit.serviceLabel} · ${unit.unitKind == 'matrix' ? 'Matriz' : 'Filial'}${unit.isActive ? '' : ' · Inativa'}',
                 ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (unit.serviceType == 'vehicle_rental' ||
-                        unit.serviceType == 'sports_field')
-                      IconButton(
-                        tooltip: 'Conveniência',
-                        icon: const Icon(Icons.shopping_bag_outlined),
-                        onPressed: () => _open(
-                          context,
-                          ParkingConveniencePage(
-                            parkingId: unit.id,
-                            parkingName: unit.name,
-                            serviceType: unit.serviceType,
-                          ),
-                        ),
-                      ),
-                    const Icon(Icons.chevron_right),
-                  ],
-                ),
-                onTap: unit.serviceType == 'vehicle_rental'
-                    ? () => _open(
-                        context,
-                        RentalManagementPage(
-                          operatorMode: partner.role == 'operator',
-                          managementMode: partner.role != 'operator',
-                        ),
-                      )
-                    : () => _open(context, const ParkingManagementPage()),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _openUnit(context, partner, unit),
               ),
             ),
           ),
-          const SizedBox(height: 12),
-        ],
+        const SizedBox(height: 18),
         Text(
-          'Gestão de serviços',
+          'Funcionalidades da conta',
           style: Theme.of(context).textTheme.titleMedium,
         ),
         const SizedBox(height: 10),
@@ -143,6 +124,51 @@ class _PartnerManagementBody extends StatelessWidget {
         _ScopeNotice(serviceTypeLabel: partner.serviceTypeLabel),
       ],
     );
+  }
+
+  IconData _unitIcon(String serviceType) => switch (serviceType) {
+    'vehicle_rental' => Icons.directions_car_filled_outlined,
+    'sports_field' => Icons.sports_soccer_outlined,
+    'tourism_company' || 'tourism' => Icons.tour_outlined,
+    'car_wash' => Icons.local_car_wash_outlined,
+    'tour_guide' => Icons.map_outlined,
+    _ => Icons.local_parking_outlined,
+  };
+
+  void _openUnit(
+    BuildContext context,
+    PartnerProfileModel partner,
+    PartnerServiceUnit unit,
+  ) {
+    final isOperator = partner.role == 'operator';
+    switch (unit.serviceType) {
+      case 'vehicle_rental':
+        _open(
+          context,
+          isOperator
+              ? const RentalOperationsPage()
+              : const RentalManagementPage(managementMode: true),
+        );
+      case 'tourism_company':
+      case 'tourism':
+        _open(
+          context,
+          TourismServicesPage(
+            managementMode: !isOperator,
+            salesMode: isOperator,
+          ),
+        );
+      case 'sports_field':
+        _open(
+          context,
+          SportsFieldOperationsPage(unitId: unit.id, unitName: unit.name),
+        );
+      case 'car_wash':
+        _open(context, const CarWashServicesPage(managementMode: true));
+      case 'parking':
+      default:
+        _open(context, const ParkingManagementPage());
+    }
   }
 
   List<_ManagementAction> _actionsFor(
