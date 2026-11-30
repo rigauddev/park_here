@@ -1434,6 +1434,14 @@ das taxas no backend. A taxa do cliente entra no total pago; a taxa do parceiro
 /rentals/reservations` retorna as reservas do cliente autenticado ou do tenant
 do parceiro.
 
+Cada resposta de reserva também inclui `approval_status` (`approved` ou
+`pending_approval`) e `approval_mode_snapshot` (`automatic` ou `manual`). A
+locadora define `settings.reservation_approval_mode`. No modo automático, a
+agenda livre aprova a solicitação na criação; no modo manual, ela entra na
+fila sem bloquear o veículo até o aceite. `POST
+/rentals/reservations/{reservation_id}/approve` é exclusivo da equipe da
+locadora e revalida a disponibilidade antes de mudar o status para aprovado.
+
 `POST /rentals/reservations/{reservation_id}/pay` exige o aceite do contrato
 feito por `POST /rentals/reservations/{reservation_id}/contract/accept`.
 Sem esse aceite, a API retorna `409` e não altera o registro da forma de

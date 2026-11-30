@@ -797,6 +797,18 @@ async def seed_homologation_valenca():
             longitude=-39.0731,
             cnpj=rental_tenant.cnpj,
             is_active=True,
+            settings_json=json.dumps({
+                "reservation_approval_mode": "automatic",
+                "reservation_fee_mode": "percentage",
+                "reservation_fee_value": 20,
+                "refund_deadline_hours": 72,
+                "after_deadline_policy": "credit_70",
+                "protection_options": [
+                    {"code": "basic", "name": "Proteção básica", "description": "Cobertura obrigatória", "price_per_day": 0, "mandatory": True},
+                    {"code": "intermediate", "name": "Proteção intermediária", "description": "Reduz franquia e inclui assistência", "price_per_day": 25, "mandatory": False},
+                    {"code": "premium", "name": "Proteção premium", "description": "Cobertura ampliada e assistência completa", "price_per_day": 45, "mandatory": False},
+                ],
+            }),
         )
         db.add(rental_company)
         await db.flush()
@@ -858,6 +870,13 @@ async def seed_homologation_valenca():
             longitude=-39.066831,
             cnpj=hybrid_tenant.cnpj,
             is_active=False,
+            settings_json=json.dumps({
+                "reservation_approval_mode": "manual",
+                "reservation_fee_mode": "fixed",
+                "reservation_fee_value": 120,
+                "refund_deadline_hours": 72,
+                "after_deadline_policy": "credit_70",
+            }),
         )
         db.add(hybrid_rental)
         await db.flush()

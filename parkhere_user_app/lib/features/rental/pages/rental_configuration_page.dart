@@ -28,6 +28,7 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
   bool _busy = true;
   bool _saving = false;
   String _feeMode = 'percentage';
+  String _approvalMode = 'automatic';
   String _refundDeadline = '72';
   String _afterDeadline = 'credit_70';
   List<Map<String, dynamic>> _items = [];
@@ -86,6 +87,9 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
       _feeMode = settings['reservation_fee_mode'] == 'fixed'
           ? 'fixed'
           : 'percentage';
+      _approvalMode = settings['reservation_approval_mode'] == 'manual'
+          ? 'manual'
+          : 'automatic';
       _fee.text = (settings['reservation_fee_value'] ?? 50).toString();
       _refundDeadline = settings['refund_deadline_hours']?.toString() ?? '72';
       _afterDeadline =
@@ -138,6 +142,7 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
       };
       final settings = {
         'reservation_fee_mode': _feeMode,
+        'reservation_approval_mode': _approvalMode,
         'reservation_fee_value': _number(_fee),
         'refund_deadline_hours': int.tryParse(_refundDeadline) ?? 72,
         'after_deadline_policy': _afterDeadline,
@@ -440,6 +445,38 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
 
   Widget _reservationCard() => Column(
     children: [
+      _card(
+        title: 'Aceite de reserva',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(
+                  value: 'automatic',
+                  icon: Icon(Icons.auto_awesome_outlined),
+                  label: Text('Automático'),
+                ),
+                ButtonSegment(
+                  value: 'manual',
+                  icon: Icon(Icons.fact_check_outlined),
+                  label: Text('Lista de aceite'),
+                ),
+              ],
+              selected: {_approvalMode},
+              onSelectionChanged: (value) =>
+                  setState(() => _approvalMode = value.first),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              _approvalMode == 'automatic'
+                  ? 'A pré-reserva é aceita automaticamente quando o veículo está livre no período escolhido. O pagamento continua em etapa própria.'
+                  : 'A pré-reserva entra na fila operacional. A equipe aceita ou recusa após revisar a disponibilidade do veículo.',
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 16),
       _card(
         title: 'Taxa de reserva',
         child: Column(

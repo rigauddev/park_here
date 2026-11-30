@@ -21,11 +21,16 @@ flowchart TD
   H --> I[Link de ativação de uso único, válido por 48 h]
   C --> J[Seleciona veículo, período, proteção obrigatória e extras]
   I --> J
-  J --> K[Resumo da pré-reserva]
-  K --> L[Contrato padrão + anexo próprio da locadora]
-  L --> M[Imprime/compartilha contrato]
-  M --> N[Pagamento confirmado futuramente pelo provedor]
-  N --> O[Reserva confirmada e retirada com vistoria]
+  J --> K{Política de aceite da locadora}
+  K -- Automático --> L[Pré-reserva aprovada pela disponibilidade]
+  K -- Manual --> M[Fila operacional de aceite]
+  M --> N[Equipe aceita e revalida a agenda]
+  L --> O[Resumo da pré-reserva]
+  N --> O
+  O --> P[Contrato padrão + anexo próprio da locadora]
+  P --> Q[Imprime/compartilha contrato]
+  Q --> R[Pagamento confirmado futuramente pelo provedor]
+  R --> S[Reserva confirmada e retirada com vistoria]
 ```
 
 ## Regras e permissões
@@ -51,6 +56,10 @@ flowchart TD
   o PDF próprio anexado pela locadora fica vinculado ao contrato como anexo.
   A concatenação binária dos dois PDFs é uma evolução de geração documental e
   não deve ser simulada como se já estivesse concluída.
+- A locadora escolhe em Configurações entre `automatic` (a disponibilidade
+  aprova a pré-reserva) e `manual` (a pré-reserva entra na fila de aceite).
+  O aceite manual reconsulta a agenda antes de aprovar; uma solicitação que
+  aguarda aceite não bloqueia o veículo até ser aceita.
 
 ## Contrato padrão
 
@@ -71,6 +80,8 @@ cancelamento a revisão jurídica antes de publicação.
   leitura autorizada da evidência.
 - `POST /auth/password/activate-first-access`: consome o link de ativação e
   define a nova senha.
+- `POST /rentals/reservations/{id}/approve`: aceita uma solicitação que está
+  na fila manual e revalida a disponibilidade do veículo.
 
 ## Cenários de aceite
 

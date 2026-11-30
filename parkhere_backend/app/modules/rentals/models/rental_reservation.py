@@ -22,6 +22,10 @@ class RentalReservation(BaseModel):
     final_total = Column(Float, nullable=False, default=0)
     platform_fee_snapshot = Column(Text, nullable=True)
     status = Column(String(24), nullable=False, default="pending")
+    # Commercial approval is independent from payment and from the physical
+    # vehicle state.  It lets each locadora choose automatic or manual review.
+    approval_status = Column(String(24), nullable=False, default="approved")
+    approval_mode_snapshot = Column(String(24), nullable=False, default="automatic")
     payment_status = Column(String(32), nullable=False, default="pending")
     payment_method = Column(String(30), nullable=True)
     extras = Column(Text, nullable=True)

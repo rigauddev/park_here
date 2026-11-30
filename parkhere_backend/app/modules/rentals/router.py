@@ -237,6 +237,10 @@ async def pay_reservation(reservation_id: str, data: RentalPaymentInput, db: Asy
 async def confirm_reservation(reservation_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     return await RentalService.confirm_reservation(db, reservation_id, current_user)
 
+@router.post("/reservations/{reservation_id}/approve", response_model=ReservationOut)
+async def approve_reservation(reservation_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    return await RentalService.approve_reservation(db, reservation_id, current_user)
+
 @router.post("/reservations/{reservation_id}/cancel", response_model=ReservationOut)
 async def cancel_reservation(reservation_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     return await RentalService.cancel_reservation(db, reservation_id, current_user)

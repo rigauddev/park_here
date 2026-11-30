@@ -536,6 +536,15 @@ class RentalService {
     token,
   );
 
+  Future<Map<String, dynamic>> approveReservation({
+    required String reservationId,
+    required String token,
+  }) => _api.postAuthorized(
+    '/rentals/reservations/$reservationId/approve',
+    const {},
+    token,
+  );
+
   Future<Map<String, dynamic>> cancelReservation({
     required String reservationId,
     required String token,

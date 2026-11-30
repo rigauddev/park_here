@@ -286,6 +286,8 @@ class ReservationOut(BaseModel):
     final_total: float = 0
     platform_fee_snapshot: list[dict[str, Any]] = Field(default_factory=list)
     status: str
+    approval_status: str = "approved"
+    approval_mode_snapshot: str = "automatic"
     payment_status: str = "pending"
     payment_method: str | None = None
     extras: dict[str, Any] | None = None

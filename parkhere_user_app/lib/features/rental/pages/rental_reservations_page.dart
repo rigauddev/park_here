@@ -59,6 +59,13 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     _ => status,
   };
 
+  String _approvalLabel(String status) => switch (status) {
+    'pending_approval' => 'Aguardando aceite',
+    'approved' => 'Aceite aprovado',
+    'declined' => 'Recusada',
+    _ => status,
+  };
+
   String _reservationNumber(Map<String, dynamic> reservation) {
     final number = reservation['reservation_number']?.toString();
     if (number != null && number.trim().isNotEmpty) return number;
@@ -72,6 +79,8 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     try {
       if (action == 'pay') {
         await _service.payReservation(reservationId: id, token: token);
+      } else if (action == 'approve') {
+        await _service.approveReservation(reservationId: id, token: token);
       } else if (action == 'confirm') {
         await _service.confirmReservation(reservationId: id, token: token);
       } else if (action == 'checkin') {
@@ -395,39 +404,117 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     }
     final token = (await LocalStorageService().getTokens())['access'];
     if (token == null || token.isEmpty || !mounted) return;
-    List<Map<String, dynamic>> vehicles;
-    try {
-      vehicles = await _service.vehicles(companyId, token);
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Não foi possível carregar a frota: $error')),
-        );
-      }
-      return;
-    }
-    if (!mounted) return;
+    var vehicles = <Map<String, dynamic>>[];
     final customerQuery = TextEditingController();
     DateTimeRange? period;
     String? customerId;
     String? vehicleId;
     var customerResults = <Map<String, dynamic>>[];
     var searching = false;
+    var loadingAvailability = false;
+    String? availabilityError;
     var termsRecorded = false;
     String? createdReservationId;
     Map<String, dynamic>? createdReservation;
+    Future<void> loadAvailability(
+      DateTimeRange selected,
+      StateSetter setDialogState,
+    ) async {
+      final start = DateTime(
+        selected.start.year,
+        selected.start.month,
+        selected.start.day,
+        9,
+      );
+      final end = DateTime(
+        selected.end.year,
+        selected.end.month,
+        selected.end.day,
+        9,
+      ).add(const Duration(days: 1));
+      setDialogState(() {
+        loadingAvailability = true;
+        availabilityError = null;
+        vehicleId = null;
+        vehicles = [];
+      });
+      try {
+        final results = await _service.availableVehicles(
+          companyId: companyId,
+          token: token,
+          start: start,
+          end: end,
+        );
+        if (mounted) setDialogState(() => vehicles = results);
+      } catch (error) {
+        if (mounted) {
+          setDialogState(() => availabilityError = '$error');
+        }
+      } finally {
+        if (mounted) setDialogState(() => loadingAvailability = false);
+      }
+    }
+
     final created = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Criar pré-reserva'),
+          title: const Text('Nova reserva assistida'),
           content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
+            constraints: const BoxConstraints(maxWidth: 640),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Text(
+                    '1. Escolha o período para consultar a agenda. 2. Selecione um veículo livre. 3. Vincule o cliente.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.date_range_outlined),
+                    label: Text(
+                      period == null
+                          ? 'Selecionar período da locação'
+                          : '${period!.start.day.toString().padLeft(2, '0')}/${period!.start.month.toString().padLeft(2, '0')}/${period!.start.year} → ${period!.end.day.toString().padLeft(2, '0')}/${period!.end.month.toString().padLeft(2, '0')}/${period!.end.year}',
+                    ),
+                    onPressed: () async {
+                      final selected = await showDateRangePicker(
+                        context: context,
+                        firstDate: DateTime.now(),
+                        lastDate: DateTime.now().add(const Duration(days: 365)),
+                        initialDateRange: period,
+                      );
+                      if (selected != null && context.mounted) {
+                        setDialogState(() => period = selected);
+                        await loadAvailability(selected, setDialogState);
+                      }
+                    },
+                  ),
+                  if (loadingAvailability)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 12),
+                      child: LinearProgressIndicator(),
+                    )
+                  else if (period != null && availabilityError != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Não foi possível consultar a disponibilidade: $availabilityError',
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    )
+                  else if (period != null && vehicles.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Text('Nenhum veículo livre neste período.'),
+                    ),
+                  const SizedBox(height: 16),
+                  const Divider(),
+                  const SizedBox(height: 8),
                   TextField(
                     controller: customerQuery,
                     decoration: InputDecoration(
@@ -496,9 +583,9 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                       onPressed: () async {
                         final registered =
                             await _showCustomerRegistrationDialog(
-                          companyId: companyId,
-                          token: token,
-                        );
+                              companyId: companyId,
+                              token: token,
+                            );
                         if (registered == null || !context.mounted) return;
                         setDialogState(() {
                           customerId = registered['user_id']?.toString();
@@ -545,10 +632,6 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                       labelText: 'Veículo disponível',
                     ),
                     items: vehicles
-                        .where(
-                          (vehicle) =>
-                              vehicle['status']?.toString() == 'available',
-                        )
                         .map(
                           (vehicle) => DropdownMenuItem(
                             value: vehicle['id']?.toString(),
@@ -561,26 +644,6 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                         .toList(),
                     onChanged: (value) =>
                         setDialogState(() => vehicleId = value),
-                  ),
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.date_range_outlined),
-                    label: Text(
-                      period == null
-                          ? 'Selecionar período da locação'
-                          : '${period!.start.day.toString().padLeft(2, '0')}/${period!.start.month.toString().padLeft(2, '0')}/${period!.start.year} → ${period!.end.day.toString().padLeft(2, '0')}/${period!.end.month.toString().padLeft(2, '0')}/${period!.end.year}',
-                    ),
-                    onPressed: () async {
-                      final selected = await showDateRangePicker(
-                        context: context,
-                        firstDate: DateTime.now(),
-                        lastDate: DateTime.now().add(const Duration(days: 365)),
-                        initialDateRange: period,
-                      );
-                      if (selected != null && context.mounted) {
-                        setDialogState(() => period = selected);
-                      }
-                    },
                   ),
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
@@ -633,8 +696,8 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                           token: token,
                           termsAccepted: true,
                         );
-                        createdReservationId =
-                            createdReservation?['id']?.toString();
+                        createdReservationId = createdReservation?['id']
+                            ?.toString();
                         if (dialogContext.mounted) {
                           Navigator.pop(dialogContext, true);
                         }
@@ -709,9 +772,12 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                     TextFormField(
                       controller: name,
                       textCapitalization: TextCapitalization.words,
-                      decoration: const InputDecoration(labelText: 'Nome completo'),
+                      decoration: const InputDecoration(
+                        labelText: 'Nome completo',
+                      ),
                       validator: (value) =>
-                          value == null || value.trim().split(RegExp(r'\s+')).length < 2
+                          value == null ||
+                              value.trim().split(RegExp(r'\s+')).length < 2
                           ? 'Informe nome e sobrenome'
                           : null,
                     ),
@@ -721,7 +787,8 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(labelText: 'CPF'),
                       validator: (value) =>
-                          (value?.replaceAll(RegExp(r'\D'), '').length ?? 0) == 11
+                          (value?.replaceAll(RegExp(r'\D'), '').length ?? 0) ==
+                              11
                           ? null
                           : 'Informe um CPF com 11 dígitos',
                     ),
@@ -730,9 +797,11 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                       controller: email,
                       keyboardType: TextInputType.emailAddress,
                       decoration: const InputDecoration(labelText: 'E-mail'),
-                      validator: (value) => value != null &&
-                              RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
-                                  .hasMatch(value.trim())
+                      validator: (value) =>
+                          value != null &&
+                              RegExp(
+                                r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+                              ).hasMatch(value.trim())
                           ? null
                           : 'Informe um e-mail válido',
                     ),
@@ -745,7 +814,8 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                         hintText: '+55 (00) 99999-9999',
                       ),
                       validator: (value) =>
-                          (value?.replaceAll(RegExp(r'\D'), '').length ?? 0) >= 10
+                          (value?.replaceAll(RegExp(r'\D'), '').length ?? 0) >=
+                              10
                           ? null
                           : 'Informe um telefone válido',
                     ),
@@ -753,8 +823,11 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                     TextFormField(
                       controller: cnhNumber,
                       keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Número da CNH'),
-                      validator: (value) => value == null || value.trim().length < 5
+                      decoration: const InputDecoration(
+                        labelText: 'Número da CNH',
+                      ),
+                      validator: (value) =>
+                          value == null || value.trim().length < 5
                           ? 'Informe o número da CNH'
                           : null,
                     ),
@@ -788,11 +861,17 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                       onPressed: saving
                           ? null
                           : () async {
-                              final result = await FilePicker.platform.pickFiles(
-                                type: FileType.custom,
-                                allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
-                                withData: true,
-                              );
+                              final result = await FilePicker.platform
+                                  .pickFiles(
+                                    type: FileType.custom,
+                                    allowedExtensions: [
+                                      'pdf',
+                                      'jpg',
+                                      'jpeg',
+                                      'png',
+                                    ],
+                                    withData: true,
+                                  );
                               if (result != null &&
                                   result.files.isNotEmpty &&
                                   context.mounted) {
@@ -818,10 +897,11 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                       value: consent,
                       onChanged: saving
                           ? null
-                          : (value) => setDialogState(
-                              () => consent = value ?? false,
-                            ),
-                      title: const Text('Cliente consentiu com a captura da foto'),
+                          : (value) =>
+                                setDialogState(() => consent = value ?? false),
+                      title: const Text(
+                        'Cliente consentiu com a captura da foto',
+                      ),
                       subtitle: const Text(
                         'Finalidade: cadastro, segurança operacional e execução da locação. Sem reconhecimento facial automático.',
                       ),
@@ -841,10 +921,14 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                   ? null
                   : () async {
                       if (!(formKey.currentState?.validate() ?? false)) return;
-                      if (liveFace == null || cnhFile?.bytes == null || !consent) {
+                      if (liveFace == null ||
+                          cnhFile?.bytes == null ||
+                          !consent) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
-                            content: Text('Capture a foto, anexe a CNH e registre o consentimento.'),
+                            content: Text(
+                              'Capture a foto, anexe a CNH e registre o consentimento.',
+                            ),
                           ),
                         );
                         return;
@@ -862,7 +946,9 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                           token: token,
                         );
                         final customerId = customer['user_id']?.toString();
-                        if (customerId == null) throw Exception('Cadastro sem identificador');
+                        if (customerId == null) {
+                          throw Exception('Cadastro sem identificador');
+                        }
                         await _service.uploadCustomerLiveFace(
                           companyId: companyId,
                           customerId: customerId,
@@ -883,11 +969,17 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                       } catch (error) {
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Não foi possível concluir o cadastro: $error')),
+                            SnackBar(
+                              content: Text(
+                                'Não foi possível concluir o cadastro: $error',
+                              ),
+                            ),
                           );
                         }
                       } finally {
-                        if (context.mounted) setDialogState(() => saving = false);
+                        if (context.mounted) {
+                          setDialogState(() => saving = false);
+                        }
                       }
                     },
               child: const Text('Salvar cadastro e continuar'),
@@ -923,11 +1015,18 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
             style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
           ),
           pw.SizedBox(height: 12),
-          pw.Text('Resumo da reserva', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+          pw.Text(
+            'Resumo da reserva',
+            style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+          ),
           pw.Text('Veículo: ${_text(reservation?['vehicle_name'])}'),
           pw.Text('Locadora: ${_text(reservation?['company_name'])}'),
-          pw.Text('Período: ${_text(reservation?['start_date'])} a ${_text(reservation?['end_date'])}'),
-          pw.Text('Valor total: R\$ ${_text(reservation?['final_total'] ?? reservation?['total_price'])}'),
+          pw.Text(
+            'Período: ${_text(reservation?['start_date'])} a ${_text(reservation?['end_date'])}',
+          ),
+          pw.Text(
+            'Valor total: R\$ ${_text(reservation?['final_total'] ?? reservation?['total_price'])}',
+          ),
           pw.SizedBox(height: 16),
           pw.Text(
             contract['terms_text']?.toString() ?? 'Termos não informados.',
@@ -1002,12 +1101,18 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                 final id = _text(reservation['id']);
                 final canPay =
                     status == 'pending' &&
+                    reservation['approval_status']?.toString() == 'approved' &&
                     reservation['payment_status'] != 'paid';
                 final canCancel = status == 'pending' || status == 'confirmed';
                 final canConfirm =
                     status == 'pending' &&
+                    reservation['approval_status']?.toString() == 'approved' &&
                     reservation['payment_status']?.toString() ==
                         'reservation_fee_paid';
+                final canApprove =
+                    status == 'pending' &&
+                    reservation['approval_status']?.toString() ==
+                        'pending_approval';
                 final operation = status == 'confirmed'
                     ? 'checkin'
                     : status == 'checked_in'
@@ -1035,9 +1140,23 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                             'Pagamento: ${_statusLabel(_text(reservation['payment_status']))}',
                           ),
                           isThreeLine: true,
-                          trailing: Chip(label: Text(_statusLabel(status))),
+                          trailing: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Chip(label: Text(_statusLabel(status))),
+                              if (canApprove)
+                                Text(
+                                  _approvalLabel(
+                                    reservation['approval_status'].toString(),
+                                  ),
+                                  style: Theme.of(context).textTheme.labelSmall,
+                                ),
+                            ],
+                          ),
                         ),
                         if (canPay ||
+                            canApprove ||
                             canCancel ||
                             operation != null ||
                             canConfirm)
@@ -1050,6 +1169,12 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                                   onPressed: () => _action(id, 'pay'),
                                   icon: const Icon(Icons.payments_outlined),
                                   label: const Text('Registrar pagamento'),
+                                ),
+                              if (canApprove)
+                                FilledButton.icon(
+                                  onPressed: () => _action(id, 'approve'),
+                                  icon: const Icon(Icons.task_alt_outlined),
+                                  label: const Text('Aceitar reserva'),
                                 ),
                               if (canCancel)
                                 TextButton.icon(

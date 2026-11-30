@@ -725,6 +725,7 @@ class RentalService:
         end_date: datetime,
         group_id: str | None,
         current_user: User,
+        exclude_reservation_id: str | None = None,
     ):
         """Return fleet units free for the requested interval.
 
@@ -747,7 +748,11 @@ class RentalService:
         ).where(
             RentalReservation.company_id == company.id,
             RentalReservation.status.not_in(("cancelled", "completed")),
+            # Requests queued for manual approval do not consume the fleet.
+            RentalReservation.approval_status == "approved",
         )
+        if exclude_reservation_id:
+            reserved = reserved.where(RentalReservation.id != exclude_reservation_id)
         # A vehicle needs a three-hour turnaround window after each return.
         # Keep this calculation in the service instead of relying on a
         # database-specific DATE_ADD expression, so MySQL and test SQLite
@@ -1056,6 +1061,16 @@ class RentalService:
             RentalVehicle.id == data.vehicle_id, RentalVehicle.company_id == company.id,
             RentalVehicle.status == "available", RentalVehicle.is_active.is_(True)).with_for_update())
         if vehicle is None: raise HTTPException(status_code=409, detail="Veículo indisponível")
+        # Serialize booking decisions per physical vehicle. A concurrent
+        # create waits for this lock and then sees the newly persisted agenda.
+        available_vehicles = await RentalService.list_available_vehicles(
+            db, company.id, data.start_date, data.end_date, None, current_user,
+        )
+        if data.vehicle_id not in {row.id for row in available_vehicles}:
+            raise HTTPException(
+                status_code=409,
+                detail="O veículo não está disponível para o período selecionado",
+            )
         if vehicle.group_id and await db.scalar(select(RentalVehicleGroup.id).where(
             RentalVehicleGroup.id == vehicle.group_id,
             RentalVehicleGroup.is_blocked.is_(True),
@@ -1169,6 +1184,11 @@ class RentalService:
                 )
             reservation_fee_amount = round(final_total * reservation_fee_percent / 100, 2)
         balance_due_amount = round(final_total - reservation_fee_amount, 2)
+        approval_mode = (company.settings or {}).get(
+            "reservation_approval_mode", "automatic"
+        )
+        if approval_mode not in {"automatic", "manual"}:
+            approval_mode = "automatic"
         reservation = RentalReservation(tenant_id=company.tenant_id, user_id=customer.id,
             company_id=company.id, vehicle_id=vehicle.id, plan_id=plan.id if plan else data.plan_id,
             start_date=data.start_date, end_date=data.end_date,
@@ -1177,7 +1197,10 @@ class RentalService:
             establishment_fee_amount=establishment_fee,
             platform_fee_amount=platform_fee, final_total=final_total,
             platform_fee_snapshot=json.dumps([line.to_dict() for line in fee_lines]),
-            status="pending", payment_status="pending", extras=json.dumps(extras_payload), km_start=data.km_start,
+            status="pending",
+            approval_status=("approved" if approval_mode == "automatic" else "pending_approval"),
+            approval_mode_snapshot=approval_mode,
+            payment_status="pending", extras=json.dumps(extras_payload), km_start=data.km_start,
             protection_code=data.protection_code, protection_price_per_day=protection_price,
             payment_mode=data.payment_mode, reservation_fee_amount=reservation_fee_amount,
             balance_due_amount=balance_due_amount, payment_hold_status="pending",
@@ -1192,7 +1215,6 @@ class RentalService:
             status="partially_accepted" if is_customer else "pending",
         )
         db.add(contract)
-        vehicle.status = "reserved"
         db.add(reservation)
         await db.commit()
         # Relationship-backed response fields (vehicle_name/company_name)
@@ -1280,10 +1302,57 @@ class RentalService:
         reservation = await RentalService.get_reservation(db, reservation_id, current_user)
         if reservation.status != "pending":
             raise HTTPException(status_code=409, detail="A reserva não está aguardando confirmação")
+        if reservation.approval_status != "approved":
+            raise HTTPException(
+                status_code=409,
+                detail="A reserva ainda aguarda aceite da locadora",
+            )
         if reservation.payment_status not in {"paid", "reservation_fee_paid"}:
             raise HTTPException(status_code=409, detail="A reserva precisa ter pagamento ou taxa de reserva aprovada")
         reservation.status = "confirmed"
         reservation.payment_hold_status = "held"
+        await db.commit()
+        return await RentalService._reservation_with_relations(db, reservation.id)
+
+    @staticmethod
+    async def approve_reservation(db, reservation_id, current_user):
+        """Accept a booking waiting for the partner's manual review."""
+        if current_user.role not in {
+            UserRoleEnum.PARTNER_MANAGER,
+            UserRoleEnum.OPERATOR,
+            UserRoleEnum.SUPER_ADMIN,
+        }:
+            raise HTTPException(status_code=403, detail="Somente a equipe da locadora pode aceitar reservas")
+        reservation = await RentalService.get_reservation(db, reservation_id, current_user)
+        if reservation.status != "pending":
+            raise HTTPException(status_code=409, detail="A reserva não está aguardando aceite")
+        if reservation.approval_status == "approved":
+            return reservation
+        # Recheck at the decision moment. Another booking can have been made
+        # after the request entered the manual queue.
+        vehicle = await db.scalar(select(RentalVehicle).where(
+            RentalVehicle.id == reservation.vehicle_id,
+            RentalVehicle.company_id == reservation.company_id,
+            RentalVehicle.status == "available",
+            RentalVehicle.is_active.is_(True),
+        ).with_for_update())
+        if vehicle is None:
+            raise HTTPException(status_code=409, detail="O veículo não está disponível para este período")
+        available = await RentalService.list_available_vehicles(
+            db,
+            reservation.company_id,
+            reservation.start_date,
+            reservation.end_date,
+            None,
+            current_user,
+            exclude_reservation_id=reservation.id,
+        )
+        if reservation.vehicle_id not in {row.id for row in available}:
+            raise HTTPException(
+                status_code=409,
+                detail="O veículo deixou de estar disponível para este período",
+            )
+        reservation.approval_status = "approved"
         await db.commit()
         return await RentalService._reservation_with_relations(db, reservation.id)
 
@@ -1319,6 +1388,14 @@ class RentalService:
         if reservation.status != "confirmed" or reservation.payment_status not in {"paid", "reservation_fee_paid"}:
             raise HTTPException(status_code=409, detail="A reserva precisa estar confirmada e paga antes do check-in")
         row = RentalCheckin(reservation_id=reservation.id, timestamp=datetime.now(timezone.utc), km=data.km, photos=data.photos, items=data.items, notes=data.notes)
+        vehicle = await db.scalar(
+            select(RentalVehicle)
+            .where(RentalVehicle.id == reservation.vehicle_id)
+            .with_for_update()
+        )
+        if vehicle is None or vehicle.status != "available":
+            raise HTTPException(status_code=409, detail="Veículo indisponível para retirada")
+        vehicle.status = "rented"
         reservation.status = "checked_in"; reservation.km_start = data.km or reservation.km_start; reservation.payment_hold_status = "released"; db.add(row); await db.commit(); await db.refresh(row); return row
 
     @staticmethod
