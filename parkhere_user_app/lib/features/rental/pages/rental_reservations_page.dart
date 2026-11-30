@@ -931,6 +931,9 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                       _customerProfileSummary(
                         context,
                         profile: selectedCustomerProfile!,
+                        companyId: companyId!,
+                        customerId: customerId!,
+                        token: token,
                         onComplete: () async {
                           final updated = await _showCustomerRegistrationDialog(
                             companyId: companyId!,
@@ -1384,6 +1387,9 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
   Widget _customerProfileSummary(
     BuildContext context, {
     required Map<String, dynamic> profile,
+    required String companyId,
+    required String customerId,
+    required String token,
     required Future<void> Function() onComplete,
   }) {
     final hasFront = profile['has_cnh_document'] == true;
@@ -1422,6 +1428,60 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
               'CPF: ${_text(profile['cpf'])} · CNH: ${_text(profile['cnh_number'])}',
             ),
             const SizedBox(height: 8),
+            if (hasFront) ...[
+              SizedBox(
+                height: 96,
+                width: 148,
+                child: Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: pdf
+                      ? const Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.picture_as_pdf_outlined, size: 34),
+                              SizedBox(height: 4),
+                              Text('CNH completa em PDF'),
+                            ],
+                          ),
+                        )
+                      : FutureBuilder<List<int>>(
+                          future: _service.customerVerificationBytes(
+                            companyId: companyId,
+                            customerId: customerId,
+                            kind: 'cnh',
+                            token: token,
+                          ),
+                          builder: (context, snapshot) {
+                            if (snapshot.hasData) {
+                              return Image.memory(
+                                Uint8List.fromList(snapshot.data!),
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => const Center(
+                                  child: Icon(Icons.badge_outlined),
+                                ),
+                              );
+                            }
+                            if (snapshot.hasError) {
+                              return const Center(
+                                child: Icon(Icons.broken_image_outlined),
+                              );
+                            }
+                            return const Center(
+                              child: SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
             Wrap(
               spacing: 8,
               runSpacing: 8,

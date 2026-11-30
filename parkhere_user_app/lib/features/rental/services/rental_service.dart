@@ -400,6 +400,16 @@ class RentalService {
     bytes,
   );
 
+  Future<List<int>> customerVerificationBytes({
+    required String companyId,
+    required String customerId,
+    required String kind,
+    required String token,
+  }) => _api.getAuthorizedBytes(
+    '/rentals/companies/$companyId/customers/$customerId/verification/$kind',
+    token,
+  );
+
   Future<List<Map<String, dynamic>>> maintenance(
     String vehicleId,
     String token,

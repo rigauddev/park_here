@@ -13,6 +13,7 @@ from app.modules.rentals.schemas.rental import (
     CheckinCreate,
     CheckoutCreate,
     RentalManualPaymentConfirmation,
+    RentalCustomerProfileOut,
     ReservationCreate,
     VehicleCreate,
     VehicleOut,
@@ -88,6 +89,21 @@ class RentalModuleContractTests(unittest.TestCase):
         self.assertEqual(payment.payment_mode, "reservation_fee")
         with self.assertRaises(ValidationError):
             RentalManualPaymentConfirmation(method="boleto")
+
+    def test_customer_profile_exposes_document_state_not_document_path(self):
+        profile = RentalCustomerProfileOut(
+            user_id="customer-1",
+            name="Cliente de Teste",
+            cpf="12345678901",
+            email="cliente@example.test",
+            phone="75999999999",
+            has_cnh_document=True,
+            has_cnh_back_document=True,
+            cnh_document_is_pdf=False,
+        )
+        self.assertTrue(profile.has_cnh_document)
+        self.assertTrue(profile.has_cnh_back_document)
+        self.assertFalse(profile.cnh_document_is_pdf)
 
 
 if __name__ == "__main__":

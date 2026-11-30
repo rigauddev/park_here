@@ -1438,7 +1438,8 @@ autenticado ou do tenant do parceiro.
 
 `GET /rentals/companies/{company_id}/customers/{customer_id}` retorna somente
 os dados de identificação e o estado documental necessário para a reserva
-assistida (`has_cnh_document`, `has_cnh_back_document` e consentimento). Os
+assistida (`has_cnh_document`, `has_cnh_back_document`,
+`cnh_document_is_pdf` e consentimento). Os
 arquivos permanecem protegidos nos endpoints de verificação; a URL da imagem
 ou do PDF não é exposta no payload.
 
