@@ -340,16 +340,18 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                     if (mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                          content: Text('Aceite presencial do cliente registrado.'),
+                          content: Text(
+                            'Aceite presencial do cliente registrado.',
+                          ),
                         ),
                       );
                       setState(() => _future = _load());
                     }
                   } catch (error) {
                     if (dialogContext.mounted) {
-                      ScaffoldMessenger.of(dialogContext).showSnackBar(
-                        SnackBar(content: Text('$error')),
-                      );
+                      ScaffoldMessenger.of(
+                        dialogContext,
+                      ).showSnackBar(SnackBar(content: Text('$error')));
                     }
                   }
                 },
@@ -379,7 +381,9 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     final companyId = widget.companyId;
     if (companyId == null || companyId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Selecione uma locadora antes de criar a reserva.')),
+        const SnackBar(
+          content: Text('Selecione uma locadora antes de criar a reserva.'),
+        ),
       );
       return;
     }
@@ -419,14 +423,17 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                   TextField(
                     controller: customerQuery,
                     decoration: InputDecoration(
-                      labelText: 'Buscar cliente por nome, CPF, e-mail ou telefone',
+                      labelText:
+                          'Buscar cliente por nome, CPF, e-mail ou telefone',
                       suffixIcon: searching
                           ? const Padding(
                               padding: EdgeInsets.all(12),
                               child: SizedBox(
                                 width: 18,
                                 height: 18,
-                                child: CircularProgressIndicator(strokeWidth: 2),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               ),
                             )
                           : IconButton(
@@ -435,7 +442,11 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                               onPressed: () async {
                                 if (customerQuery.text.trim().length < 3) {
                                   ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(content: Text('Informe ao menos 3 caracteres.')),
+                                    const SnackBar(
+                                      content: Text(
+                                        'Informe ao menos 3 caracteres.',
+                                      ),
+                                    ),
                                   );
                                   return;
                                 }
@@ -446,16 +457,24 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                                     token: token,
                                   );
                                   if (context.mounted) {
-                                    setDialogState(() => customerResults = rows);
+                                    setDialogState(
+                                      () => customerResults = rows,
+                                    );
                                   }
                                 } catch (error) {
                                   if (context.mounted) {
                                     ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(content: Text('Busca indisponível: $error')),
+                                      SnackBar(
+                                        content: Text(
+                                          'Busca indisponível: $error',
+                                        ),
+                                      ),
                                     );
                                   }
                                 } finally {
-                                  if (context.mounted) setDialogState(() => searching = false);
+                                  if (context.mounted) {
+                                    setDialogState(() => searching = false);
+                                  }
                                 }
                               },
                             ),
@@ -466,7 +485,9 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                     DropdownButtonFormField<String>(
                       isExpanded: true,
                       initialValue: customerId,
-                      decoration: const InputDecoration(labelText: 'Cliente da reserva'),
+                      decoration: const InputDecoration(
+                        labelText: 'Cliente da reserva',
+                      ),
                       items: customerResults
                           .map(
                             (customer) => DropdownMenuItem(
@@ -478,16 +499,22 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                             ),
                           )
                           .toList(),
-                      onChanged: (value) => setDialogState(() => customerId = value),
+                      onChanged: (value) =>
+                          setDialogState(() => customerId = value),
                     ),
                   ],
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     isExpanded: true,
                     initialValue: vehicleId,
-                    decoration: const InputDecoration(labelText: 'Veículo disponível'),
+                    decoration: const InputDecoration(
+                      labelText: 'Veículo disponível',
+                    ),
                     items: vehicles
-                        .where((vehicle) => vehicle['status']?.toString() == 'available')
+                        .where(
+                          (vehicle) =>
+                              vehicle['status']?.toString() == 'available',
+                        )
                         .map(
                           (vehicle) => DropdownMenuItem(
                             value: vehicle['id']?.toString(),
@@ -498,7 +525,8 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                           ),
                         )
                         .toList(),
-                    onChanged: (value) => setDialogState(() => vehicleId = value),
+                    onChanged: (value) =>
+                        setDialogState(() => vehicleId = value),
                   ),
                   const SizedBox(height: 12),
                   OutlinedButton.icon(
@@ -523,9 +551,14 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     value: termsRecorded,
-                    title: const Text('Termos preparados para envio ao cliente'),
-                    subtitle: const Text('O aceite do cliente será registrado pelo próprio cliente ou na retirada.'),
-                    onChanged: (value) => setDialogState(() => termsRecorded = value ?? false),
+                    title: const Text(
+                      'Termos preparados para envio ao cliente',
+                    ),
+                    subtitle: const Text(
+                      'O aceite do cliente será registrado pelo próprio cliente ou na retirada.',
+                    ),
+                    onChanged: (value) =>
+                        setDialogState(() => termsRecorded = value ?? false),
                   ),
                 ],
               ),
@@ -537,7 +570,11 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
               child: const Text('Cancelar'),
             ),
             FilledButton(
-              onPressed: customerId == null || vehicleId == null || period == null || !termsRecorded
+              onPressed:
+                  customerId == null ||
+                      vehicleId == null ||
+                      period == null ||
+                      !termsRecorded
                   ? null
                   : () async {
                       try {
@@ -562,11 +599,17 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                           token: token,
                           termsAccepted: true,
                         );
-                        if (dialogContext.mounted) Navigator.pop(dialogContext, true);
+                        if (dialogContext.mounted) {
+                          Navigator.pop(dialogContext, true);
+                        }
                       } catch (error) {
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Não foi possível criar a pré-reserva: $error')),
+                            SnackBar(
+                              content: Text(
+                                'Não foi possível criar a pré-reserva: $error',
+                              ),
+                            ),
                           );
                         }
                       }
@@ -579,7 +622,11 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     );
     if (created == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Pré-reserva criada. Aguarde o pagamento e o aceite do contrato para liberar o veículo.')),
+        const SnackBar(
+          content: Text(
+            'Pré-reserva criada. Aguarde o pagamento e o aceite do contrato para liberar o veículo.',
+          ),
+        ),
       );
       setState(() => _future = _load());
     }
