@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from app.modules.tenants.models.tenant_model_plan_enum import PlanEnum
 from app.modules.tenants.models.tenant_model_status_enum import TenantStatusEnum
 from jose import JWTError, jwt
@@ -18,12 +20,23 @@ from app.core.security import (
 from app.core.mfa_service import (
     create_mfa_token,
     create_temp_login_token,
+    verify_first_access_token,
     generate_otp,
     verify_mfa_token,
 )
 from app.core.email_service import EmailService
 from app.core.sms_service import SMSService
 import re
+
+
+def _is_temporary_password_expired(value) -> bool:
+    if value is None:
+        return False
+    # MySQL can return naive values for timezone-aware columns. Normalize both
+    # sides to UTC wall-clock values so login never raises TypeError.
+    return value.replace(tzinfo=None) < datetime.now(timezone.utc).replace(
+        tzinfo=None
+    )
 
 
 def _normalize_phone(value: str | None) -> str | None:
@@ -285,6 +298,16 @@ class AuthService:
         if not verify_password(data.password, user.password_hash):
             return None
 
+        if (
+            user.must_change_password
+            and user.temporary_password_expires_at is not None
+            and _is_temporary_password_expired(user.temporary_password_expires_at)
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="A senha provisória expirou. Solicite uma nova ativação.",
+            )
+
         account_type = getattr(data, "account_type", None)
         if account_type == "customer" and user.role != UserRoleEnum.CUSTOMER:
             return None
@@ -385,7 +408,47 @@ class AuthService:
             "role": user.role.value,
             "account_type": account_type,
             "tenant_id": user.tenant_id,
+            "must_change_password": bool(user.must_change_password),
         }
+
+    @staticmethod
+    async def complete_first_access_password(
+        db: AsyncSession,
+        user: User,
+        new_password: str,
+    ):
+        if not user.must_change_password:
+            raise HTTPException(status_code=409, detail="A troca inicial de senha não é necessária")
+        if (
+            user.temporary_password_expires_at is not None
+            and _is_temporary_password_expired(user.temporary_password_expires_at)
+        ):
+            raise HTTPException(status_code=403, detail="A senha provisória expirou")
+        user.password_hash = hash_password(new_password)
+        user.must_change_password = False
+        user.temporary_password_expires_at = None
+        await db.commit()
+        return {"password_updated": True}
+
+    @staticmethod
+    async def activate_first_access_password(
+        db: AsyncSession,
+        activation_token: str,
+        new_password: str,
+    ):
+        user_id = verify_first_access_token(activation_token)
+        if not user_id:
+            return None
+        user = await db.scalar(select(User).where(User.id == user_id))
+        if user is None or not user.is_active or user.deleted_at is not None:
+            return None
+        if not user.must_change_password:
+            raise HTTPException(status_code=409, detail="Ativação já utilizada ou não necessária")
+        user.password_hash = hash_password(new_password)
+        user.must_change_password = False
+        user.temporary_password_expires_at = None
+        await db.commit()
+        return {"password_updated": True}
     
     @staticmethod
     async def send_mfa_code(db: AsyncSession, mfa_token: str, method: str):

@@ -33,7 +33,15 @@ from app.modules.partners.guide_service_models import GuideService
 from app.modules.partners.permission_profile_models import PartnerPermissionProfile
 from app.modules.payments.models import PartnerPaymentAccount
 from app.modules.reservations.models import Reservation
-from app.modules.rentals.models import RentalCompany, RentalVehicle, RentalPlan, RentalVehicleGroup, RentalMaintenance, RentalReservation
+from app.modules.rentals.models import (
+    RentalCompany,
+    RentalCustomerProfile,
+    RentalVehicle,
+    RentalPlan,
+    RentalVehicleGroup,
+    RentalMaintenance,
+    RentalReservation,
+)
 from app.modules.sports_fields.models import SportsField
 from app.modules.tourism.models import TourismDeparture, TourismFleetItem, TourismInventoryItem, TourismUnit, TourismOffer
 from app.modules.car_wash.models import CarWashUnit, CarWashService
@@ -190,7 +198,7 @@ async def seed_homologation_valenca():
         customer = User(
             name="Cliente de Homologação", firt_name="Cliente",
             email="cliente@parkhere.test", password_hash=hash_password("123456"),
-            phone="75988887777", phone_verified=True, email_verified=True,
+            phone="75988887777", cpf="11111111111", phone_verified=True, email_verified=True,
             role=UserRoleEnum.CUSTOMER,
         )
         customers = [
@@ -792,6 +800,17 @@ async def seed_homologation_valenca():
         )
         db.add(rental_company)
         await db.flush()
+        # Perfil específico da locadora. Os anexos e a captura ao vivo não são
+        # simulados no seed: devem ser registrados pelo fluxo operacional para
+        # validar permissões, armazenamento e consentimento em homologação.
+        db.add(
+            RentalCustomerProfile(
+                tenant_id=rental_tenant.id,
+                user_id=customer.id,
+                cnh_number="01234567890",
+                face_capture_purpose="Aguardando captura ao vivo durante o teste de locação.",
+            )
+        )
         rental_groups = [
             RentalVehicleGroup(company_id=rental_company.id, name='Econômico', code='ECON', vehicle_type='car', description='Compactos para deslocamentos urbanos.', suggested_price_per_day=159, is_default=True),
             RentalVehicleGroup(company_id=rental_company.id, name='SUV conforto', code='SUV', vehicle_type='suv', description='Mais espaço para viagens e bagagem.', suggested_price_per_day=249, is_default=True),

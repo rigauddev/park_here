@@ -19,6 +19,58 @@ async def list_companies(db: AsyncSession = Depends(get_db), current_user: User 
 async def search_customers(query: str = Query(min_length=3, max_length=255), db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     return await RentalService.search_customers(db, query, current_user)
 
+
+@router.post("/customers", response_model=RentalCustomerProfileOut, status_code=201)
+async def register_customer(
+    data: RentalCustomerRegistration,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return await RentalService.register_customer(db, data, current_user)
+
+
+@router.post("/companies/{company_id}/customers/{customer_id}/verification/live-face")
+async def upload_customer_live_face(
+    company_id: str,
+    customer_id: str,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return await RentalService.upload_customer_live_face(
+        db, company_id, customer_id, file, current_user
+    )
+
+
+@router.post("/companies/{company_id}/customers/{customer_id}/verification/cnh")
+async def upload_customer_cnh(
+    company_id: str,
+    customer_id: str,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return await RentalService.upload_customer_cnh(
+        db, company_id, customer_id, file, current_user
+    )
+
+
+@router.get("/companies/{company_id}/customers/{customer_id}/verification/{kind}")
+async def read_customer_verification(
+    company_id: str,
+    customer_id: str,
+    kind: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if kind not in {'live-face', 'cnh'}:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail='Tipo de verificação não encontrado')
+    path = await RentalService.read_customer_verification_file(
+        db, company_id, customer_id, kind, current_user
+    )
+    return FileResponse(path)
+
 @router.post("/companies", response_model=RentalCompanyOut, status_code=201)
 async def create_company(data: RentalCompanyCreate, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     return await RentalService.create_company(db, data, current_user)

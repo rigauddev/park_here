@@ -147,6 +147,7 @@ class TokenResponse(BaseModel):
     role: str
     account_type: str
     tenant_id: str | None = None
+    must_change_password: bool = False
 
 class MFARequest(BaseModel):
     mfa_token: str
@@ -178,3 +179,11 @@ class CompletePasswordResetRequest(BaseModel):
     reset_token: str
     code: str
     new_password: str
+
+
+class CompleteFirstAccessPasswordRequest(BaseModel):
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class ActivateFirstAccessRequest(CompleteFirstAccessPasswordRequest):
+    activation_token: str = Field(min_length=20, max_length=4096)

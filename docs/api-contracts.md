@@ -2146,6 +2146,51 @@ cliente. `role=partner` registra o aceite da locadora e
 momento da retirada; nenhum deles é aplicado automaticamente ao criar a
 pré-reserva.
 
+### Locadora: cadastro assistido, evidências e primeiro acesso
+
+`POST /rentals/customers` cria ou reaproveita o cliente para uma locadora.
+Exige autenticação de gestor/operador atribuído (ou administrador) e recebe:
+
+```json
+{
+  "company_id": "uuid-da-locadora",
+  "name": "Nome completo do cliente",
+  "cpf": "000.000.000-00",
+  "email": "cliente@exemplo.com",
+  "phone": "+55 (75) 99999-9999",
+  "phone_is_whatsapp": true,
+  "cnh_number": "01234567890",
+  "face_capture_consent": true
+}
+```
+
+Resposta mínima:
+
+```json
+{
+  "user_id": "uuid-do-cliente",
+  "name": "Nome completo do cliente",
+  "has_cnh_document": false,
+  "has_live_face_photo": false,
+  "identity_capture_consent": true,
+  "account_created_now": true,
+  "onboarding_delivery": "activation_link_email"
+}
+```
+
+Os arquivos não trafegam em JSON:
+
+- `POST /rentals/companies/{company_id}/customers/{customer_id}/verification/live-face`
+  recebe `multipart/form-data` com `file` JPG/PNG até 8 MB.
+- `POST /rentals/companies/{company_id}/customers/{customer_id}/verification/cnh`
+  recebe `multipart/form-data` com `file` PDF/JPG/PNG até 15 MB.
+- `GET /rentals/companies/{company_id}/customers/{customer_id}/verification/{kind}`
+  tem leitura autenticada e aceita `kind=live-face|cnh`.
+
+`POST /auth/password/activate-first-access` recebe `activation_token` e
+`new_password`. O token é de uso único, expira em 48 horas e não é um token de
+sessão. A API nunca retorna nem envia uma senha provisória.
+
 ### Afiliados: serviços aprovados e métricas
 
 O perfil `affiliate` é distinto de `tour_guide`: não cria passeios, não usa

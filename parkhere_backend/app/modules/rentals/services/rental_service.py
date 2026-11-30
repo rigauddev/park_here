@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import html
 from pathlib import Path
 from uuid import uuid4
 from datetime import datetime, timedelta, timezone
@@ -14,9 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException
 from app.modules.users.models.user_model import User
 from app.modules.users.models.user_model_role_enum import UserRoleEnum
+from app.core.config import settings
+from app.core.email_service import EmailService
+from app.core.mfa_service import create_first_access_token
+from app.core.security import hash_password
 from ..models import (
     RentalCompany, RentalVehicle, RentalReservation, RentalCheckin,
     RentalCheckout, RentalPlan, RentalMaintenance, RentalItem, RentalContract, RentalFine, RentalVehicleGroup,
+    RentalCustomerProfile,
 )
 from app.modules.parkings.models import Parking
 from app.modules.partners.models import PartnerProfile
@@ -27,9 +33,20 @@ from app.modules.partners.financial_models import FinancialEntry
 
 class RentalService:
     DEFAULT_TERMS = (
-        "O cliente declara que receberá o veículo nas condições registradas na vistoria, "
-        "respeitará o período contratado, os limites de quilometragem e devolverá o veículo "
-        "à locadora para a vistoria final."
+        "MINUTA OPERACIONAL DE LOCAÇÃO DE VEÍCULO\n\n"
+        "1. Partes e veículo. A reserva identifica locadora, locatário, veículo, período, "
+        "valores, proteção e acessórios contratados.\n"
+        "2. Entrega e devolução. A entrega depende da vistoria de retirada, aceite e "
+        "comprovação das condições exigidas pela locadora. A devolução será registrada em "
+        "vistoria final, ressalvado o desgaste normal de uso.\n"
+        "3. Uso e responsabilidade. O locatário utilizará o veículo conforme a lei, a "
+        "finalidade contratada e as condições apresentadas, comunicando ocorrências à locadora.\n"
+        "4. Proteção, valores e cancelamento. Coberturas, franquias, valores, reembolso e "
+        "cancelamento seguem o resumo da reserva e a política publicada pela locadora.\n"
+        "5. Dados pessoais. CNH e registro fotográfico são usados para cadastro, segurança "
+        "operacional e execução da locação. Esta minuta não usa reconhecimento facial automatizado.\n\n"
+        "Esta é uma minuta operacional para o MVP e deve ser revisada pelo jurídico da locadora "
+        "antes de uso externo."
     )
 
     @staticmethod
@@ -219,7 +236,14 @@ class RentalService:
         reservation = await RentalService.get_reservation(db, reservation_id, current_user)
         contract = await db.scalar(select(RentalContract).where(RentalContract.reservation_id == reservation.id))
         if contract is None:
-            contract = RentalContract(reservation_id=reservation.id, terms_text=RentalService.DEFAULT_TERMS)
+            company = await db.scalar(
+                select(RentalCompany).where(RentalCompany.id == reservation.company_id)
+            )
+            contract = RentalContract(
+                reservation_id=reservation.id,
+                terms_text=RentalService.DEFAULT_TERMS,
+                partner_terms_file_url=company.terms_file_url if company else None,
+            )
             db.add(contract); await db.commit(); await db.refresh(contract)
         return contract
 
@@ -491,6 +515,195 @@ class RentalService:
             {"id": row.id, "name": row.name, "email": row.email, "phone": row.phone, "cpf": row.cpf}
             for row in rows
         ]
+
+    @staticmethod
+    async def _customer_profile_payload(db, company, customer, *, account_created_now=False, onboarding_delivery=None):
+        profile = await db.scalar(select(RentalCustomerProfile).where(
+            RentalCustomerProfile.tenant_id == company.tenant_id,
+            RentalCustomerProfile.user_id == customer.id,
+            RentalCustomerProfile.deleted_at.is_(None),
+        ))
+        return {
+            'user_id': customer.id,
+            'name': customer.name,
+            'cpf': customer.cpf,
+            'email': customer.email,
+            'phone': customer.phone,
+            'phone_is_whatsapp': bool(customer.phone_is_whatsapp),
+            'cnh_number': profile.cnh_number if profile else None,
+            'has_cnh_document': bool(profile and profile.cnh_document_path),
+            'has_live_face_photo': bool(profile and profile.live_face_photo_path),
+            'identity_capture_consent': bool(profile and profile.face_capture_consented_at),
+            'identity_verified': bool(profile and profile.is_identity_verified),
+            'account_created_now': account_created_now,
+            'onboarding_delivery': onboarding_delivery,
+        }
+
+    @staticmethod
+    async def register_customer(db, data, current_user):
+        """Create or attach a real customer before a staff rental booking.
+
+        This avoids a local-only reservation owner and binds the documentary
+        evidence to the rental tenant instead of exposing it platform-wide.
+        """
+        if current_user.role not in {
+            UserRoleEnum.PARTNER_MANAGER,
+            UserRoleEnum.OPERATOR,
+            UserRoleEnum.SUPER_ADMIN,
+        }:
+            raise HTTPException(status_code=403, detail='Sem permissão para cadastrar cliente')
+        company = await RentalService.company(db, data.company_id, current_user)
+        await RentalService._require_company_access(db, company, current_user)
+        customer = await db.scalar(select(User).where(
+            User.cpf == data.cpf,
+            User.role == UserRoleEnum.CUSTOMER,
+            User.deleted_at.is_(None),
+        ))
+        created_now = False
+        onboarding_delivery = None
+        if customer is None:
+            normalized_email = str(data.email).strip().lower()
+            existing_email = await db.scalar(select(User.id).where(User.email == normalized_email))
+            existing_phone = await db.scalar(select(User.id).where(User.phone == data.phone))
+            if existing_email or existing_phone:
+                raise HTTPException(
+                    status_code=409,
+                    detail='E-mail ou telefone já pertence a outro cadastro. Busque o cliente pelo CPF.',
+                )
+            # The temporary random value is never returned or logged. The
+            # customer receives a one-time, 48-hour activation link instead.
+            customer = User(
+                name=data.name,
+                firt_name=data.name.split()[0],
+                cpf=data.cpf,
+                email=normalized_email,
+                phone=data.phone,
+                phone_is_whatsapp=data.phone_is_whatsapp,
+                password_hash=hash_password(uuid4().hex),
+                role=UserRoleEnum.CUSTOMER,
+                must_change_password=True,
+                temporary_password_expires_at=datetime.now(timezone.utc) + timedelta(hours=48),
+            )
+            db.add(customer)
+            await db.flush()
+            activation_token = create_first_access_token(customer.id)
+            activation_url = f"{settings.PUBLIC_APP_URL.rstrip('/')}?activate_token={quote(activation_token, safe='')}"
+            delivered = EmailService.send_email(
+                customer.email,
+                'Ative seu acesso ao ServiceHub',
+                (
+                    f'<p>Olá, {html.escape(customer.name)}.</p>'
+                    '<p>Seu cadastro foi iniciado pela locadora. Defina sua senha em até 48 horas pelo link seguro abaixo:</p>'
+                    f'<p><a href="{html.escape(activation_url, quote=True)}">Ativar acesso e criar senha</a></p>'
+                    f'<p>Você também pode acessar pela web: {html.escape(settings.PUBLIC_APP_URL)}</p>'
+                ),
+            )
+            created_now = True
+            onboarding_delivery = 'activation_link_email' if delivered else 'activation_email_pending'
+
+        profile = await db.scalar(select(RentalCustomerProfile).where(
+            RentalCustomerProfile.tenant_id == company.tenant_id,
+            RentalCustomerProfile.user_id == customer.id,
+            RentalCustomerProfile.deleted_at.is_(None),
+        ))
+        if profile is None:
+            profile = RentalCustomerProfile(
+                tenant_id=company.tenant_id,
+                user_id=customer.id,
+                cnh_number=data.cnh_number,
+                captured_by_id=current_user.id,
+                face_capture_purpose=(
+                    'Evidência visual de cadastro para a locação; não usada para reconhecimento facial automatizado.'
+                    if data.face_capture_consent else None
+                ),
+                face_capture_consented_at=(datetime.now(timezone.utc) if data.face_capture_consent else None),
+            )
+            db.add(profile)
+        else:
+            if data.cnh_number:
+                profile.cnh_number = data.cnh_number
+            if data.face_capture_consent and profile.face_capture_consented_at is None:
+                profile.face_capture_consented_at = datetime.now(timezone.utc)
+                profile.face_capture_purpose = (
+                    'Evidência visual de cadastro para a locação; não usada para reconhecimento facial automatizado.'
+                )
+        await db.commit()
+        return await RentalService._customer_profile_payload(
+            db, company, customer,
+            account_created_now=created_now,
+            onboarding_delivery=onboarding_delivery,
+        )
+
+    @staticmethod
+    async def _customer_profile_for_company(db, company_id, customer_id, current_user):
+        company = await RentalService.company(db, company_id, current_user)
+        if current_user.role == UserRoleEnum.CUSTOMER:
+            if current_user.id != customer_id:
+                raise HTTPException(status_code=403, detail='Sem permissão para acessar este cadastro')
+        else:
+            await RentalService._require_company_access(db, company, current_user)
+        profile = await db.scalar(select(RentalCustomerProfile).where(
+            RentalCustomerProfile.tenant_id == company.tenant_id,
+            RentalCustomerProfile.user_id == customer_id,
+            RentalCustomerProfile.deleted_at.is_(None),
+        ))
+        if profile is None:
+            raise HTTPException(status_code=404, detail='Cadastro de locação não encontrado')
+        return company, profile
+
+    @staticmethod
+    async def upload_customer_live_face(db, company_id, customer_id, file, current_user):
+        if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN}:
+            raise HTTPException(status_code=403, detail='Somente a equipe da locadora pode registrar a captura')
+        _, profile = await RentalService._customer_profile_for_company(db, company_id, customer_id, current_user)
+        if profile.face_capture_consented_at is None:
+            raise HTTPException(status_code=422, detail='Registre o consentimento para a captura facial antes de fotografar')
+        suffix = Path(file.filename or '').suffix.lower()
+        if suffix not in {'.jpg', '.jpeg', '.png'}:
+            raise HTTPException(status_code=415, detail='A captura deve ser uma foto JPG ou PNG feita no atendimento')
+        content = await file.read()
+        if len(content) > 8 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail='A foto deve ter no máximo 8 MB')
+        folder = Path(os.getenv('RENTAL_DOCUMENTS_DIR', '/app/storage/rental_documents'))
+        folder.mkdir(parents=True, exist_ok=True)
+        name = f'{profile.id}-live-face-{uuid4().hex}{suffix}'
+        (folder / name).write_bytes(content)
+        profile.live_face_photo_path = name
+        profile.captured_by_id = current_user.id
+        await db.commit()
+        return {'captured': True}
+
+    @staticmethod
+    async def upload_customer_cnh(db, company_id, customer_id, file, current_user):
+        if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN}:
+            raise HTTPException(status_code=403, detail='Somente a equipe da locadora pode anexar a CNH')
+        _, profile = await RentalService._customer_profile_for_company(db, company_id, customer_id, current_user)
+        suffix = Path(file.filename or '').suffix.lower()
+        if suffix not in {'.pdf', '.jpg', '.jpeg', '.png'}:
+            raise HTTPException(status_code=415, detail='A CNH deve estar em PDF, JPG ou PNG')
+        content = await file.read()
+        if len(content) > 15 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail='O documento deve ter no máximo 15 MB')
+        folder = Path(os.getenv('RENTAL_DOCUMENTS_DIR', '/app/storage/rental_documents'))
+        folder.mkdir(parents=True, exist_ok=True)
+        name = f'{profile.id}-cnh-{uuid4().hex}{suffix}'
+        (folder / name).write_bytes(content)
+        profile.cnh_document_path = name
+        await db.commit()
+        return {'uploaded': True}
+
+    @staticmethod
+    async def read_customer_verification_file(db, company_id, customer_id, kind, current_user):
+        _, profile = await RentalService._customer_profile_for_company(
+            db, company_id, customer_id, current_user
+        )
+        name = profile.live_face_photo_path if kind == 'live-face' else profile.cnh_document_path
+        if not name:
+            raise HTTPException(status_code=404, detail='Documento de verificação não encontrado')
+        path = Path(os.getenv('RENTAL_DOCUMENTS_DIR', '/app/storage/rental_documents')) / name
+        if not path.exists():
+            raise HTTPException(status_code=404, detail='Arquivo de verificação não encontrado')
+        return path
 
     @staticmethod
     async def list_vehicles(db: AsyncSession, company_id: str, current_user: User):
@@ -822,6 +1035,23 @@ class RentalService:
             ))
             if customer is None:
                 raise HTTPException(status_code=404, detail="Cliente não encontrado ou inativo")
+            customer_profile = await db.scalar(select(RentalCustomerProfile).where(
+                RentalCustomerProfile.tenant_id == company.tenant_id,
+                RentalCustomerProfile.user_id == customer.id,
+                RentalCustomerProfile.deleted_at.is_(None),
+            ))
+            if (
+                customer_profile is None
+                or not customer_profile.cnh_document_path
+                or not customer_profile.live_face_photo_path
+            ):
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        'Conclua o cadastro da locação: CNH e foto ao vivo do cliente são obrigatórias '
+                        'antes de criar a reserva presencial.'
+                    ),
+                )
         vehicle = await db.scalar(select(RentalVehicle).where(
             RentalVehicle.id == data.vehicle_id, RentalVehicle.company_id == company.id,
             RentalVehicle.status == "available", RentalVehicle.is_active.is_(True)).with_for_update())
@@ -955,6 +1185,7 @@ class RentalService:
         contract = RentalContract(
             reservation=reservation,
             terms_text=RentalService.DEFAULT_TERMS,
+            partner_terms_file_url=company.terms_file_url,
             # A team member cannot manufacture consent on behalf of a client.
             # It is collected from the customer session or at pickup.
             customer_accepted_at=datetime.now(timezone.utc) if is_customer else None,

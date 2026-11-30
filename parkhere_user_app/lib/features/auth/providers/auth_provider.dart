@@ -310,6 +310,18 @@ class AuthNotifier extends StateNotifier<AuthState> {
     });
   }
 
+  /// Finaliza a ativação de uma conta criada presencialmente por um parceiro.
+  /// O token é de uso único e curto; nenhuma senha provisória é enviada por e-mail.
+  Future<void> activateFirstAccess({
+    required String activationToken,
+    required String newPassword,
+  }) async {
+    await _api.post('/auth/password/activate-first-access', {
+      'activation_token': activationToken,
+      'new_password': newPassword,
+    });
+  }
+
   /// 🆕 REGISTER
   Future<void> register(String name, String email, String password) async {
     state = state.copyWith(status: AuthStatus.loading);

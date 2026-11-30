@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Boolean, Float, Enum, ForeignKey, Text
+from sqlalchemy import Column, String, Boolean, DateTime, Float, Enum, ForeignKey, Text
 from sqlalchemy.orm import relationship
 from app.db.base import BaseModel
 from app.modules.users.models.user_model_role_enum import UserRoleEnum
@@ -40,6 +40,10 @@ class User(BaseModel):
     permission_profile_id = Column(String(36), ForeignKey("partner_permission_profiles.id"), nullable=True)
 
     is_active = Column(Boolean, default=True)
+    # Created by a rental attendant: the customer must replace the temporary
+    # credential on the first authenticated access.
+    must_change_password = Column(Boolean, nullable=False, default=False)
+    temporary_password_expires_at = Column(DateTime(timezone=True), nullable=True)
     # Some support/back-office users can operate without opening a shift.
     requires_shift = Column(Boolean, nullable=False, default=True)
     deactivation_reason = Column(Text, nullable=True)

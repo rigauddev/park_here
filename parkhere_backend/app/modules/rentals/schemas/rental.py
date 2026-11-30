@@ -1,7 +1,7 @@
 from datetime import datetime
 import json
 from typing import Any
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 class RentalCompanyCreate(BaseModel):
     parent_parking_id: str | None = None
@@ -205,6 +205,67 @@ class ReservationCreate(BaseModel):
             raise ValueError("end_date must be after start_date")
         return value
 
+
+class RentalCustomerRegistration(BaseModel):
+    """Minimum real customer record created by a rental attendant.
+
+    The verification files are uploaded in separate authenticated requests so
+    they never travel in JSON or application logs.
+    """
+
+    company_id: str
+    name: str = Field(min_length=3, max_length=160)
+    cpf: str = Field(min_length=11, max_length=14)
+    email: EmailStr
+    phone: str = Field(min_length=10, max_length=20)
+    phone_is_whatsapp: bool = False
+    cnh_number: str | None = Field(default=None, min_length=5, max_length=32)
+    face_capture_consent: bool = False
+
+    @field_validator("cpf")
+    @classmethod
+    def normalize_cpf(cls, value: str) -> str:
+        digits = ''.join(char for char in value if char.isdigit())
+        if len(digits) != 11 or len(set(digits)) == 1:
+            raise ValueError("CPF inválido")
+        return digits
+
+    @field_validator("phone")
+    @classmethod
+    def normalize_phone(cls, value: str) -> str:
+        digits = ''.join(char for char in value if char.isdigit())
+        if digits.startswith('55') and len(digits) in {12, 13}:
+            digits = digits[2:]
+        if len(digits) not in {10, 11}:
+            raise ValueError("Telefone inválido")
+        return digits
+
+    @field_validator("name", "cnh_number", mode="before")
+    @classmethod
+    def normalize_text(cls, value):
+        if value is None:
+            return None
+        value = str(value).strip()
+        return value or None
+
+
+class RentalCustomerProfileOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    user_id: str
+    name: str
+    cpf: str | None = None
+    email: str
+    phone: str | None = None
+    phone_is_whatsapp: bool = False
+    cnh_number: str | None = None
+    has_cnh_document: bool = False
+    has_live_face_photo: bool = False
+    identity_capture_consent: bool = False
+    identity_verified: bool = False
+    account_created_now: bool = False
+    onboarding_delivery: str | None = None
+
 class ReservationOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
@@ -339,6 +400,7 @@ class RentalContractOut(BaseModel):
     customer_accepted_at: datetime | None = None
     partner_accepted_at: datetime | None = None
     pdf_path: str | None = None
+    partner_terms_file_url: str | None = None
 
 
 class ContractAccept(BaseModel):

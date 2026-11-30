@@ -1,5 +1,8 @@
 # Fluxo do serviço de locação veicular
 
+> O atendimento presencial com criação/validação de cliente está detalhado em
+> [rental-assisted-reservation.md](flows/rental-assisted-reservation.md).
+
 ## Estrutura do parceiro
 
 Locação é um serviço/unidade do parceiro, não uma funcionalidade separada. O

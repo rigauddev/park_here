@@ -9,5 +9,6 @@ from .rental_item import RentalItem
 from .rental_contract import RentalContract
 from .rental_fine import RentalFine
 from .rental_vehicle_group import RentalVehicleGroup
+from .rental_customer_profile import RentalCustomerProfile
 
-__all__ = ["RentalCompany", "RentalVehicle", "RentalReservation", "RentalCheckin", "RentalCheckout", "RentalPlan", "RentalMaintenance", "RentalItem", "RentalContract", "RentalFine", "RentalVehicleGroup"]
+__all__ = ["RentalCompany", "RentalVehicle", "RentalReservation", "RentalCheckin", "RentalCheckout", "RentalPlan", "RentalMaintenance", "RentalItem", "RentalContract", "RentalFine", "RentalVehicleGroup", "RentalCustomerProfile"]

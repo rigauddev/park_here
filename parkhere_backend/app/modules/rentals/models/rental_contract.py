@@ -14,5 +14,6 @@ class RentalContract(BaseModel):
     customer_accepted_at = Column(DateTime(timezone=True), nullable=True)
     partner_accepted_at = Column(DateTime(timezone=True), nullable=True)
     pdf_path = Column(String(500), nullable=True)
+    partner_terms_file_url = Column(String(500), nullable=True)
 
     reservation = relationship("RentalReservation")

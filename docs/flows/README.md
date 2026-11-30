@@ -13,7 +13,7 @@ o inventário visual em `docs/servicehub-screen-flow-inventory.md`.
 | Registro de forma de pagamento (MVP) | [payment-registration-mvp.md](payment-registration-mvp.md) |
 | Auditoria Frontend ↔ Backend do MVP | [mvp-contract-audit.md](mvp-contract-audit.md) |
 | Contrato mínimo de reservas por módulo | [module-reservation-mvp.md](module-reservation-mvp.md) |
-| Login e MFA | a documentar a partir do fluxo atual antes de alterações |
-| Cadastro de cliente | a documentar a partir do fluxo atual antes de alterações |
+| Login, MFA e primeiro acesso | [rental-assisted-reservation.md](rental-assisted-reservation.md) |
+| Cadastro assistido de cliente da locadora | [rental-assisted-reservation.md](rental-assisted-reservation.md) |
 | Onboarding de parceiro | a documentar a partir do fluxo atual antes de alterações |
-| Locação de veículos | `../rental-flow.md` |
+| Locação de veículos | [rental-flow.md](../rental-flow.md) e [rental-assisted-reservation.md](rental-assisted-reservation.md) |

@@ -90,8 +90,9 @@ class RentalService {
     final query = StringBuffer(
       '/rentals/companies/$companyId/availability?start_date=${Uri.encodeQueryComponent(start.toUtc().toIso8601String())}&end_date=${Uri.encodeQueryComponent(end.toUtc().toIso8601String())}',
     );
-    if (groupId != null)
+    if (groupId != null) {
       query.write('&group_id=${Uri.encodeQueryComponent(groupId)}');
+    }
     final response = await _api.getAuthorized(query.toString(), token);
     return response.cast<Map<String, dynamic>>();
   }
@@ -144,8 +145,9 @@ class RentalService {
     final query = StringBuffer(
       '/rentals/catalog/models?make=${Uri.encodeQueryComponent(make)}&year=$year&vehicle_type=$vehicleType',
     );
-    if (model != null && model.trim().isNotEmpty)
+    if (model != null && model.trim().isNotEmpty) {
       query.write('&model=${Uri.encodeQueryComponent(model.trim())}');
+    }
     final response = await _api.getAuthorized(query.toString(), token);
     return response.cast<Map<String, dynamic>>();
   }
@@ -339,6 +341,54 @@ class RentalService {
     );
     return response.cast<Map<String, dynamic>>();
   }
+
+  Future<Map<String, dynamic>> registerCustomer({
+    required String companyId,
+    required String name,
+    required String cpf,
+    required String email,
+    required String phone,
+    required String token,
+    bool phoneIsWhatsApp = false,
+    String? cnhNumber,
+    required bool faceCaptureConsent,
+  }) => _api.postAuthorized('/rentals/customers', {
+    'company_id': companyId,
+    'name': name.trim(),
+    'cpf': cpf,
+    'email': email.trim().toLowerCase(),
+    'phone': phone,
+    'phone_is_whatsapp': phoneIsWhatsApp,
+    if (cnhNumber != null && cnhNumber.trim().isNotEmpty)
+      'cnh_number': cnhNumber.trim(),
+    'face_capture_consent': faceCaptureConsent,
+  }, token);
+
+  Future<Map<String, dynamic>> uploadCustomerLiveFace({
+    required String companyId,
+    required String customerId,
+    required String token,
+    required String fileName,
+    required List<int> bytes,
+  }) => _api.uploadAuthorizedFile(
+    '/rentals/companies/$companyId/customers/$customerId/verification/live-face',
+    token,
+    fileName,
+    bytes,
+  );
+
+  Future<Map<String, dynamic>> uploadCustomerCnh({
+    required String companyId,
+    required String customerId,
+    required String token,
+    required String fileName,
+    required List<int> bytes,
+  }) => _api.uploadAuthorizedFile(
+    '/rentals/companies/$companyId/customers/$customerId/verification/cnh',
+    token,
+    fileName,
+    bytes,
+  );
 
   Future<List<Map<String, dynamic>>> maintenance(
     String vehicleId,

@@ -9,6 +9,7 @@ import 'login_page.dart';
 import '../../../core/widgets/app_loading.dart';
 import 'admin_login_page.dart';
 import 'partner_pending_page.dart';
+import 'first_access_activation_page.dart';
 
 class AuthGate extends ConsumerWidget {
   const AuthGate({super.key});
@@ -16,6 +17,13 @@ class AuthGate extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(authProvider);
+    final activationToken = Uri.base.queryParameters['activate_token'];
+
+    if (activationToken != null &&
+        activationToken.isNotEmpty &&
+        auth.status != AuthStatus.authenticated) {
+      return FirstAccessActivationPage(activationToken: activationToken);
+    }
 
     // Acesso administrativo somente pela rota interna /admin. O link não é
     // exposto na tela pública do cliente.

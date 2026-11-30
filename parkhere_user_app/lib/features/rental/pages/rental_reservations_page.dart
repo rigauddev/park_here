@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:image_picker/image_picker.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
@@ -251,7 +252,10 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     }
   }
 
-  Future<void> _showContract(String reservationId) async {
+  Future<void> _showContract(
+    String reservationId, {
+    Map<String, dynamic>? reservation,
+  }) async {
     final token = (await LocalStorageService().getTokens())['access'];
     if (token == null || !mounted) return;
     try {
@@ -360,7 +364,8 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                 label: const Text('Registrar aceite presencial do cliente'),
               ),
             OutlinedButton.icon(
-              onPressed: () => _printOrShareContract(contract, reservationId),
+              onPressed: () =>
+                  _printOrShareContract(contract, reservationId, reservation),
               icon: const Icon(Icons.print_outlined),
               label: const Text('Imprimir ou compartilhar'),
             ),
@@ -409,6 +414,8 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     var customerResults = <Map<String, dynamic>>[];
     var searching = false;
     var termsRecorded = false;
+    String? createdReservationId;
+    Map<String, dynamic>? createdReservation;
     final created = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
@@ -479,6 +486,32 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                                 }
                               },
                             ),
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.person_add_alt_1_outlined),
+                      label: const Text('Cadastrar novo cliente'),
+                      onPressed: () async {
+                        final registered =
+                            await _showCustomerRegistrationDialog(
+                          companyId: companyId,
+                          token: token,
+                        );
+                        if (registered == null || !context.mounted) return;
+                        setDialogState(() {
+                          customerId = registered['user_id']?.toString();
+                          customerResults = [
+                            {
+                              'id': customerId,
+                              'name': registered['name'],
+                              'cpf': registered['cpf'],
+                              'email': registered['email'],
+                            },
+                          ];
+                        });
+                      },
                     ),
                   ),
                   if (customerResults.isNotEmpty) ...[
@@ -591,7 +624,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                           period!.end.day,
                           9,
                         ).add(const Duration(days: 1));
-                        await _service.reserve(
+                        createdReservation = await _service.reserve(
                           companyId: companyId,
                           vehicleId: vehicleId!,
                           customerUserId: customerId,
@@ -600,6 +633,8 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                           token: token,
                           termsAccepted: true,
                         );
+                        createdReservationId =
+                            createdReservation?['id']?.toString();
                         if (dialogContext.mounted) {
                           Navigator.pop(dialogContext, true);
                         }
@@ -630,7 +665,237 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
         ),
       );
       setState(() => _future = _load());
+      if (createdReservationId != null) {
+        await _showContract(
+          createdReservationId!,
+          reservation: createdReservation,
+        );
+      }
     }
+  }
+
+  Future<Map<String, dynamic>?> _showCustomerRegistrationDialog({
+    required String companyId,
+    required String token,
+  }) async {
+    final formKey = GlobalKey<FormState>();
+    final name = TextEditingController();
+    final cpf = TextEditingController();
+    final email = TextEditingController();
+    final phone = TextEditingController();
+    final cnhNumber = TextEditingController();
+    XFile? liveFace;
+    PlatformFile? cnhFile;
+    var consent = false;
+    var saving = false;
+    return showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Cadastro do cliente para locação'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'Informe os dados reais do condutor. A foto é capturada agora pela câmera e será usada somente como evidência operacional; o MVP não realiza reconhecimento facial.',
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: name,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: const InputDecoration(labelText: 'Nome completo'),
+                      validator: (value) =>
+                          value == null || value.trim().split(RegExp(r'\s+')).length < 2
+                          ? 'Informe nome e sobrenome'
+                          : null,
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: cpf,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'CPF'),
+                      validator: (value) =>
+                          (value?.replaceAll(RegExp(r'\D'), '').length ?? 0) == 11
+                          ? null
+                          : 'Informe um CPF com 11 dígitos',
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: email,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: const InputDecoration(labelText: 'E-mail'),
+                      validator: (value) => value != null &&
+                              RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+                                  .hasMatch(value.trim())
+                          ? null
+                          : 'Informe um e-mail válido',
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: phone,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(
+                        labelText: 'Telefone / WhatsApp',
+                        hintText: '+55 (00) 99999-9999',
+                      ),
+                      validator: (value) =>
+                          (value?.replaceAll(RegExp(r'\D'), '').length ?? 0) >= 10
+                          ? null
+                          : 'Informe um telefone válido',
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: cnhNumber,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Número da CNH'),
+                      validator: (value) => value == null || value.trim().length < 5
+                          ? 'Informe o número da CNH'
+                          : null,
+                    ),
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: saving
+                          ? null
+                          : () async {
+                              final photo = await ImagePicker().pickImage(
+                                source: ImageSource.camera,
+                                imageQuality: 78,
+                                maxWidth: 1280,
+                              );
+                              if (photo != null && context.mounted) {
+                                setDialogState(() => liveFace = photo);
+                              }
+                            },
+                      icon: Icon(
+                        liveFace == null
+                            ? Icons.camera_front_outlined
+                            : Icons.check_circle,
+                      ),
+                      label: Text(
+                        liveFace == null
+                            ? 'Capturar foto do rosto agora'
+                            : 'Foto do rosto capturada',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: saving
+                          ? null
+                          : () async {
+                              final result = await FilePicker.platform.pickFiles(
+                                type: FileType.custom,
+                                allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
+                                withData: true,
+                              );
+                              if (result != null &&
+                                  result.files.isNotEmpty &&
+                                  context.mounted) {
+                                setDialogState(
+                                  () => cnhFile = result.files.first,
+                                );
+                              }
+                            },
+                      icon: Icon(
+                        cnhFile == null
+                            ? Icons.badge_outlined
+                            : Icons.check_circle,
+                      ),
+                      label: Text(
+                        cnhFile == null
+                            ? 'Anexar CNH (PDF ou imagem)'
+                            : 'CNH selecionada: ${cnhFile!.name}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: consent,
+                      onChanged: saving
+                          ? null
+                          : (value) => setDialogState(
+                              () => consent = value ?? false,
+                            ),
+                      title: const Text('Cliente consentiu com a captura da foto'),
+                      subtitle: const Text(
+                        'Finalidade: cadastro, segurança operacional e execução da locação. Sem reconhecimento facial automático.',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (!(formKey.currentState?.validate() ?? false)) return;
+                      if (liveFace == null || cnhFile?.bytes == null || !consent) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Capture a foto, anexe a CNH e registre o consentimento.'),
+                          ),
+                        );
+                        return;
+                      }
+                      setDialogState(() => saving = true);
+                      try {
+                        final customer = await _service.registerCustomer(
+                          companyId: companyId,
+                          name: name.text,
+                          cpf: cpf.text,
+                          email: email.text,
+                          phone: phone.text,
+                          cnhNumber: cnhNumber.text,
+                          faceCaptureConsent: consent,
+                          token: token,
+                        );
+                        final customerId = customer['user_id']?.toString();
+                        if (customerId == null) throw Exception('Cadastro sem identificador');
+                        await _service.uploadCustomerLiveFace(
+                          companyId: companyId,
+                          customerId: customerId,
+                          token: token,
+                          fileName: liveFace!.name,
+                          bytes: await liveFace!.readAsBytes(),
+                        );
+                        await _service.uploadCustomerCnh(
+                          companyId: companyId,
+                          customerId: customerId,
+                          token: token,
+                          fileName: cnhFile!.name,
+                          bytes: cnhFile!.bytes!,
+                        );
+                        if (dialogContext.mounted) {
+                          Navigator.pop(dialogContext, customer);
+                        }
+                      } catch (error) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Não foi possível concluir o cadastro: $error')),
+                          );
+                        }
+                      } finally {
+                        if (context.mounted) setDialogState(() => saving = false);
+                      }
+                    },
+              child: const Text('Salvar cadastro e continuar'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _contractStatusChip({required String label, required bool accepted}) =>
@@ -646,6 +911,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
   Future<void> _printOrShareContract(
     Map<String, dynamic> contract,
     String reservationId,
+    Map<String, dynamic>? reservation,
   ) async {
     final document = pw.Document();
     final number = _reservationNumber({'id': reservationId});
@@ -656,6 +922,12 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
             'Contrato de locação · $number',
             style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold),
           ),
+          pw.SizedBox(height: 12),
+          pw.Text('Resumo da reserva', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+          pw.Text('Veículo: ${_text(reservation?['vehicle_name'])}'),
+          pw.Text('Locadora: ${_text(reservation?['company_name'])}'),
+          pw.Text('Período: ${_text(reservation?['start_date'])} a ${_text(reservation?['end_date'])}'),
+          pw.Text('Valor total: R\$ ${_text(reservation?['final_total'] ?? reservation?['total_price'])}'),
           pw.SizedBox(height: 16),
           pw.Text(
             contract['terms_text']?.toString() ?? 'Termos não informados.',
@@ -821,7 +1093,8 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                           ),
                         const SizedBox(height: 8),
                         OutlinedButton.icon(
-                          onPressed: () => _showContract(id),
+                          onPressed: () =>
+                              _showContract(id, reservation: reservation),
                           icon: const Icon(Icons.description_outlined),
                           label: const Text('Ver contrato e aceite'),
                         ),

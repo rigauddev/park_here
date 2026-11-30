@@ -55,3 +55,21 @@ def create_temp_login_token(user_id: str):
     }
 
     return jwt.encode(payload, settings.MFA_SECRET_KEY, algorithm="HS256")
+
+
+def create_first_access_token(user_id: str):
+    """Single-purpose customer activation token, valid for 48 hours."""
+    expire = datetime.utcnow() + timedelta(hours=48)
+    return jwt.encode(
+        {"sub": user_id, "type": "first_access", "exp": expire},
+        settings.MFA_SECRET_KEY,
+        algorithm="HS256",
+    )
+
+
+def verify_first_access_token(token: str):
+    try:
+        payload = jwt.decode(token, settings.MFA_SECRET_KEY, algorithms=["HS256"])
+        return payload.get("sub") if payload.get("type") == "first_access" else None
+    except JWTError:
+        return None

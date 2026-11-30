@@ -2,8 +2,11 @@ from app.modules.auth import auth_service
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
+from app.core.dependencies import get_current_user
 from .schemas import (
     CompletePasswordResetRequest,
+    CompleteFirstAccessPasswordRequest,
+    ActivateFirstAccessRequest,
     EmailCodeRequest,
     MFARequest,
     PasswordResetRequest,
@@ -16,6 +19,7 @@ from .schemas import (
     CreateUserRequest,
 )
 from app.modules.auth.auth_service import AuthService
+from app.modules.users.models.user_model import User
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
@@ -114,4 +118,28 @@ async def complete_password_reset(
     )
     if not result:
         raise HTTPException(status_code=401, detail="Invalid or expired code")
+    return result
+
+
+@router.post("/password/complete-first-access")
+async def complete_first_access_password(
+    data: CompleteFirstAccessPasswordRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return await AuthService.complete_first_access_password(
+        db, current_user, data.new_password
+    )
+
+
+@router.post("/password/activate-first-access")
+async def activate_first_access_password(
+    data: ActivateFirstAccessRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    result = await AuthService.activate_first_access_password(
+        db, data.activation_token, data.new_password
+    )
+    if not result:
+        raise HTTPException(status_code=401, detail="Link de ativação inválido ou expirado")
     return result
