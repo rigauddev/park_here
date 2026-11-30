@@ -24,6 +24,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
   final _service = RentalService();
   final Map<String, Uint8List> _previewBytes = {};
   late Future<List<Map<String, dynamic>>> _future;
+  String _selectedFilter = 'all';
 
   @override
   void initState() {
@@ -72,6 +73,23 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     final id = reservation['id']?.toString() ?? '';
     return id.length > 8 ? 'SH-${id.substring(0, 8).toUpperCase()}' : id;
   }
+
+  bool _matchesFilter(Map<String, dynamic> reservation) {
+    final status = reservation['status']?.toString() ?? '';
+    final approval = reservation['approval_status']?.toString() ?? '';
+    return switch (_selectedFilter) {
+      'approval' => approval == 'pending_approval',
+      'payment' => status == 'pending' && approval == 'approved',
+      'confirmed' => status == 'confirmed',
+      'rental' => status == 'checked_in',
+      _ => true,
+    };
+  }
+
+  int _countBy(
+    List<Map<String, dynamic>> reservations,
+    bool Function(Map<String, dynamic>) predicate,
+  ) => reservations.where(predicate).length;
 
   Future<void> _action(String id, String action) async {
     final token = (await LocalStorageService().getTokens())['access'];
@@ -1042,6 +1060,53 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     );
   }
 
+  Widget _metricCard(
+    BuildContext context, {
+    required double width,
+    required IconData icon,
+    required String label,
+    required int value,
+    required Color color,
+  }) => SizedBox(
+    width: width,
+    child: Card(
+      color: color.withValues(alpha: .08),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            CircleAvatar(
+              backgroundColor: color.withValues(alpha: .15),
+              foregroundColor: color,
+              child: Icon(icon),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label, style: Theme.of(context).textTheme.labelLarge),
+                  Text(
+                    '$value',
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _filterChip(String value, String label) => ChoiceChip(
+    label: Text(label),
+    selected: _selectedFilter == value,
+    onSelected: (_) => setState(() => _selectedFilter = value),
+  );
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -1076,20 +1141,124 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
               ),
             );
           }
-          final reservations = snapshot.data ?? const [];
+          final reservations = snapshot.data ?? const <Map<String, dynamic>>[];
           if (reservations.isEmpty) {
             return const Center(
               child: Text('Nenhuma reserva de locação encontrada.'),
             );
           }
+          final visibleReservations = reservations
+              .where(_matchesFilter)
+              .toList(growable: false);
+          final awaitingApproval = _countBy(
+            reservations,
+            (item) => item['approval_status']?.toString() == 'pending_approval',
+          );
+          final awaitingPayment = _countBy(
+            reservations,
+            (item) =>
+                item['status']?.toString() == 'pending' &&
+                item['approval_status']?.toString() == 'approved',
+          );
+          final readyForPickup = _countBy(
+            reservations,
+            (item) => item['status']?.toString() == 'confirmed',
+          );
+          final inRental = _countBy(
+            reservations,
+            (item) => item['status']?.toString() == 'checked_in',
+          );
           return RefreshIndicator(
             onRefresh: () async => setState(() => _future = _load()),
             child: ListView.separated(
               padding: const EdgeInsets.all(16),
-              itemCount: reservations.length,
+              itemCount: visibleReservations.length + 1,
               separatorBuilder: (_, __) => const SizedBox(height: 12),
               itemBuilder: (context, index) {
-                final reservation = reservations[index];
+                if (index == 0) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Central de reservas',
+                        style: Theme.of(context).textTheme.headlineSmall
+                            ?.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Crie, acompanhe o pagamento e libere veículos somente após a vistoria.',
+                      ),
+                      const SizedBox(height: 16),
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final width = constraints.maxWidth >= 900
+                              ? (constraints.maxWidth - 36) / 4
+                              : constraints.maxWidth >= 560
+                              ? (constraints.maxWidth - 12) / 2
+                              : constraints.maxWidth;
+                          return Wrap(
+                            spacing: 12,
+                            runSpacing: 12,
+                            children: [
+                              _metricCard(
+                                context,
+                                width: width,
+                                icon: Icons.rule_folder_outlined,
+                                label: 'Aguardando aceite',
+                                value: awaitingApproval,
+                                color: Colors.orange,
+                              ),
+                              _metricCard(
+                                context,
+                                width: width,
+                                icon: Icons.payments_outlined,
+                                label: 'Aguardando pagamento',
+                                value: awaitingPayment,
+                                color: Colors.blue,
+                              ),
+                              _metricCard(
+                                context,
+                                width: width,
+                                icon: Icons.key_outlined,
+                                label: 'Prontas para retirada',
+                                value: readyForPickup,
+                                color: Colors.green,
+                              ),
+                              _metricCard(
+                                context,
+                                width: width,
+                                icon: Icons.directions_car_filled_outlined,
+                                label: 'Em locação',
+                                value: inRental,
+                                color: Colors.indigo,
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          _filterChip('all', 'Todas'),
+                          _filterChip('approval', 'Aguardando aceite'),
+                          _filterChip('payment', 'Aguardando pagamento'),
+                          _filterChip('confirmed', 'Prontas para retirada'),
+                          _filterChip('rental', 'Em locação'),
+                        ],
+                      ),
+                      if (visibleReservations.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 32),
+                          child: Center(
+                            child: Text('Nenhuma reserva neste filtro.'),
+                          ),
+                        ),
+                    ],
+                  );
+                }
+                final reservation = visibleReservations[index - 1];
                 final status = _text(reservation['status']);
                 final vehicle = reservation['vehicle'] as Map<String, dynamic>?;
                 final vehicleName = _text(reservation['vehicle_name']) != '—'

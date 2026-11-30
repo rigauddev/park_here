@@ -17,6 +17,11 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
   late Future<_RentalPageData> _future;
   List<Map<String, dynamic>>? _filteredVehicles;
   String? _periodLabel;
+  DateTimeRange? _selectedPeriod;
+  TimeOfDay? _pickupTime;
+  TimeOfDay? _returnTime;
+  String? _expandedVehicleId;
+  bool _loadingAvailability = false;
 
   @override
   void initState() {
@@ -76,112 +81,64 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
             final vehicles = _filteredVehicles ?? data.vehicles;
             return LayoutBuilder(
               builder: (context, constraints) {
-                // Em web/tablet, os grupos ocupam colunas legíveis em vez de
-                // uma sequência de cards com largura total da janela.
-                final isWide = constraints.maxWidth >= 760;
+                final columns = constraints.maxWidth >= 1180
+                    ? 3
+                    : constraints.maxWidth >= 760
+                    ? 2
+                    : 1;
                 final contentWidth = constraints.maxWidth - 32;
-                final cardWidth = isWide
-                    ? (contentWidth - 16) / 2
-                    : contentWidth;
+                final cardWidth =
+                    (contentWidth - (16 * (columns - 1))) / columns;
                 return ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
                     _hero(context, company, data, vehicles.length),
-                    _promotionCarousel(context, company),
                     const SizedBox(height: 20),
                     Text(
-                      'Veículos disponíveis',
-                      style: Theme.of(context).textTheme.titleLarge,
+                      _selectedPeriod == null
+                          ? 'Escolha o veículo que mais combina com sua viagem'
+                          : 'Veículos disponíveis no período escolhido',
+                      style: Theme.of(context).textTheme.headlineSmall
+                          ?.copyWith(fontWeight: FontWeight.w800),
                     ),
                     const SizedBox(height: 8),
-                    if (vehicles.isEmpty)
-                      const Text(
-                        'Nenhum veículo disponível para o período selecionado.',
+                    Text(
+                      _selectedPeriod == null
+                          ? 'Defina retirada e devolução para ver a disponibilidade em tempo real.'
+                          : 'A frota abaixo já considera reservas e a janela de revisão do veículo.',
+                    ),
+                    const SizedBox(height: 16),
+                    if (_loadingAvailability)
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 16),
+                        child: LinearProgressIndicator(),
                       ),
-                    if (_periodLabel != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Text(
-                          'Disponibilidade: $_periodLabel',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                    if (data.groups.isNotEmpty)
+                    if (vehicles.isEmpty) _emptyAvailability(context),
+                    if (vehicles.isNotEmpty)
                       Wrap(
                         spacing: 16,
                         runSpacing: 16,
                         children: [
-                          for (final group in data.groups)
-                            SizedBox(
-                              width: cardWidth,
-                              child: _groupCard(context, group, data, vehicles),
-                            ),
-                        ],
-                      ),
-                    if (data.groups.isEmpty)
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 12,
-                        children: [
                           for (final vehicle in vehicles)
                             SizedBox(
                               width: cardWidth,
-                              child: _vehicleCard(
-                                context,
-                                vehicle,
-                                onReserve: () => _showReservationDialog(
-                                  data,
-                                  initialVehicle: vehicle,
-                                ),
-                              ),
+                              child: _vehicleCard(context, vehicle, data: data),
                             ),
                         ],
+                      ),
+                    if (_periodLabel != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 16),
+                        child: Text(
+                          'Disponibilidade: $_periodLabel',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
                       ),
                   ],
                 );
               },
             );
           },
-        ),
-      ),
-    );
-  }
-
-  Widget _promotionCarousel(
-    BuildContext context,
-    Map<String, dynamic> company,
-  ) {
-    final promotions =
-        (company['promotions'] as List<dynamic>?)
-            ?.whereType<Map<String, dynamic>>()
-            .toList() ??
-        const <Map<String, dynamic>>[];
-    if (promotions.isEmpty) return const SizedBox.shrink();
-    return SizedBox(
-      height: 118,
-      child: PageView.builder(
-        controller: PageController(viewportFraction: .92),
-        itemCount: promotions.length,
-        itemBuilder: (_, index) => Card(
-          color: const Color(0xFFE8F8FF),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  promotions[index]['title']?.toString() ?? 'Oferta especial',
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  promotions[index]['description']?.toString() ?? '',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
         ),
       ),
     );
@@ -195,51 +152,106 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
   ) {
     return Card(
       clipBehavior: Clip.antiAlias,
-      child: Container(
+      child: Padding(
         padding: const EdgeInsets.all(20),
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFF102657), Color(0xFF169FC4)],
-          ),
-        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Icon(
-              Icons.directions_car_filled,
-              color: Colors.white,
-              size: 42,
+            Text(
+              company['name'] as String? ?? 'Locadora',
+              style: Theme.of(
+                context,
+              ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 4),
+            Text(company['address'] as String? ?? 'Endereço não informado'),
+            const SizedBox(height: 18),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final compact = constraints.maxWidth < 640;
+                final fields = [
+                  _periodField(
+                    context,
+                    icon: Icons.login_outlined,
+                    title: 'Retirada',
+                    value: _selectedPeriod == null
+                        ? 'Escolha a data e a hora'
+                        : _dateTime(_selectedPeriod!.start, _pickupTime),
+                  ),
+                  _periodField(
+                    context,
+                    icon: Icons.logout_outlined,
+                    title: 'Devolução',
+                    value: _selectedPeriod == null
+                        ? 'Escolha a data e a hora'
+                        : _dateTime(_selectedPeriod!.end, _returnTime),
+                  ),
+                ];
+                return Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    ...fields.map(
+                      (field) => SizedBox(
+                        width: compact ? double.infinity : 250,
+                        child: field,
+                      ),
+                    ),
+                    FilledButton.icon(
+                      onPressed: _loadingAvailability
+                          ? null
+                          : () => _showPeriodFilter(data),
+                      icon: const Icon(Icons.search),
+                      label: const Text('Buscar veículos'),
+                    ),
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 12),
             Text(
-              company['name'] as String? ?? 'Locadora',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              company['address'] as String? ?? 'Endereço não informado',
-              style: const TextStyle(color: Colors.white70),
-            ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: () => _showPeriodFilter(data),
-              icon: const Icon(Icons.calendar_month),
-              label: const Text('Escolher período'),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '$vehicleCount veículos disponíveis',
-              style: const TextStyle(color: Colors.white70),
+              _selectedPeriod == null
+                  ? 'Informe o período para consultar veículos livres.'
+                  : '$vehicleCount veículo(s) disponível(is) neste período.',
+              style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
         ),
       ),
     );
   }
+
+  Widget _periodField(
+    BuildContext context, {
+    required IconData icon,
+    required String title,
+    required String value,
+  }) => DecoratedBox(
+    decoration: BoxDecoration(
+      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Row(
+        children: [
+          Icon(icon, color: Theme.of(context).colorScheme.primary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: Theme.of(context).textTheme.labelMedium),
+                const SizedBox(height: 2),
+                Text(value, overflow: TextOverflow.ellipsis),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 
   Future<void> _showPeriodFilter(_RentalPageData data) async {
     final token = (await LocalStorageService().getTokens())['access'];
@@ -248,13 +260,21 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
       context: context,
       firstDate: DateTime.now(),
       lastDate: DateTime.now().add(const Duration(days: 365)),
+      initialDateRange: _selectedPeriod,
     );
     if (picked == null || !mounted) return;
-    // A seleção inicial serve apenas para filtrar a frota. Horários fazem
-    // parte da reserva do veículo escolhido, para não antecipar decisões e
-    // tornar a busca em desktop e celular desnecessariamente longa.
-    const pickup = TimeOfDay(hour: 9, minute: 0);
-    const returned = TimeOfDay(hour: 9, minute: 0);
+    final pickup = await showTimePicker(
+      context: context,
+      initialTime: _pickupTime ?? const TimeOfDay(hour: 9, minute: 0),
+      helpText: 'Horário de retirada',
+    );
+    if (pickup == null || !mounted) return;
+    final returned = await showTimePicker(
+      context: context,
+      initialTime: _returnTime ?? pickup,
+      helpText: 'Horário de devolução',
+    );
+    if (returned == null || !mounted) return;
     final start = DateTime(
       picked.start.year,
       picked.start.month,
@@ -277,6 +297,7 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
       );
       return;
     }
+    setState(() => _loadingAvailability = true);
     try {
       final available = await _service.availableVehicles(
         companyId: widget.company['id'] as String,
@@ -287,7 +308,11 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
       if (!mounted) return;
       setState(() {
         _filteredVehicles = available;
-        _periodLabel = '${_date(start)} até ${_date(end)}';
+        _selectedPeriod = picked;
+        _pickupTime = pickup;
+        _returnTime = returned;
+        _periodLabel =
+            '${_dateTime(picked.start, pickup)} até ${_dateTime(picked.end, returned)}';
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -297,18 +322,24 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
         ),
       );
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Não foi possível consultar disponibilidade: $error'),
           ),
         );
+      }
+    } finally {
+      if (mounted) setState(() => _loadingAvailability = false);
     }
   }
 
   Future<void> _showReservationDialog(
     _RentalPageData data, {
     Map<String, dynamic>? initialVehicle,
+    DateTimeRange? initialRange,
+    TimeOfDay? initialPickupTime,
+    TimeOfDay? initialReturnTime,
   }) async {
     Map<String, dynamic>? vehicle = initialVehicle;
     if (vehicle == null) return;
@@ -351,9 +382,9 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
         ? 'reservation_fee'
         : 'full';
     bool termsAccepted = false;
-    DateTimeRange? range;
-    TimeOfDay? pickupTime;
-    TimeOfDay? returnTime;
+    DateTimeRange? range = initialRange;
+    TimeOfDay? pickupTime = initialPickupTime;
+    TimeOfDay? returnTime = initialReturnTime;
     final selectedItems = <String>{};
     String? createdReservationId;
     final companyId = widget.company['id'] as String;
@@ -882,40 +913,231 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
   Widget _vehicleCard(
     BuildContext context,
     Map<String, dynamic> vehicle, {
-    VoidCallback? onReserve,
+    required _RentalPageData data,
   }) {
     final photos = (vehicle['photo_urls'] as List<dynamic>?) ?? const [];
+    final id = vehicle['id']?.toString() ?? '';
+    final expanded = _expandedVehicleId == id;
+    final daily = (vehicle['price_per_day'] as num?)?.toDouble() ?? 0;
+    final days =
+        _selectedPeriod == null || _pickupTime == null || _returnTime == null
+        ? 1
+        : _daysFor(_selectedPeriod!, _pickupTime!, _returnTime!);
+    final total = daily * days;
     return Card(
+      clipBehavior: Clip.antiAlias,
+      elevation: 2,
       child: Padding(
-        padding: const EdgeInsets.all(10),
-        child: Row(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(width: 110, height: 76, child: _photoCarousel(photos)),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${vehicle['brand'] ?? ''} ${vehicle['model'] ?? ''}',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  Text(
-                    '${vehicle['vehicle_type'] ?? 'car'} • ${vehicle['year'] ?? ''}',
-                  ),
-                  Text(
-                    'R\$ ${(vehicle['price_per_day'] as num?)?.toStringAsFixed(2) ?? '0,00'} / dia',
-                  ),
-                ],
+            const Center(
+              child: Text(
+                'Retirada na agência',
+                style: TextStyle(fontWeight: FontWeight.w700),
               ),
             ),
-            if (onReserve != null)
-              FilledButton(onPressed: onReserve, child: const Text('Reservar')),
+            const Divider(height: 24),
+            Text(
+              '${vehicle['brand'] ?? ''} ${vehicle['model'] ?? ''}'.trim(),
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(
+                context,
+              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${vehicle['year'] ?? ''} · ${_vehicleCategory(vehicle)}',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 12),
+            SizedBox(height: 180, child: _photoCarousel(photos)),
+            const SizedBox(height: 12),
+            if (!expanded) ...[
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    children: [
+                      const Text('A partir de'),
+                      Text(
+                        'R\$ ${daily.toStringAsFixed(2)} / dia',
+                        style: Theme.of(context).textTheme.headlineSmall
+                            ?.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                      Text(
+                        'R\$ ${total.toStringAsFixed(2)} no total de ${days == 1 ? '1 diária' : '$days diárias'}',
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Taxas aplicáveis e eventual parcelamento serão detalhados antes do pagamento.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              FilledButton(
+                onPressed: () async {
+                  if (_selectedPeriod == null ||
+                      _pickupTime == null ||
+                      _returnTime == null) {
+                    await _showPeriodFilter(data);
+                    return;
+                  }
+                  if (!context.mounted) return;
+                  await _showReservationDialog(
+                    data,
+                    initialVehicle: vehicle,
+                    initialRange: _selectedPeriod,
+                    initialPickupTime: _pickupTime,
+                    initialReturnTime: _returnTime,
+                  );
+                },
+                child: Text(
+                  _selectedPeriod == null ? 'Informar período' : 'Reservar',
+                ),
+              ),
+              Align(
+                alignment: Alignment.center,
+                child: TextButton(
+                  onPressed: id.isEmpty
+                      ? null
+                      : () => setState(() => _expandedVehicleId = id),
+                  child: const Text('Detalhes'),
+                ),
+              ),
+            ] else ...[
+              _vehicleDetails(context, vehicle),
+              Align(
+                alignment: Alignment.center,
+                child: TextButton.icon(
+                  onPressed: () => setState(() => _expandedVehicleId = null),
+                  icon: const Icon(Icons.arrow_back),
+                  label: const Text('Voltar'),
+                ),
+              ),
+            ],
           ],
         ),
       ),
     );
   }
+
+  int _daysFor(DateTimeRange period, TimeOfDay pickup, TimeOfDay returned) {
+    final start = DateTime(
+      period.start.year,
+      period.start.month,
+      period.start.day,
+      pickup.hour,
+      pickup.minute,
+    );
+    final end = DateTime(
+      period.end.year,
+      period.end.month,
+      period.end.day,
+      returned.hour,
+      returned.minute,
+    );
+    return (end.difference(start).inMinutes / 60 / 24).ceil().clamp(1, 365);
+  }
+
+  String _vehicleCategory(Map<String, dynamic> vehicle) {
+    final specifications = vehicle['specifications'] as Map? ?? const {};
+    return specifications['category']?.toString() ??
+        vehicle['vehicle_type']?.toString() ??
+        'Veículo';
+  }
+
+  Widget _vehicleDetails(BuildContext context, Map<String, dynamic> vehicle) {
+    final specs = Map<String, dynamic>.from(
+      vehicle['specifications'] as Map? ?? const {},
+    );
+    final features = <({IconData icon, String label})>[
+      if (specs['transmission']?.toString().toLowerCase().contains('auto') ??
+          false)
+        (icon: Icons.settings, label: 'Automático'),
+      if (specs['air_conditioning'] == true)
+        (icon: Icons.ac_unit, label: 'Ar-condicionado'),
+      if (specs['power_steering'] == true)
+        (icon: Icons.directions_car_outlined, label: 'Direção hidráulica'),
+      if (specs['electric_windows'] == true)
+        (icon: Icons.window_outlined, label: 'Vidros elétricos'),
+      if (specs['abs'] == true)
+        (icon: Icons.safety_check_outlined, label: 'ABS'),
+      if (specs['seats'] != null)
+        (icon: Icons.people_outline, label: '${specs['seats']} pessoas'),
+      if (specs['trunk_liters'] != null)
+        (
+          icon: Icons.luggage_outlined,
+          label: '${specs['trunk_liters']} L de porta-malas',
+        ),
+    ];
+    if (features.isEmpty) {
+      features.add((
+        icon: Icons.info_outline,
+        label: 'Detalhes a confirmar com a locadora',
+      ));
+    }
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: features
+          .map(
+            (feature) => Container(
+              width: 142,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  Icon(feature.icon, size: 18),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      feature.label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
+          .toList(),
+    );
+  }
+
+  Widget _emptyAvailability(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        children: [
+          const Icon(Icons.event_busy_outlined, size: 40),
+          const SizedBox(height: 8),
+          Text(
+            _selectedPeriod == null
+                ? 'Informe o período para ver a frota disponível.'
+                : 'Não encontramos veículos livres neste período.',
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
+    ),
+  );
 
   Widget _photoCarousel(List<dynamic> photos) {
     if (photos.isEmpty)
@@ -930,133 +1152,6 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
         fit: BoxFit.contain,
         errorBuilder: (_, __, ___) =>
             const Icon(Icons.directions_car_filled, size: 38),
-      ),
-    );
-  }
-
-  Widget _groupCard(
-    BuildContext context,
-    Map<String, dynamic> group,
-    _RentalPageData data,
-    List<Map<String, dynamic>> visibleVehicles,
-  ) {
-    final groupId = group['id']?.toString();
-    final vehicles = visibleVehicles
-        .where((item) => item['group_id']?.toString() == groupId)
-        .toList();
-    if (vehicles.isEmpty) return const SizedBox.shrink();
-    final first = vehicles.first;
-    final photos = (first['photo_urls'] as List<dynamic>?) ?? const [];
-    final price =
-        (group['suggested_price_per_day'] ?? first['price_per_day']) as num?;
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              height: 150,
-              width: double.infinity,
-              child: photos.isEmpty
-                  ? const Icon(Icons.directions_car_filled, size: 72)
-                  : Image.network(
-                      photos.first.toString(),
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, __, ___) =>
-                          const Icon(Icons.directions_car_filled, size: 72),
-                    ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              group['name']?.toString() ?? 'Grupo de veículos',
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-            ),
-            Text(
-              vehicles
-                  .map((v) => '${v['brand'] ?? ''} ${v['model'] ?? ''}'.trim())
-                  .join(', '),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-            if ((group['description']?.toString() ?? '').isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(
-                group['description'].toString(),
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-            const SizedBox(height: 8),
-            Text(
-              'A partir de R\$ ${price?.toStringAsFixed(2) ?? '0,00'} / dia',
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 8),
-            FilledButton.icon(
-              onPressed: () =>
-                  _showReservationDialog(data, initialVehicle: first),
-              icon: const Icon(Icons.calendar_month_outlined),
-              label: const Text('Reservar veículo disponível'),
-            ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                TextButton(
-                  onPressed: () => _showGroupDetails(context, group, first),
-                  child: const Text('Mostrar detalhes do grupo'),
-                ),
-              ],
-            ),
-            for (final vehicle in vehicles)
-              _vehicleCard(
-                context,
-                vehicle,
-                onReserve: () =>
-                    _showReservationDialog(data, initialVehicle: vehicle),
-              ),
-            const Text(
-              '* Modelo sujeito à disponibilidade da agência.',
-              style: TextStyle(fontSize: 11, color: Colors.black54),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showGroupDetails(
-    BuildContext context,
-    Map<String, dynamic> group,
-    Map<String, dynamic> vehicle,
-  ) {
-    final specs =
-        vehicle['specifications'] as Map<String, dynamic>? ?? const {};
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(group['name']?.toString() ?? 'Detalhes do grupo'),
-        content: SingleChildScrollView(
-          child: Text(
-            [
-              group['description']?.toString() ?? '',
-              if (specs.isNotEmpty)
-                specs.entries
-                    .map((entry) => '${entry.key}: ${entry.value}')
-                    .join('\n'),
-            ].where((item) => item.trim().isNotEmpty).join('\n\n'),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Fechar'),
-          ),
-        ],
       ),
     );
   }
