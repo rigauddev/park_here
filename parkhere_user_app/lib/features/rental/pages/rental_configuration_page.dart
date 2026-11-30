@@ -66,10 +66,9 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
       if (_token == null) throw Exception('Sessão expirada.');
       // O preço é definido por veículo. Planos antigos não participam mais
       // desta configuração comercial para não conflitar com a diária.
-      final items = await _service.items(
-        widget.company['id'].toString(),
-        _token!,
-      );
+      final items = await _service
+          .items(widget.company['id'].toString(), _token!)
+          .timeout(const Duration(seconds: 15));
       final settings = Map<String, dynamic>.from(
         widget.company['settings'] as Map? ?? const {},
       );
