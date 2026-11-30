@@ -63,10 +63,14 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
   final Map<String, Uint8List> _previewBytes = {};
   late Future<List<Map<String, dynamic>>> _future;
   String _selectedFilter = 'all';
+  String? _role;
 
   @override
   void initState() {
     super.initState();
+    LocalStorageService().getTokens().then((tokens) {
+      if (mounted) setState(() => _role = tokens['role']);
+    });
     _future = _load();
   }
 
@@ -144,7 +148,11 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     bool Function(Map<String, dynamic>) predicate,
   ) => reservations.where(predicate).length;
 
-  Future<void> _action(String id, String action) async {
+  Future<void> _action(
+    String id,
+    String action, {
+    Map<String, dynamic>? reservation,
+  }) async {
     final token = (await LocalStorageService().getTokens())['access'];
     if (token == null) return;
     try {
@@ -155,7 +163,20 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
       } else if (action == 'confirm') {
         await _service.confirmReservation(reservationId: id, token: token);
       } else if (action == 'checkin') {
-        await _showOperationDialog(id, token, checkout: false);
+        if (_role == 'customer' && reservation != null) {
+          await _showFaceCaptureDialog(
+            reservation: reservation,
+            token: token,
+            staffCapture: false,
+          );
+        } else {
+          await _showOperationDialog(
+            id,
+            token,
+            checkout: false,
+            reservation: reservation,
+          );
+        }
         return;
       } else if (action == 'checkout') {
         await _showOperationDialog(id, token, checkout: true);
@@ -273,16 +294,133 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     }
   }
 
+  Future<bool> _showFaceCaptureDialog({
+    required Map<String, dynamic> reservation,
+    required String token,
+    required bool staffCapture,
+  }) async {
+    XFile? face;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Etapa 2 · foto do condutor'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Posicione o rosto dentro da moldura. A foto é usada apenas para registrar a retirada do veículo.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              Container(
+                width: 210,
+                height: 250,
+                decoration: BoxDecoration(
+                  color: Colors.black87,
+                  borderRadius: BorderRadius.circular(120),
+                  border: Border.all(
+                    color: face == null
+                        ? Colors.cyanAccent
+                        : Colors.greenAccent,
+                    width: 4,
+                  ),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: face == null
+                    ? const Icon(
+                        Icons.face_retouching_natural_outlined,
+                        size: 84,
+                        color: Colors.white70,
+                      )
+                    : Image.memory(
+                        _previewBytes[face!.path] ?? Uint8List(0),
+                        fit: BoxFit.cover,
+                      ),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final captured = await ImagePicker().pickImage(
+                    source: ImageSource.camera,
+                    imageQuality: 85,
+                    maxWidth: 1280,
+                  );
+                  if (captured == null) return;
+                  _previewBytes[captured.path] = await captured.readAsBytes();
+                  setDialogState(() => face = captured);
+                },
+                icon: const Icon(Icons.camera_alt_outlined),
+                label: Text(face == null ? 'Abrir câmera' : 'Refazer foto'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: face == null
+                  ? null
+                  : () => Navigator.pop(dialogContext, true),
+              child: const Text('Confirmar foto e liberar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || face == null) return false;
+    try {
+      final companyId = reservation['company_id']?.toString();
+      final customerId = reservation['user_id']?.toString();
+      final reservationId = reservation['id']?.toString();
+      if (companyId == null || customerId == null || reservationId == null) {
+        throw Exception('Dados da reserva incompletos para a captura facial.');
+      }
+      if (staffCapture) {
+        await _service.uploadCustomerLiveFace(
+          companyId: companyId,
+          customerId: customerId,
+          token: token,
+          fileName: face!.name,
+          bytes: await face!.readAsBytes(),
+        );
+      } else {
+        await _service.reservationCheckinFace(
+          reservationId: reservationId,
+          token: token,
+          fileName: face!.name,
+          bytes: await face!.readAsBytes(),
+        );
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Foto registrada. Veículo liberado.')),
+        );
+        setState(() => _future = _load());
+      }
+      return true;
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível registrar a foto: $error')),
+        );
+      }
+      return false;
+    }
+  }
+
   Future<void> _showOperationDialog(
     String id,
     String token, {
     required bool checkout,
+    Map<String, dynamic>? reservation,
   }) async {
     final km = TextEditingController();
     final notes = TextEditingController();
-    final photos = List<XFile?>.filled(6, null);
+    final photos = List<XFile?>.filled(5, null);
     const photoLabels = [
-      'Condutor na retirada',
       'Lateral esquerda',
       'Lateral direita',
       'Frente',
@@ -316,7 +454,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                   Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      'Vistoria fotográfica (6 fotos obrigatórias)',
+                      'Etapa 1 · vistoria do veículo (5 fotos obrigatórias)',
                       style: Theme.of(context).textTheme.titleSmall,
                     ),
                   ),
@@ -377,7 +515,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
               child: const Text('Cancelar'),
             ),
             FilledButton(
-              onPressed: !checkout && photos.whereType<XFile>().length != 6
+              onPressed: !checkout && photos.whereType<XFile>().length != 5
                   ? null
                   : () => Navigator.pop(dialogContext, true),
               child: Text(
@@ -411,6 +549,14 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
           photos: encoded,
           notes: notes.text.trim(),
         );
+        if (!checkout && reservation != null && mounted) {
+          final captured = await _showFaceCaptureDialog(
+            reservation: reservation,
+            token: token,
+            staffCapture: true,
+          );
+          if (!captured) return;
+        }
       }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -2316,7 +2462,11 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                                 ),
                               if (operation != null)
                                 FilledButton.icon(
-                                  onPressed: () => _action(id, operation),
+                                  onPressed: () => _action(
+                                    id,
+                                    operation,
+                                    reservation: reservation,
+                                  ),
                                   icon: Icon(
                                     operation == 'checkin'
                                         ? Icons.login
@@ -2324,7 +2474,9 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                                   ),
                                   label: Text(
                                     operation == 'checkin'
-                                        ? 'Check-in'
+                                        ? (_role == 'customer'
+                                              ? 'Foto de check-in'
+                                              : 'Check-in do veículo')
                                         : 'Checkout',
                                   ),
                                 ),

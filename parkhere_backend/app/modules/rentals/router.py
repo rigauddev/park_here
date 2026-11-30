@@ -267,6 +267,17 @@ async def approve_reservation(reservation_id: str, db: AsyncSession = Depends(ge
 async def cancel_reservation(reservation_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     return await RentalService.cancel_reservation(db, reservation_id, current_user)
 
+@router.post("/reservations/{reservation_id}/checkin-face")
+async def reservation_checkin_face(
+    reservation_id: str,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return await RentalService.upload_reservation_checkin_face(
+        db, reservation_id, file, current_user
+    )
+
 @router.post("/checkin", status_code=201)
 async def checkin(data: CheckinCreate, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     row = await RentalService.checkin(db, data, current_user); return {"id": row.id, "status": "checked_in"}

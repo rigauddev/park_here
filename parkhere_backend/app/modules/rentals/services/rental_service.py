@@ -695,8 +695,84 @@ class RentalService:
         (folder / name).write_bytes(content)
         profile.live_face_photo_path = name
         profile.captured_by_id = current_user.id
+        # A face capture is the second stage of the vehicle release. When the
+        # five vehicle inspection photos already exist, completing the face
+        # capture atomically releases the reservation and the vehicle.
+        reservation = await db.scalar(
+            select(RentalReservation)
+            .where(
+                RentalReservation.company_id == company_id,
+                RentalReservation.user_id == customer_id,
+                RentalReservation.status == "confirmed",
+            )
+            .order_by(RentalReservation.created_at.desc())
+        )
+        if reservation is not None:
+            checkin = await db.scalar(
+                select(RentalCheckin).where(
+                    RentalCheckin.reservation_id == reservation.id,
+                )
+            )
+            if checkin is not None and len(checkin.photos or []) == 5:
+                vehicle = await db.scalar(
+                    select(RentalVehicle)
+                    .where(RentalVehicle.id == reservation.vehicle_id)
+                    .with_for_update()
+                )
+                if vehicle is not None and vehicle.status == "available":
+                    vehicle.status = "rented"
+                    reservation.status = "checked_in"
+                    reservation.payment_hold_status = "released"
         await db.commit()
         return {'captured': True}
+
+    @staticmethod
+    async def upload_reservation_checkin_face(db, reservation_id, file, current_user):
+        """Capture the driver's face from the customer app or staff device."""
+        reservation = await RentalService.get_reservation(db, reservation_id, current_user)
+        allowed_staff = current_user.role in {
+            UserRoleEnum.PARTNER_MANAGER,
+            UserRoleEnum.OPERATOR,
+            UserRoleEnum.SUPER_ADMIN,
+        }
+        if not allowed_staff and reservation.user_id != current_user.id:
+            raise HTTPException(status_code=403, detail="Sem permissão para esta captura")
+        customer_profile = await db.scalar(
+            select(RentalCustomerProfile).where(
+                RentalCustomerProfile.user_id == reservation.user_id,
+                RentalCustomerProfile.tenant_id == reservation.tenant_id,
+                RentalCustomerProfile.deleted_at.is_(None),
+            )
+        )
+        if customer_profile is None or customer_profile.face_capture_consented_at is None:
+            raise HTTPException(status_code=422, detail="O consentimento da captura facial é obrigatório")
+        checkin = await db.scalar(
+            select(RentalCheckin).where(RentalCheckin.reservation_id == reservation.id)
+        )
+        if checkin is None or len(checkin.photos or []) != 5:
+            raise HTTPException(status_code=409, detail='Conclua primeiro a vistoria com as cinco fotos do veículo')
+        suffix = Path(file.filename or '').suffix.lower()
+        if suffix not in {'.jpg', '.jpeg', '.png'}:
+            raise HTTPException(status_code=415, detail='A captura deve ser uma foto JPG ou PNG')
+        content = await file.read()
+        if len(content) > 8 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail='A foto deve ter no máximo 8 MB')
+        folder = Path(os.getenv('RENTAL_DOCUMENTS_DIR', '/app/storage/rental_documents'))
+        folder.mkdir(parents=True, exist_ok=True)
+        name = f'{customer_profile.id}-reservation-face-{uuid4().hex}{suffix}'
+        (folder / name).write_bytes(content)
+        customer_profile.live_face_photo_path = name
+        customer_profile.captured_by_id = current_user.id
+        vehicle = await db.scalar(
+            select(RentalVehicle).where(RentalVehicle.id == reservation.vehicle_id).with_for_update()
+        )
+        if vehicle is None or vehicle.status != "available":
+            raise HTTPException(status_code=409, detail='Veículo indisponível para liberação')
+        vehicle.status = "rented"
+        reservation.status = "checked_in"
+        reservation.payment_hold_status = "released"
+        await db.commit()
+        return {'captured': True, 'status': 'checked_in'}
 
     @staticmethod
     async def upload_customer_cnh(db, company_id, customer_id, file, current_user, side='front'):
@@ -1475,11 +1551,11 @@ class RentalService:
     async def checkin(db, data, current_user):
         if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN}:
             raise HTTPException(status_code=403, detail="O check-in da locação deve ser realizado pela equipe da locadora")
-        if len(data.photos) != 6:
+        if len(data.photos) != 5:
             raise HTTPException(
                 status_code=422,
                 detail=(
-                    "O check-in exige seis fotos: condutor, laterais, frente, fundo e painel interno"
+                    "A vistoria exige cinco fotos do veículo: laterais, frente, fundo e painel interno"
                 ),
             )
         reservation = await RentalService.get_reservation(db, data.reservation_id, current_user)
@@ -1497,16 +1573,15 @@ class RentalService:
                 status_code=409,
                 detail="Registre os aceites do cliente e da locadora no contrato antes da retirada",
             )
+        existing = await db.scalar(select(RentalCheckin).where(RentalCheckin.reservation_id == reservation.id))
+        if existing is not None:
+            raise HTTPException(status_code=409, detail="A vistoria do veículo já foi registrada")
         row = RentalCheckin(reservation_id=reservation.id, timestamp=datetime.now(timezone.utc), km=data.km, photos=data.photos, items=data.items, notes=data.notes)
-        vehicle = await db.scalar(
-            select(RentalVehicle)
-            .where(RentalVehicle.id == reservation.vehicle_id)
-            .with_for_update()
-        )
-        if vehicle is None or vehicle.status != "available":
-            raise HTTPException(status_code=409, detail="Veículo indisponível para retirada")
-        vehicle.status = "rented"
-        reservation.status = "checked_in"; reservation.km_start = data.km or reservation.km_start; reservation.payment_hold_status = "released"; db.add(row); await db.commit(); await db.refresh(row); return row
+        reservation.km_start = data.km or reservation.km_start
+        db.add(row)
+        await db.commit()
+        await db.refresh(row)
+        return row
 
     @staticmethod
     async def checkout(db, data, current_user):

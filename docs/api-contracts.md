@@ -1474,9 +1474,11 @@ restritos ao cliente titular, à equipe da locadora responsável e à gestão da
 plataforma; não devem ser expostos em listagens públicas.
 
 `POST /rentals/checkin` recebe `reservation_id`, quilometragem, fotos, itens e
-observações e move uma reserva confirmada e paga para `checked_in`. A lista de
-fotos de retirada contém seis posições: condutor, lateral esquerda, lateral
-direita, frente, fundo e painel interno. `POST /rentals/checkout` exige
+observações e registra a primeira etapa da retirada com cinco fotos do veículo:
+lateral esquerda, lateral direita, frente, fundo e painel interno. A reserva só
+é movida para `checked_in` após a captura facial em
+`POST /rentals/reservations/{id}/checkin-face`, feita pela equipe ou pelo
+cliente. `POST /rentals/checkout` exige
 check-in, registra quilometragem/fotos/itens/avarias, libera o veículo e move a
 reserva para `completed`. Fotos são referências temporárias; não enviar dados
 de cartão ou credenciais nesses payloads.
@@ -2190,6 +2192,14 @@ cliente. `role=partner` registra o aceite da locadora e
 `role=customer_on_site` registra o aceite presencial colhido pela equipe no
 momento da retirada; nenhum deles é aplicado automaticamente ao criar a
 pré-reserva.
+
+O check-in da locação é dividido em duas etapas. A equipe chama
+`POST /rentals/checkin` com cinco fotos do veículo (laterais, frente, fundo e
+painel); essa vistoria não altera a reserva para `checked_in`. Em seguida, a
+equipe ou o próprio cliente chama `POST /rentals/reservations/{id}/checkin-face`
+com uma foto JPG/PNG dentro da moldura facial. A segunda etapa valida o
+consentimento, registra a evidência e só então libera o veículo e altera a
+reserva para `checked_in`. O cliente não recebe acesso à etapa de vistoria.
 
 ### Locadora: cadastro assistido, evidências e primeiro acesso
 

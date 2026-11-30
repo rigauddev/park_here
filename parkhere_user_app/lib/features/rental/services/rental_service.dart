@@ -605,6 +605,18 @@ class RentalService {
     if (notes != null) 'notes': notes,
   }, token);
 
+  Future<Map<String, dynamic>> reservationCheckinFace({
+    required String reservationId,
+    required String token,
+    required String fileName,
+    required List<int> bytes,
+  }) => _api.uploadAuthorizedFile(
+    '/rentals/reservations/$reservationId/checkin-face',
+    token,
+    fileName,
+    bytes,
+  );
+
   Future<Map<String, dynamic>> checkout({
     required String reservationId,
     required String token,
