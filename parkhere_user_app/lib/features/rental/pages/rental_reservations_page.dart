@@ -571,19 +571,26 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     if (token == null || token.isEmpty || !mounted) return;
     String? companyId = widget.companyId;
     var companies = <Map<String, dynamic>>[];
-    if (companyId == null || companyId.isEmpty) {
-      try {
-        companies = await _service.companies(token);
-      } catch (error) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Não foi possível carregar as locadoras: $error'),
-          ),
-        );
-        return;
-      }
-      if (companies.length == 1) companyId = companies.first['id']?.toString();
+    try {
+      final allCompanies = await _service.companies(token);
+      companies = widget.companyId == null
+          ? allCompanies
+          : allCompanies
+                .where(
+                  (company) => company['id']?.toString() == widget.companyId,
+                )
+                .toList();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Não foi possível carregar as locadoras: $error'),
+        ),
+      );
+      return;
+    }
+    if ((companyId == null || companyId.isEmpty) && companies.length == 1) {
+      companyId = companies.first['id']?.toString();
     }
     var vehicles = <Map<String, dynamic>>[];
     final customerQuery = TextEditingController();
@@ -601,10 +608,113 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     String? createdReservationId;
     Map<String, dynamic>? createdReservation;
     var activeStep = 1;
+    var bookingKind = 'reservation';
+    var protectionCode = 'basic';
+    var paymentMode = 'full';
+    var selectedItemIds = <String>{};
+    var rentalPlans = <Map<String, dynamic>>[];
+    var rentalItems = <Map<String, dynamic>>[];
+    Map<String, dynamic>? selectedCompany;
+    var loadingCatalog = false;
+    if (companies.isNotEmpty && companyId != null) {
+      selectedCompany = companies.firstWhere(
+        (company) => company['id']?.toString() == companyId,
+        orElse: () => companies.first,
+      );
+    }
+
+    Future<void> loadCatalog(StateSetter setDialogState) async {
+      final id = companyId;
+      if (id == null || id.isEmpty) return;
+      setDialogState(() => loadingCatalog = true);
+      try {
+        final results = await Future.wait([
+          _service.plans(id, token),
+          _service.items(id, token),
+        ]);
+        if (!mounted) return;
+        rentalPlans = results[0];
+        rentalItems = results[1];
+      } catch (_) {
+        // A locadora can operate without opcionais cadastrados. The basic
+        // protection fallback is rendered below.
+        rentalPlans = [];
+        rentalItems = [];
+      } finally {
+        if (mounted) setDialogState(() => loadingCatalog = false);
+      }
+    }
+
+    List<Map<String, dynamic>> protectionOptions() {
+      final settings =
+          (selectedCompany?['settings'] as Map?)?.cast<String, dynamic>() ??
+          const <String, dynamic>{};
+      final configured =
+          (settings['protection_options'] as List?)
+              ?.whereType<Map>()
+              .map((item) => item.cast<String, dynamic>())
+              .toList() ??
+          const <Map<String, dynamic>>[];
+      if (configured.isNotEmpty) return configured;
+      for (final plan in rentalPlans) {
+        final options =
+            (plan['protection_options'] as List?)
+                ?.whereType<Map>()
+                .map((item) => item.cast<String, dynamic>())
+                .toList() ??
+            const <Map<String, dynamic>>[];
+        if (options.isNotEmpty) return options;
+      }
+      return const [
+        {
+          'code': 'basic',
+          'name': 'Proteção básica',
+          'description': 'Cobertura essencial da locação',
+          'price_per_day': 0,
+          'mandatory': true,
+        },
+      ];
+    }
+
+    double estimateTotal() {
+      if (period == null || selectedVehicle == null) return 0;
+      final days = period!.end.difference(period!.start).inDays.clamp(1, 365);
+      final daily =
+          (selectedVehicle!['price_per_day'] as num?)?.toDouble() ?? 0;
+      final protection = protectionOptions().firstWhere(
+        (item) => item['code']?.toString() == protectionCode,
+        orElse: () => const <String, dynamic>{},
+      );
+      final protectionDaily =
+          (protection['price_per_day'] as num?)?.toDouble() ?? 0;
+      final extrasDaily = rentalItems
+          .where((item) => selectedItemIds.contains(item['id']?.toString()))
+          .fold<double>(
+            0,
+            (sum, item) =>
+                sum + ((item['price_per_day'] as num?)?.toDouble() ?? 0),
+          );
+      return (daily + protectionDaily + extrasDaily) * days;
+    }
+
     bool hasCompleteDocuments(Map<String, dynamic>? profile) {
       if (profile == null || profile['has_cnh_document'] != true) return false;
       return profile['cnh_document_is_pdf'] == true ||
           profile['has_cnh_back_document'] == true;
+    }
+
+    if (companyId != null && companyId!.isNotEmpty) {
+      try {
+        final results = await Future.wait([
+          _service.plans(companyId!, token),
+          _service.items(companyId!, token),
+        ]);
+        rentalPlans = results[0];
+        rentalItems = results[1];
+      } catch (_) {
+        rentalPlans = [];
+        rentalItems = [];
+      }
     }
 
     Future<void> loadAvailability(
@@ -701,13 +811,22 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                                 ),
                               )
                               .toList(),
-                          onChanged: (value) => setDialogState(() {
-                            companyId = value;
-                            vehicleId = null;
-                            selectedVehicle = null;
-                            vehicles = [];
-                            availabilityError = null;
-                          }),
+                          onChanged: (value) async {
+                            setDialogState(() {
+                              companyId = value;
+                              selectedCompany = companies.firstWhere(
+                                (company) => company['id']?.toString() == value,
+                                orElse: () => <String, dynamic>{},
+                              );
+                              vehicleId = null;
+                              selectedVehicle = null;
+                              vehicles = [];
+                              availabilityError = null;
+                              selectedItemIds = <String>{};
+                              protectionCode = 'basic';
+                            });
+                            await loadCatalog(setDialogState);
+                          },
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -1034,6 +1153,78 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                         }
                       }),
                     ),
+                    if (vehicleId != null) ...[
+                      const SizedBox(height: 14),
+                      _reservationStepCard(
+                        context,
+                        title: 'Proteção da locação',
+                        icon: Icons.shield_outlined,
+                        child: Column(
+                          children: [
+                            for (final option in protectionOptions())
+                              RadioListTile<String>(
+                                contentPadding: EdgeInsets.zero,
+                                value: option['code']?.toString() ?? 'basic',
+                                groupValue: protectionCode,
+                                title: Text(
+                                  _text(option['name'] ?? option['code']),
+                                ),
+                                subtitle: Text(
+                                  '${_text(option['description'])} · R\$ ${((option['price_per_day'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)}/dia',
+                                ),
+                                onChanged:
+                                    option['mandatory'] == true &&
+                                        option['code']?.toString() == 'basic'
+                                    ? null
+                                    : (value) => setDialogState(
+                                        () => protectionCode = value ?? 'basic',
+                                      ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      if (loadingCatalog)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 8),
+                          child: LinearProgressIndicator(),
+                        ),
+                      if (rentalItems.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        _reservationStepCard(
+                          context,
+                          title: 'Itens adicionais',
+                          icon: Icons.add_box_outlined,
+                          child: Column(
+                            children: [
+                              for (final item in rentalItems)
+                                CheckboxListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  value: selectedItemIds.contains(
+                                    item['id']?.toString(),
+                                  ),
+                                  title: Text(_text(item['name'])),
+                                  subtitle: Text(
+                                    'R\$ ${((item['price_per_day'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)}/dia',
+                                  ),
+                                  onChanged: (value) => setDialogState(() {
+                                    final id = item['id']?.toString();
+                                    if (id == null) return;
+                                    if (value == true) {
+                                      selectedItemIds = {
+                                        ...selectedItemIds,
+                                        id,
+                                      };
+                                    } else {
+                                      selectedItemIds = {...selectedItemIds}
+                                        ..remove(id);
+                                    }
+                                  }),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
                   ],
                   if (activeStep == 4 &&
                       period != null &&
@@ -1053,6 +1244,34 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                         '${period!.end.day.toString().padLeft(2, '0')}/${period!.end.month.toString().padLeft(2, '0')} ${returnTime?.format(context) ?? '--:--'}\n'
                         'Revise os dados antes de avançar para o pagamento.',
                       ),
+                    ),
+                    const SizedBox(height: 12),
+                    _reservationStepCard(
+                      context,
+                      title: 'Tipo de registro',
+                      icon: Icons.assignment_outlined,
+                      child: SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment(
+                            value: 'reservation',
+                            icon: Icon(Icons.verified_outlined),
+                            label: Text('Reserva'),
+                          ),
+                          ButtonSegment(
+                            value: 'pre_reservation',
+                            icon: Icon(Icons.schedule_outlined),
+                            label: Text('Pré-reserva'),
+                          ),
+                        ],
+                        selected: {bookingKind},
+                        onSelectionChanged: (value) =>
+                            setDialogState(() => bookingKind = value.first),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Total estimado: R\$ ${estimateTotal().toStringAsFixed(2)}',
+                      style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ],
                 ],
@@ -1122,6 +1341,12 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                     start: start,
                     end: end,
                     token: token,
+                    protectionCode: protectionCode,
+                    paymentMode: paymentMode,
+                    bookingKind: bookingKind,
+                    extras: selectedItemIds.isEmpty
+                        ? null
+                        : {'item_ids': selectedItemIds.toList()},
                     termsAccepted: true,
                   );
                   createdReservationId = createdReservation?['id']?.toString();
@@ -1144,7 +1369,10 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                 1 => 'Próximo: cliente e CNH',
                 2 => 'Próximo: veículo',
                 3 => 'Ver resumo',
-                _ => 'Avançar para pagamento',
+                _ =>
+                  bookingKind == 'pre_reservation'
+                      ? 'Salvar pré-reserva'
+                      : 'Avançar para pagamento',
               }),
             ),
           ],
@@ -1155,18 +1383,22 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Reserva criada. Registre o pagamento para preparar o contrato e a retirada.',
+            'Registro salvo. Confira os dados e prossiga com o pagamento quando aplicável.',
           ),
         ),
       );
       setState(() => _future = _load());
       if (createdReservationId != null && createdReservation != null) {
-        if (createdReservation!['approval_status']?.toString() == 'approved') {
+        if (bookingKind == 'reservation' &&
+            createdReservation!['approval_status']?.toString() == 'approved') {
           final paymentRecorded = await _showPaymentDialog(createdReservation!);
           if (paymentRecorded && mounted) {
-            await _showContract(
-              createdReservationId!,
-              reservation: createdReservation,
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Pagamento registrado. O contrato pode ser aberto na reserva e aceito na retirada.',
+                ),
+              ),
             );
           }
         }

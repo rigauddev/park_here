@@ -2173,6 +2173,18 @@ atribuída (ou à sua escala ativa); isso vale também para empresas, frota,
 reservas, check-in, checkout e contrato. O aceite do cliente não é presumido
 quando a equipe cria a reserva.
 
+No atendimento da locadora, o campo `extras.booking_kind` identifica a intenção
+do operador (`reservation` ou `pre_reservation`). Ambos os registros são salvos
+sem etapa de aceite do parceiro: `reservation` abre o registro de pagamento
+imediatamente; `pre_reservation` apenas mantém a solicitação para pagamento
+posterior. A equipe pode transformar a pré-reserva no fluxo operacional sem
+passar por uma aprovação adicional.
+
+O mesmo request aceita `protection_code` e `extras.item_ids`. A API valida a
+proteção configurada pela locadora, calcula o valor diário dos opcionais e
+congela os itens selecionados em `extras.items_snapshot` para preservar o
+resumo financeiro da reserva.
+
 No aceite do contrato, `role=customer` só pode ser enviado pela sessão do
 cliente. `role=partner` registra o aceite da locadora e
 `role=customer_on_site` registra o aceite presencial colhido pela equipe no

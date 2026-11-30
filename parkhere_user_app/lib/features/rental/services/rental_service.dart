@@ -314,8 +314,13 @@ class RentalService {
     int? kmStart,
     String protectionCode = 'basic',
     String paymentMode = 'full',
+    String bookingKind = 'reservation',
     bool termsAccepted = false,
   }) {
+    final payloadExtras = <String, dynamic>{
+      ...?extras,
+      'booking_kind': bookingKind,
+    };
     return _api.postAuthorized('/rentals/reservations', {
       'company_id': companyId,
       'vehicle_id': vehicleId,
@@ -323,7 +328,7 @@ class RentalService {
       if (planId != null) 'plan_id': planId,
       'start_date': start.toUtc().toIso8601String(),
       'end_date': end.toUtc().toIso8601String(),
-      if (extras != null) 'extras': extras,
+      'extras': payloadExtras,
       if (kmStart != null) 'km_start': kmStart,
       'protection_code': protectionCode,
       'payment_mode': paymentMode,

@@ -1152,6 +1152,9 @@ class RentalService:
             raise HTTPException(status_code=422, detail="A proteção básica é obrigatória")
         protection_price = float(selected.get("price_per_day") or 0)
         extras_payload = data.extras or {}
+        booking_kind = extras_payload.get("booking_kind", "reservation")
+        if booking_kind not in {"reservation", "pre_reservation"}:
+            raise HTTPException(status_code=422, detail="Tipo de registro de reserva inválido")
         item_ids = extras_payload.get('item_ids', []) if isinstance(extras_payload, dict) else []
         selected_items = []
         if item_ids:
