@@ -564,13 +564,20 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     TimeOfDay? returnTime;
     String? customerId;
     String? vehicleId;
+    Map<String, dynamic>? selectedVehicle;
     var customerResults = <Map<String, dynamic>>[];
+    Map<String, dynamic>? selectedCustomerProfile;
     var searching = false;
     var loadingAvailability = false;
     String? availabilityError;
-    var termsRecorded = false;
     String? createdReservationId;
     Map<String, dynamic>? createdReservation;
+    bool hasCompleteDocuments(Map<String, dynamic>? profile) {
+      if (profile == null || profile['has_cnh_document'] != true) return false;
+      return profile['cnh_document_is_pdf'] == true ||
+          profile['has_cnh_back_document'] == true;
+    }
+
     Future<void> loadAvailability(
       DateTimeRange selected,
       TimeOfDay pickup,
@@ -603,6 +610,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
         loadingAvailability = true;
         availabilityError = null;
         vehicleId = null;
+        selectedVehicle = null;
         vehicles = [];
       });
       try {
@@ -666,6 +674,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                         onChanged: (value) => setDialogState(() {
                           companyId = value;
                           vehicleId = null;
+                          selectedVehicle = null;
                           vehicles = [];
                           availabilityError = null;
                         }),
@@ -855,6 +864,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                                 return;
                               setDialogState(() {
                                 customerId = registered['user_id']?.toString();
+                                selectedCustomerProfile = registered;
                                 customerResults = [
                                   {
                                     'id': customerId,
@@ -886,9 +896,55 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                             ),
                           )
                           .toList(),
-                      onChanged: (value) =>
-                          setDialogState(() => customerId = value),
+                      onChanged: (value) async {
+                        setDialogState(() {
+                          customerId = value;
+                          selectedCustomerProfile = null;
+                        });
+                        if (value == null || companyId == null) return;
+                        try {
+                          final profile = await _service.customerProfile(
+                            companyId: companyId!,
+                            customerId: value,
+                            token: token,
+                          );
+                          if (context.mounted) {
+                            setDialogState(
+                              () => selectedCustomerProfile = profile,
+                            );
+                          }
+                        } catch (error) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Não foi possível carregar o cadastro de locação: $error',
+                                ),
+                              ),
+                            );
+                          }
+                        }
+                      },
                     ),
+                    if (selectedCustomerProfile != null) ...[
+                      const SizedBox(height: 10),
+                      _customerProfileSummary(
+                        context,
+                        profile: selectedCustomerProfile!,
+                        onComplete: () async {
+                          final updated = await _showCustomerRegistrationDialog(
+                            companyId: companyId!,
+                            token: token,
+                            initialCustomer: selectedCustomerProfile,
+                          );
+                          if (updated != null && context.mounted) {
+                            setDialogState(
+                              () => selectedCustomerProfile = updated,
+                            );
+                          }
+                        },
+                      ),
+                    ],
                   ],
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
@@ -908,21 +964,36 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                           ),
                         )
                         .toList(),
-                    onChanged: (value) =>
-                        setDialogState(() => vehicleId = value),
+                    onChanged: (value) => setDialogState(() {
+                      vehicleId = value;
+                      selectedVehicle = null;
+                      for (final vehicle in vehicles) {
+                        if (vehicle['id']?.toString() == value) {
+                          selectedVehicle = vehicle;
+                          break;
+                        }
+                      }
+                    }),
                   ),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: termsRecorded,
-                    title: const Text(
-                      'Termos preparados para envio ao cliente',
+                  if (period != null &&
+                      customerId != null &&
+                      selectedCustomerProfile != null &&
+                      vehicleId != null) ...[
+                    const SizedBox(height: 12),
+                    _reservationStepCard(
+                      context,
+                      title: '4. Resumo antes do pagamento',
+                      icon: Icons.receipt_long_outlined,
+                      child: Text(
+                        '${_text(selectedCustomerProfile!['name'])}\n'
+                        '${_text(selectedVehicle?['brand'])} '
+                        '${_text(selectedVehicle?['model'])}\n'
+                        '${period!.start.day.toString().padLeft(2, '0')}/${period!.start.month.toString().padLeft(2, '0')} ${pickupTime?.format(context) ?? '--:--'} → '
+                        '${period!.end.day.toString().padLeft(2, '0')}/${period!.end.month.toString().padLeft(2, '0')} ${returnTime?.format(context) ?? '--:--'}\n'
+                        'Ao criar a pré-reserva, a próxima etapa é registrar o pagamento.',
+                      ),
                     ),
-                    subtitle: const Text(
-                      'O aceite do cliente será registrado pelo próprio cliente ou na retirada.',
-                    ),
-                    onChanged: (value) =>
-                        setDialogState(() => termsRecorded = value ?? false),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -936,11 +1007,11 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
               onPressed:
                   companyId == null ||
                       customerId == null ||
+                      !hasCompleteDocuments(selectedCustomerProfile) ||
                       vehicleId == null ||
                       period == null ||
                       pickupTime == null ||
-                      returnTime == null ||
-                      !termsRecorded
+                      returnTime == null
                   ? null
                   : () async {
                       try {
@@ -1024,6 +1095,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
   Future<Map<String, dynamic>?> _showCustomerRegistrationDialog({
     required String companyId,
     required String token,
+    Map<String, dynamic>? initialCustomer,
   }) async {
     final formKey = GlobalKey<FormState>();
     final name = TextEditingController();
@@ -1031,6 +1103,13 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     final email = TextEditingController();
     final phone = TextEditingController();
     final cnhNumber = TextEditingController();
+    if (initialCustomer != null) {
+      name.text = initialCustomer['name']?.toString() ?? '';
+      cpf.text = initialCustomer['cpf']?.toString() ?? '';
+      email.text = initialCustomer['email']?.toString() ?? '';
+      phone.text = initialCustomer['phone']?.toString() ?? '';
+      cnhNumber.text = initialCustomer['cnh_number']?.toString() ?? '';
+    }
     PlatformFile? cnhFront;
     PlatformFile? cnhBack;
     var cnhAsPdf = true;
@@ -1050,8 +1129,10 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Text(
-                      'Informe os dados reais do condutor. A evidência fotográfica será registrada na vistoria de retirada, pelo operador, junto das fotos obrigatórias do veículo.',
+                    Text(
+                      initialCustomer == null
+                          ? 'Informe os dados reais do condutor. A evidência fotográfica será registrada na vistoria de retirada, pelo operador, junto das fotos obrigatórias do veículo.'
+                          : 'Complete ou atualize a documentação da locação. Os dados pessoais já cadastrados permanecem vinculados ao cliente.',
                     ),
                     const SizedBox(height: 12),
                     TextFormField(
@@ -1259,8 +1340,13 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                             side: 'back',
                           );
                         }
+                        final completedProfile = await _service.customerProfile(
+                          companyId: companyId,
+                          customerId: customerId,
+                          token: token,
+                        );
                         if (dialogContext.mounted) {
-                          Navigator.pop(dialogContext, customer);
+                          Navigator.pop(dialogContext, completedProfile);
                         }
                       } catch (error) {
                         if (context.mounted) {
@@ -1293,6 +1379,93 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
       withData: true,
     );
     return result?.files.isNotEmpty == true ? result!.files.first : null;
+  }
+
+  Widget _customerProfileSummary(
+    BuildContext context, {
+    required Map<String, dynamic> profile,
+    required Future<void> Function() onComplete,
+  }) {
+    final hasFront = profile['has_cnh_document'] == true;
+    final hasBack = profile['has_cnh_back_document'] == true;
+    final pdf = profile['cnh_document_is_pdf'] == true;
+    final complete = hasFront && (hasBack || pdf);
+    final color = complete ? Colors.green : Theme.of(context).colorScheme.error;
+    return Card(
+      color: color.withValues(alpha: .08),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  complete
+                      ? Icons.verified_user_outlined
+                      : Icons.warning_amber_outlined,
+                  color: color,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _text(profile['name']),
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'CPF: ${_text(profile['cpf'])} · CNH: ${_text(profile['cnh_number'])}',
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                Chip(
+                  avatar: Icon(
+                    pdf ? Icons.picture_as_pdf_outlined : Icons.badge_outlined,
+                  ),
+                  label: Text(
+                    !hasFront
+                        ? 'CNH pendente'
+                        : pdf
+                        ? 'CNH em PDF anexada'
+                        : 'Frente da CNH anexada',
+                  ),
+                ),
+                if (!pdf)
+                  Chip(
+                    avatar: Icon(
+                      hasBack
+                          ? Icons.check_circle_outline
+                          : Icons.pending_outlined,
+                    ),
+                    label: Text(hasBack ? 'Verso anexado' : 'Verso pendente'),
+                  ),
+              ],
+            ),
+            if (!complete) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Complete a CNH antes de criar a reserva. Isso evita uma falha somente ao final do atendimento.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 4),
+              TextButton.icon(
+                onPressed: () => onComplete(),
+                icon: const Icon(Icons.upload_file_outlined),
+                label: const Text('Completar documentação'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   Future<PlatformFile?> _pickCnhImage(String side) async {

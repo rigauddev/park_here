@@ -29,6 +29,21 @@ async def register_customer(
     return await RentalService.register_customer(db, data, current_user)
 
 
+@router.get(
+    "/companies/{company_id}/customers/{customer_id}",
+    response_model=RentalCustomerProfileOut,
+)
+async def get_customer_profile(
+    company_id: str,
+    customer_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return await RentalService.get_customer_profile(
+        db, company_id, customer_id, current_user
+    )
+
+
 @router.post("/companies/{company_id}/customers/{customer_id}/verification/live-face")
 async def upload_customer_live_face(
     company_id: str,

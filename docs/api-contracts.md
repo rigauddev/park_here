@@ -1433,9 +1433,14 @@ condutor é registrada somente no check-in de retirada. A API valida período,
 disponibilidade e calcula `base_amount`, `customer_fee_amount`,
 `establishment_fee_amount`, `platform_fee_amount`, `final_total` e o snapshot
 das taxas no backend. A taxa do cliente entra no total pago; a taxa do parceiro
-é retida no repasse. `GET
-/rentals/reservations` retorna as reservas do cliente autenticado ou do tenant
-do parceiro.
+é retida no repasse. `GET /rentals/reservations` retorna as reservas do cliente
+autenticado ou do tenant do parceiro.
+
+`GET /rentals/companies/{company_id}/customers/{customer_id}` retorna somente
+os dados de identificação e o estado documental necessário para a reserva
+assistida (`has_cnh_document`, `has_cnh_back_document` e consentimento). Os
+arquivos permanecem protegidos nos endpoints de verificação; a URL da imagem
+ou do PDF não é exposta no payload.
 
 Cada resposta de reserva também inclui `approval_status` (`approved` ou
 `pending_approval`) e `approval_mode_snapshot` (`automatic` ou `manual`). A
@@ -1444,6 +1449,8 @@ agenda livre aprova a solicitação na criação; no modo manual, ela entra na
 fila sem bloquear o veículo até o aceite. `POST
 /rentals/reservations/{reservation_id}/approve` é exclusivo da equipe da
 locadora e revalida a disponibilidade antes de mudar o status para aprovado.
+Reservas assistidas criadas por operador ou gestor já nascem aprovadas: o
+atendente não precisa aceitar uma reserva que ele próprio está registrando.
 
 `POST /rentals/reservations/{reservation_id}/pay` exige o aceite do contrato
 feito por `POST /rentals/reservations/{reservation_id}/contract/accept`.

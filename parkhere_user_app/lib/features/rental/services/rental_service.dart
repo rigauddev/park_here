@@ -342,6 +342,15 @@ class RentalService {
     return response.cast<Map<String, dynamic>>();
   }
 
+  Future<Map<String, dynamic>> customerProfile({
+    required String companyId,
+    required String customerId,
+    required String token,
+  }) => _api.getAuthorizedMap(
+    '/rentals/companies/$companyId/customers/$customerId',
+    token,
+  );
+
   Future<Map<String, dynamic>> registerCustomer({
     required String companyId,
     required String name,

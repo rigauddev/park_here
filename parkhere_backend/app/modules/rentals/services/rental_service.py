@@ -533,6 +533,11 @@ class RentalService:
             'cnh_number': profile.cnh_number if profile else None,
             'has_cnh_document': bool(profile and profile.cnh_document_path),
             'has_cnh_back_document': bool(profile and profile.cnh_back_document_path),
+            'cnh_document_is_pdf': bool(
+                profile
+                and profile.cnh_document_path
+                and Path(profile.cnh_document_path).suffix.lower() == '.pdf'
+            ),
             'has_live_face_photo': bool(profile and profile.live_face_photo_path),
             'identity_capture_consent': bool(profile and profile.face_capture_consented_at),
             'identity_verified': bool(profile and profile.is_identity_verified),
@@ -651,6 +656,26 @@ class RentalService:
         if profile is None:
             raise HTTPException(status_code=404, detail='Cadastro de locação não encontrado')
         return company, profile
+
+    @staticmethod
+    async def get_customer_profile(db, company_id, customer_id, current_user):
+        """Return the minimum rental verification state for an assisted booking.
+
+        Documents remain behind their own authenticated file endpoints; this
+        payload only tells the operator whether the required files exist.
+        """
+        company, _ = await RentalService._customer_profile_for_company(
+            db, company_id, customer_id, current_user
+        )
+        customer = await db.scalar(
+            select(User).where(
+                User.id == customer_id,
+                User.deleted_at.is_(None),
+            )
+        )
+        if customer is None:
+            raise HTTPException(status_code=404, detail='Cliente não encontrado')
+        return await RentalService._customer_profile_payload(db, company, customer)
 
     @staticmethod
     async def upload_customer_live_face(db, company_id, customer_id, file, current_user):
@@ -1038,7 +1063,10 @@ class RentalService:
         }
         if not (is_customer or is_partner_staff):
             raise HTTPException(status_code=403, detail="Sem permissão para criar reservas de veículos")
-        if not data.terms_accepted:
+        # A customer must explicitly accept terms in self-service.  In the
+        # assisted flow the signature is captured at pickup, after payment
+        # and before vehicle release.
+        if is_customer and not data.terms_accepted:
             raise HTTPException(status_code=422, detail="Aceite os termos da locação para continuar")
         company = await RentalService.company(db, data.company_id, current_user)
         customer = current_user
@@ -1215,7 +1243,14 @@ class RentalService:
             platform_fee_amount=platform_fee, final_total=final_total,
             platform_fee_snapshot=json.dumps([line.to_dict() for line in fee_lines]),
             status="pending",
-            approval_status=("approved" if approval_mode == "automatic" else "pending_approval"),
+            # A reservation created by an authenticated attendant is already
+            # the locadora's decision.  Only self-service customer bookings
+            # can wait for a manual partner approval.
+            approval_status=(
+                "approved"
+                if is_partner_staff or approval_mode == "automatic"
+                else "pending_approval"
+            ),
             approval_mode_snapshot=approval_mode,
             payment_status="pending", extras=json.dumps(extras_payload), km_start=data.km_start,
             protection_code=data.protection_code, protection_price_per_day=protection_price,
