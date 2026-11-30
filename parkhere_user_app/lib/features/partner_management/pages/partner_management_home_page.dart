@@ -23,11 +23,19 @@ import '../../rental/pages/rental_management_page.dart';
 import '../../rental/pages/rental_operations_page.dart';
 import '../../rental/pages/rental_reservations_page.dart';
 import '../../sports/pages/sports_field_operations_page.dart';
+import '../../tourism/pages/tourism_operations_page.dart';
 import '../../tourism/pages/tourism_services_page.dart';
 import '../../car_wash/car_wash_services_page.dart';
 
+enum PartnerServiceHubMode { management, operations, reservations }
+
 class PartnerManagementHomePage extends ConsumerWidget {
-  const PartnerManagementHomePage({super.key});
+  final PartnerServiceHubMode mode;
+
+  const PartnerManagementHomePage({
+    super.key,
+    this.mode = PartnerServiceHubMode.management,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -35,7 +43,11 @@ class PartnerManagementHomePage extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Minha empresa'),
+        title: Text(switch (mode) {
+          PartnerServiceHubMode.management => 'Minha empresa',
+          PartnerServiceHubMode.operations => 'Operação por serviço',
+          PartnerServiceHubMode.reservations => 'Reservas por serviço',
+        }),
         actions: [
           IconButton(
             tooltip: 'Atualizar',
@@ -47,7 +59,7 @@ class PartnerManagementHomePage extends ConsumerWidget {
       body: profile.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => Center(child: Text('Erro: $error')),
-        data: (partner) => _PartnerManagementBody(partner: partner),
+        data: (partner) => _PartnerManagementBody(partner: partner, mode: mode),
       ),
     );
   }
@@ -55,27 +67,35 @@ class PartnerManagementHomePage extends ConsumerWidget {
 
 class _PartnerManagementBody extends StatelessWidget {
   final PartnerProfileModel partner;
+  final PartnerServiceHubMode mode;
 
-  const _PartnerManagementBody({required this.partner});
+  const _PartnerManagementBody({required this.partner, required this.mode});
 
   @override
   Widget build(BuildContext context) {
-    final actions = _actionsFor(context, partner);
+    final actions = mode == PartnerServiceHubMode.management
+        ? _actionsFor(context, partner)
+        : const <_ManagementAction>[];
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
       children: [
         _PartnerHeader(partner: partner),
         const SizedBox(height: 16),
-        Text(
-          'Gestão de serviços',
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
+        Text(switch (mode) {
+          PartnerServiceHubMode.management => 'Gestão de serviços',
+          PartnerServiceHubMode.operations => 'Operação por serviço',
+          PartnerServiceHubMode.reservations => 'Reservas por serviço',
+        }, style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 4),
-        const Text(
-          'Escolha uma unidade para configurar o serviço, os itens oferecidos, as reservas e a operação.',
-          style: TextStyle(color: AppTheme.textMuted),
-        ),
+        Text(switch (mode) {
+          PartnerServiceHubMode.management =>
+            'Escolha uma unidade para configurar o serviço, os itens oferecidos, as reservas e a operação.',
+          PartnerServiceHubMode.operations =>
+            'Escolha a unidade que será operada. A tela aberta respeita o tipo do serviço.',
+          PartnerServiceHubMode.reservations =>
+            'Escolha a unidade para consultar e atender somente as reservas daquele serviço.',
+        }, style: TextStyle(color: AppTheme.textMuted)),
         const SizedBox(height: 8),
         if (partner.serviceUnits.isEmpty)
           const Card(
@@ -97,29 +117,31 @@ class _PartnerManagementBody extends StatelessWidget {
                   '${unit.serviceLabel} · ${unit.unitKind == 'matrix' ? 'Matriz' : 'Filial'}${unit.isActive ? '' : ' · Inativa'}',
                 ),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () => _openUnit(context, partner, unit),
+                onTap: () => _openUnit(context, partner, unit, mode),
               ),
             ),
           ),
-        const SizedBox(height: 18),
-        Text(
-          'Funcionalidades da conta',
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
-        const SizedBox(height: 10),
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: actions.length,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: MediaQuery.sizeOf(context).width >= 760 ? 3 : 1,
-            crossAxisSpacing: 12,
-            mainAxisSpacing: 12,
-            mainAxisExtent: 142,
+        if (actions.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          Text(
+            'Funcionalidades da conta',
+            style: Theme.of(context).textTheme.titleMedium,
           ),
-          itemBuilder: (context, index) =>
-              _ManagementActionCard(action: actions[index], partner: partner),
-        ),
+          const SizedBox(height: 10),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: actions.length,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: MediaQuery.sizeOf(context).width >= 760 ? 3 : 1,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 12,
+              mainAxisExtent: 142,
+            ),
+            itemBuilder: (context, index) =>
+                _ManagementActionCard(action: actions[index], partner: partner),
+          ),
+        ],
         const SizedBox(height: 18),
         _ScopeNotice(serviceTypeLabel: partner.serviceTypeLabel),
       ],
@@ -139,25 +161,32 @@ class _PartnerManagementBody extends StatelessWidget {
     BuildContext context,
     PartnerProfileModel partner,
     PartnerServiceUnit unit,
+    PartnerServiceHubMode mode,
   ) {
     final isOperator = partner.role == 'operator';
     switch (unit.serviceType) {
       case 'vehicle_rental':
-        _open(
-          context,
-          isOperator
-              ? const RentalOperationsPage()
-              : const RentalManagementPage(managementMode: true),
-        );
+        _open(context, switch (mode) {
+          PartnerServiceHubMode.management =>
+            isOperator
+                ? const RentalOperationsPage()
+                : const RentalManagementPage(managementMode: true),
+          PartnerServiceHubMode.operations => const RentalOperationsPage(),
+          PartnerServiceHubMode.reservations => const RentalReservationsPage(),
+        });
       case 'tourism_company':
       case 'tourism':
-        _open(
-          context,
-          TourismServicesPage(
+        _open(context, switch (mode) {
+          PartnerServiceHubMode.management => TourismServicesPage(
             managementMode: !isOperator,
             salesMode: isOperator,
           ),
-        );
+          PartnerServiceHubMode.operations => const TourismOperationsPage(),
+          PartnerServiceHubMode.reservations => const TourismServicesPage(
+            managementMode: true,
+            salesMode: true,
+          ),
+        });
       case 'sports_field':
         _open(
           context,
@@ -167,7 +196,11 @@ class _PartnerManagementBody extends StatelessWidget {
         _open(context, const CarWashServicesPage(managementMode: true));
       case 'parking':
       default:
-        _open(context, const ParkingManagementPage());
+        _open(context, switch (mode) {
+          PartnerServiceHubMode.management => const ParkingManagementPage(),
+          PartnerServiceHubMode.operations => const PartnerParkingMapPage(),
+          PartnerServiceHubMode.reservations => const PartnerReservationsPage(),
+        });
     }
   }
 

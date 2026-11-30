@@ -17,7 +17,6 @@ import '../../features/rental/pages/rental_management_page.dart';
 import '../../features/rental/pages/rental_operations_page.dart';
 import '../../features/rental/pages/rental_reservations_page.dart';
 import '../../features/partner_management/pages/partner_parking_map_page.dart';
-import '../../features/partner_management/pages/partner_reservations_page.dart';
 import '../../features/partner_management/pages/partner_users_page.dart';
 import '../../features/reservation/pages/reservation_page.dart';
 import '../../features/auth/providers/auth_provider.dart';
@@ -298,35 +297,9 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
   }
 
   Widget _partnerServiceManagementPage({required bool isOperator}) {
-    final units = _partnerServiceUnits();
-    switch (_defaultPartnerOperationalArea(reservations: false)) {
-      case _MainArea.rentalManagement:
-        return isOperator
-            ? const RentalOperationsPage()
-            : const RentalManagementPage(managementMode: true);
-      case _MainArea.tourismManagement:
-        return const TourismServicesPage(
-          managementMode: true,
-          salesMode: false,
-        );
-      case _MainArea.sportsOperations:
-        final unit = units.firstWhere(
-          (item) => item.serviceType == 'sports_field',
-          orElse: () => units.isNotEmpty
-              ? units.first
-              : const PartnerServiceUnit(
-                  id: '',
-                  serviceType: 'sports_field',
-                  name: 'Campos e quadras',
-                  unitKind: 'matrix',
-                  parentUnitId: null,
-                  isActive: false,
-                ),
-        );
-        return SportsFieldOperationsPage(unitId: unit.id, unitName: unit.name);
-      default:
-        return const PartnerManagementHomePage();
-    }
+    // A partner can own mixed service units. Never infer this destination from
+    // the matrix service; the selector opens the correct module per unit.
+    return const PartnerManagementHomePage();
   }
 
   @override
@@ -662,31 +635,9 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       case _MainArea.map:
         if (isGuide) return const GuideAffiliationsPage();
         if (isPartner) {
-          final units = _partnerServiceUnits();
-          if (units.isEmpty) {
-            return const Center(
-              child: Text("Aguardando unidades do parceiro."),
-            );
-          }
-          switch (_defaultPartnerOperationalArea(reservations: false)) {
-            case _MainArea.rentalManagement:
-              return isOperator
-                  ? const RentalOperationsPage()
-                  : const RentalManagementPage(managementMode: true);
-            case _MainArea.tourismManagement:
-              return const TourismOperationsPage();
-            case _MainArea.sportsOperations:
-              final unit = units.firstWhere(
-                (item) => item.serviceType == 'sports_field',
-                orElse: () => units.first,
-              );
-              return SportsFieldOperationsPage(
-                unitId: unit.id,
-                unitName: unit.name,
-              );
-            default:
-              return const PartnerParkingMapPage();
-          }
+          return const PartnerManagementHomePage(
+            mode: PartnerServiceHubMode.operations,
+          );
         }
         return const HomeMapPage();
       case _MainArea.services:
@@ -701,32 +652,9 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       case _MainArea.reservations:
         if (isGuide) return const GuideDashboardPage();
         if (isPartner) {
-          final units = _partnerServiceUnits();
-          if (units.isEmpty) {
-            return const Center(
-              child: Text("Aguardando unidades do parceiro."),
-            );
-          }
-          switch (_defaultPartnerOperationalArea(reservations: true)) {
-            case _MainArea.rentalReservations:
-              return const RentalReservationsPage();
-            case _MainArea.tourismReservations:
-              return const TourismServicesPage(
-                managementMode: true,
-                salesMode: true,
-              );
-            case _MainArea.sportsOperations:
-              final unit = units.firstWhere(
-                (item) => item.serviceType == 'sports_field',
-                orElse: () => units.first,
-              );
-              return SportsFieldOperationsPage(
-                unitId: unit.id,
-                unitName: unit.name,
-              );
-            default:
-              return const PartnerReservationsPage();
-          }
+          return const PartnerManagementHomePage(
+            mode: PartnerServiceHubMode.reservations,
+          );
         }
         return const ReservationPage();
       case _MainArea.vehicles:
