@@ -20,6 +20,8 @@ from ..models import (
 )
 from app.modules.parkings.models import Parking
 from app.modules.partners.models import PartnerProfile
+from app.modules.partners.operator_assignment_models import OperatorWorkShift
+from app.modules.partners.operator_service_assignment_models import OperatorServiceAssignment
 from app.modules.platform_fees.service import PlatformFeeService
 from app.modules.partners.financial_models import FinancialEntry
 
@@ -29,6 +31,40 @@ class RentalService:
         "respeitará o período contratado, os limites de quilometragem e devolverá o veículo "
         "à locadora para a vistoria final."
     )
+
+    @staticmethod
+    def _assigned_company_ids(user: User):
+        """Rental units an operator can access in the current context."""
+        if not user.requires_shift:
+            return select(OperatorServiceAssignment.service_unit_id).where(
+                OperatorServiceAssignment.operator_id == user.id,
+                OperatorServiceAssignment.service_type == "vehicle_rental",
+                OperatorServiceAssignment.deleted_at.is_(None),
+            )
+        now = datetime.now(ZoneInfo("America/Sao_Paulo")).replace(tzinfo=None)
+        return select(OperatorWorkShift.rental_company_id).where(
+            OperatorWorkShift.operator_id == user.id,
+            OperatorWorkShift.service_type == "vehicle_rental",
+            OperatorWorkShift.rental_company_id.is_not(None),
+            OperatorWorkShift.starts_at <= now,
+            OperatorWorkShift.ends_at >= now,
+        )
+
+    @staticmethod
+    async def _require_company_access(db: AsyncSession, company: RentalCompany, current_user: User) -> None:
+        if current_user.role != UserRoleEnum.OPERATOR:
+            return
+        access_column = (
+            OperatorServiceAssignment.service_unit_id
+            if not current_user.requires_shift
+            else OperatorWorkShift.rental_company_id
+        )
+        if not await db.scalar(
+            RentalService._assigned_company_ids(current_user).where(
+                access_column == company.id
+            )
+        ):
+            raise HTTPException(status_code=403, detail="Operador sem acesso a esta locadora")
 
     @staticmethod
     async def list_groups(db: AsyncSession, company_id: str, current_user: User):
@@ -194,6 +230,10 @@ class RentalService:
         if role == "customer":
             if current_user.role != UserRoleEnum.CUSTOMER:
                 raise HTTPException(status_code=403, detail="Somente o cliente pode aceitar como cliente")
+            contract.customer_accepted_at = now
+        elif role == "customer_on_site":
+            if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN}:
+                raise HTTPException(status_code=403, detail="Sem permissão para registrar o aceite presencial")
             contract.customer_accepted_at = now
         else:
             if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN}:
@@ -417,7 +457,40 @@ class RentalService:
         stmt = select(RentalCompany).where(RentalCompany.is_active.is_(True))
         if current_user.role not in {UserRoleEnum.CUSTOMER, UserRoleEnum.SUPER_ADMIN}:
             stmt = stmt.where(RentalCompany.tenant_id == current_user.tenant_id)
+        if current_user.role == UserRoleEnum.OPERATOR:
+            stmt = stmt.where(
+                RentalCompany.id.in_(RentalService._assigned_company_ids(current_user))
+            )
         return (await db.scalars(stmt.order_by(RentalCompany.name))).all()
+
+    @staticmethod
+    async def search_customers(db: AsyncSession, query: str, current_user: User):
+        """Return only the minimum data needed to identify a booking owner."""
+        if current_user.role not in {
+            UserRoleEnum.PARTNER_MANAGER,
+            UserRoleEnum.OPERATOR,
+            UserRoleEnum.SUPER_ADMIN,
+        }:
+            raise HTTPException(status_code=403, detail="Sem permissão para buscar clientes")
+        needle = query.strip()
+        if len(needle) < 3:
+            raise HTTPException(status_code=422, detail="Informe ao menos três caracteres para buscar o cliente")
+        pattern = f"%{needle}%"
+        rows = await db.scalars(
+            select(User).where(
+                User.role == UserRoleEnum.CUSTOMER,
+                User.is_active.is_(True),
+                User.deleted_at.is_(None),
+                or_(
+                    User.name.ilike(pattern), User.email.ilike(pattern),
+                    User.phone.ilike(pattern), User.cpf.ilike(pattern),
+                ),
+            ).order_by(User.name).limit(20)
+        )
+        return [
+            {"id": row.id, "name": row.name, "email": row.email, "phone": row.phone, "cpf": row.cpf}
+            for row in rows
+        ]
 
     @staticmethod
     async def list_vehicles(db: AsyncSession, company_id: str, current_user: User):
@@ -498,6 +571,7 @@ class RentalService:
         company = await db.scalar(select(RentalCompany).where(RentalCompany.id == company_id, RentalCompany.is_active.is_(True)))
         if company is None or (current_user.role not in {UserRoleEnum.CUSTOMER, UserRoleEnum.SUPER_ADMIN} and company.tenant_id != current_user.tenant_id):
             raise HTTPException(status_code=404, detail="Locadora não encontrada")
+        await RentalService._require_company_access(db, company, current_user)
         return company
 
     @staticmethod
@@ -725,11 +799,29 @@ class RentalService:
 
     @staticmethod
     async def create_reservation(db, data, current_user):
-        if current_user.role != UserRoleEnum.CUSTOMER:
-            raise HTTPException(status_code=403, detail="Somente clientes podem reservar veículos")
+        is_customer = current_user.role == UserRoleEnum.CUSTOMER
+        is_partner_staff = current_user.role in {
+            UserRoleEnum.PARTNER_MANAGER,
+            UserRoleEnum.OPERATOR,
+            UserRoleEnum.SUPER_ADMIN,
+        }
+        if not (is_customer or is_partner_staff):
+            raise HTTPException(status_code=403, detail="Sem permissão para criar reservas de veículos")
         if not data.terms_accepted:
             raise HTTPException(status_code=422, detail="Aceite os termos da locação para continuar")
         company = await RentalService.company(db, data.company_id, current_user)
+        customer = current_user
+        if is_partner_staff:
+            if not data.customer_user_id:
+                raise HTTPException(status_code=422, detail="Selecione o cliente para criar a reserva")
+            customer = await db.scalar(select(User).where(
+                User.id == data.customer_user_id,
+                User.role == UserRoleEnum.CUSTOMER,
+                User.is_active.is_(True),
+                User.deleted_at.is_(None),
+            ))
+            if customer is None:
+                raise HTTPException(status_code=404, detail="Cliente não encontrado ou inativo")
         vehicle = await db.scalar(select(RentalVehicle).where(
             RentalVehicle.id == data.vehicle_id, RentalVehicle.company_id == company.id,
             RentalVehicle.status == "available", RentalVehicle.is_active.is_(True)).with_for_update())
@@ -847,7 +939,7 @@ class RentalService:
                 )
             reservation_fee_amount = round(final_total * reservation_fee_percent / 100, 2)
         balance_due_amount = round(final_total - reservation_fee_amount, 2)
-        reservation = RentalReservation(tenant_id=company.tenant_id, user_id=current_user.id,
+        reservation = RentalReservation(tenant_id=company.tenant_id, user_id=customer.id,
             company_id=company.id, vehicle_id=vehicle.id, plan_id=plan.id if plan else data.plan_id,
             start_date=data.start_date, end_date=data.end_date,
             total_price=final_total, base_amount=base_amount,
@@ -860,8 +952,14 @@ class RentalService:
             payment_mode=data.payment_mode, reservation_fee_amount=reservation_fee_amount,
             balance_due_amount=balance_due_amount, payment_hold_status="pending",
             reservation_fee_status="pending")
-        contract = RentalContract(reservation=reservation, terms_text=RentalService.DEFAULT_TERMS,
-                                  customer_accepted_at=datetime.now(timezone.utc), status="partially_accepted")
+        contract = RentalContract(
+            reservation=reservation,
+            terms_text=RentalService.DEFAULT_TERMS,
+            # A team member cannot manufacture consent on behalf of a client.
+            # It is collected from the customer session or at pickup.
+            customer_accepted_at=datetime.now(timezone.utc) if is_customer else None,
+            status="partially_accepted" if is_customer else "pending",
+        )
         db.add(contract)
         vehicle.status = "reserved"
         db.add(reservation)
@@ -891,6 +989,8 @@ class RentalService:
         reservation = await RentalService._reservation_with_relations(db, reservation_id)
         if reservation is None or (current_user.role == UserRoleEnum.CUSTOMER and reservation.user_id != current_user.id) or (current_user.role != UserRoleEnum.CUSTOMER and reservation.tenant_id != current_user.tenant_id):
             raise HTTPException(status_code=404, detail="Reserva de locação não encontrada")
+        if current_user.role == UserRoleEnum.OPERATOR:
+            await RentalService._require_company_access(db, reservation.company, current_user)
         return reservation
 
     @staticmethod
@@ -902,6 +1002,10 @@ class RentalService:
             stmt = stmt.where(RentalReservation.user_id == current_user.id)
         elif current_user.role != UserRoleEnum.SUPER_ADMIN:
             stmt = stmt.where(RentalReservation.tenant_id == current_user.tenant_id)
+        if current_user.role == UserRoleEnum.OPERATOR:
+            stmt = stmt.where(
+                RentalReservation.company_id.in_(RentalService._assigned_company_ids(current_user))
+            )
         return (await db.scalars(stmt)).all()
 
     @staticmethod

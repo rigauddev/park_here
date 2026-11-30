@@ -2117,6 +2117,26 @@ contato abaixo, normalizados no servidor:
   comunicações operacionais pelo WhatsApp.
 - CPF/CNPJ aceitam máscara no request e são persistidos apenas como dígitos.
 
+### Locadora: reserva criada pela equipe
+
+`GET /rentals/customers/search?query={texto}` pesquisa um cliente existente
+para uma reserva criada por gestor ou operador. Exige três caracteres e expõe
+somente `id`, `name`, `email`, `phone` e `cpf`; clientes não podem consultar
+esse endpoint.
+
+`POST /rentals/reservations` aceita `customer_user_id` somente para criação
+pela equipe da locadora. O campo é obrigatório para gestor/operador e o backend
+valida que o destinatário é um cliente ativo. O operador é limitado à locadora
+atribuída (ou à sua escala ativa); isso vale também para empresas, frota,
+reservas, check-in, checkout e contrato. O aceite do cliente não é presumido
+quando a equipe cria a reserva.
+
+No aceite do contrato, `role=customer` só pode ser enviado pela sessão do
+cliente. `role=partner` registra o aceite da locadora e
+`role=customer_on_site` registra o aceite presencial colhido pela equipe no
+momento da retirada; nenhum deles é aplicado automaticamente ao criar a
+pré-reserva.
+
 ### Afiliados: serviços aprovados e métricas
 
 O perfil `affiliate` é distinto de `tour_guide`: não cria passeios, não usa

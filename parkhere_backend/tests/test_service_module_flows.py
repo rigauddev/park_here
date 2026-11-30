@@ -31,8 +31,10 @@ class ServiceModuleFlows(unittest.IsolatedAsyncioTestCase):
         self.engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
         self.rental_id = self.sports_id = self.tourism_id = self.departure_id = None
+        self.rental_staff_id = None
         self.rental_company_id = self.rental_company_settings = None
         self.rental_vehicle_id = self.rental_vehicle_status = None
+        self.rental_staff_vehicle_id = self.rental_staff_vehicle_status = None
         async with self.sessions() as db:
             self.customer = await db.scalar(select(User).where(User.email == "cliente@parkhere.test"))
             self.rental_manager = await db.scalar(select(User).where(User.email == "gestor.locadora@servicehub.test"))
@@ -47,6 +49,9 @@ class ServiceModuleFlows(unittest.IsolatedAsyncioTestCase):
                 await db.execute(delete(RentalCheckout).where(RentalCheckout.reservation_id == self.rental_id))
                 await db.execute(delete(RentalContract).where(RentalContract.reservation_id == self.rental_id))
                 await db.execute(delete(RentalReservation).where(RentalReservation.id == self.rental_id))
+            if self.rental_staff_id:
+                await db.execute(delete(RentalContract).where(RentalContract.reservation_id == self.rental_staff_id))
+                await db.execute(delete(RentalReservation).where(RentalReservation.id == self.rental_staff_id))
             if self.sports_id:
                 await db.execute(delete(SportsFieldReservation).where(SportsFieldReservation.id == self.sports_id))
             if self.tourism_id:
@@ -65,6 +70,10 @@ class ServiceModuleFlows(unittest.IsolatedAsyncioTestCase):
                 vehicle = await db.get(RentalVehicle, self.rental_vehicle_id)
                 if vehicle is not None and self.rental_vehicle_status is not None:
                     vehicle.status = self.rental_vehicle_status
+            if self.rental_staff_vehicle_id:
+                vehicle = await db.get(RentalVehicle, self.rental_staff_vehicle_id)
+                if vehicle is not None and self.rental_staff_vehicle_status is not None:
+                    vehicle.status = self.rental_staff_vehicle_status
             await db.commit()
         await self.engine.dispose()
 
@@ -91,6 +100,37 @@ class ServiceModuleFlows(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((paid.status, paid.payment_status), ("confirmed", "paid"))
             await RentalService.checkin(db, CheckinCreate(reservation_id=rental.id, km=100, photos=["left", "right", "front", "rear", "panel"]), self.rental_manager)
             await RentalService.checkout(db, CheckoutCreate(reservation_id=rental.id, km=110, photos=["left", "right"]), self.rental_manager)
+
+            # A partner team member can register a pre-reservation for an
+            # existing client, but it must remain linked to that client and
+            # cannot fabricate the customer's contract acceptance.
+            staff_vehicle = await db.scalar(select(RentalVehicle).where(
+                RentalVehicle.company_id == company.id,
+                RentalVehicle.status == "available",
+                RentalVehicle.is_active.is_(True),
+                RentalVehicle.id != vehicle.id,
+            ))
+            self.assertIsNotNone(staff_vehicle, "A locadora demo precisa de um segundo veículo disponível")
+            self.rental_staff_vehicle_id = staff_vehicle.id
+            self.rental_staff_vehicle_status = staff_vehicle.status
+            staff_rental = await RentalService.create_reservation(
+                db,
+                RentalReservationCreate(
+                    company_id=company.id,
+                    vehicle_id=staff_vehicle.id,
+                    customer_user_id=self.customer.id,
+                    start_date=start + timedelta(days=10),
+                    end_date=start + timedelta(days=12),
+                    terms_accepted=True,
+                ),
+                self.rental_manager,
+            )
+            self.rental_staff_id = staff_rental.id
+            self.assertEqual(staff_rental.user_id, self.customer.id)
+            staff_contract = await db.scalar(select(RentalContract).where(
+                RentalContract.reservation_id == staff_rental.id,
+            ))
+            self.assertIsNone(staff_contract.customer_accepted_at)
 
             field = await db.scalar(select(SportsField).where(SportsField.tenant_id == self.sports_manager.tenant_id, SportsField.is_active.is_(True), SportsField.is_blocked.is_(False)))
             sports = await sports_create(SportsReservationInput(field_id=field.id, starts_at=start + timedelta(days=10), ends_at=start + timedelta(days=10, hours=2)), db, self.customer)

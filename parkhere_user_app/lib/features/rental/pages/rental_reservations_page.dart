@@ -327,6 +327,35 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                 },
                 child: const Text('Registrar aceite da locadora'),
               ),
+            if (!customerAccepted)
+              OutlinedButton.icon(
+                onPressed: () async {
+                  try {
+                    await _service.acceptContract(
+                      reservationId: reservationId,
+                      role: 'customer_on_site',
+                      token: token,
+                    );
+                    if (dialogContext.mounted) Navigator.pop(dialogContext);
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Aceite presencial do cliente registrado.'),
+                        ),
+                      );
+                      setState(() => _future = _load());
+                    }
+                  } catch (error) {
+                    if (dialogContext.mounted) {
+                      ScaffoldMessenger.of(dialogContext).showSnackBar(
+                        SnackBar(content: Text('$error')),
+                      );
+                    }
+                  }
+                },
+                icon: const Icon(Icons.draw_outlined),
+                label: const Text('Registrar aceite presencial do cliente'),
+              ),
             OutlinedButton.icon(
               onPressed: () => _printOrShareContract(contract, reservationId),
               icon: const Icon(Icons.print_outlined),
@@ -343,6 +372,216 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
           ),
         );
       }
+    }
+  }
+
+  Future<void> _showCreateReservationDialog() async {
+    final companyId = widget.companyId;
+    if (companyId == null || companyId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Selecione uma locadora antes de criar a reserva.')),
+      );
+      return;
+    }
+    final token = (await LocalStorageService().getTokens())['access'];
+    if (token == null || token.isEmpty || !mounted) return;
+    List<Map<String, dynamic>> vehicles;
+    try {
+      vehicles = await _service.vehicles(companyId, token);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível carregar a frota: $error')),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
+    final customerQuery = TextEditingController();
+    DateTimeRange? period;
+    String? customerId;
+    String? vehicleId;
+    var customerResults = <Map<String, dynamic>>[];
+    var searching = false;
+    var termsRecorded = false;
+    final created = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Criar pré-reserva'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: customerQuery,
+                    decoration: InputDecoration(
+                      labelText: 'Buscar cliente por nome, CPF, e-mail ou telefone',
+                      suffixIcon: searching
+                          ? const Padding(
+                              padding: EdgeInsets.all(12),
+                              child: SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              ),
+                            )
+                          : IconButton(
+                              tooltip: 'Buscar cliente',
+                              icon: const Icon(Icons.search),
+                              onPressed: () async {
+                                if (customerQuery.text.trim().length < 3) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('Informe ao menos 3 caracteres.')),
+                                  );
+                                  return;
+                                }
+                                setDialogState(() => searching = true);
+                                try {
+                                  final rows = await _service.searchCustomers(
+                                    query: customerQuery.text.trim(),
+                                    token: token,
+                                  );
+                                  if (context.mounted) {
+                                    setDialogState(() => customerResults = rows);
+                                  }
+                                } catch (error) {
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text('Busca indisponível: $error')),
+                                    );
+                                  }
+                                } finally {
+                                  if (context.mounted) setDialogState(() => searching = false);
+                                }
+                              },
+                            ),
+                    ),
+                  ),
+                  if (customerResults.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      initialValue: customerId,
+                      decoration: const InputDecoration(labelText: 'Cliente da reserva'),
+                      items: customerResults
+                          .map(
+                            (customer) => DropdownMenuItem(
+                              value: customer['id']?.toString(),
+                              child: Text(
+                                '${_text(customer['name'])} · ${_text(customer['cpf'] ?? customer['email'])}',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) => setDialogState(() => customerId = value),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: vehicleId,
+                    decoration: const InputDecoration(labelText: 'Veículo disponível'),
+                    items: vehicles
+                        .where((vehicle) => vehicle['status']?.toString() == 'available')
+                        .map(
+                          (vehicle) => DropdownMenuItem(
+                            value: vehicle['id']?.toString(),
+                            child: Text(
+                              '${_text(vehicle['brand'])} ${_text(vehicle['model'])} · ${_text(vehicle['plate'])}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (value) => setDialogState(() => vehicleId = value),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.date_range_outlined),
+                    label: Text(
+                      period == null
+                          ? 'Selecionar período da locação'
+                          : '${period!.start.day.toString().padLeft(2, '0')}/${period!.start.month.toString().padLeft(2, '0')}/${period!.start.year} → ${period!.end.day.toString().padLeft(2, '0')}/${period!.end.month.toString().padLeft(2, '0')}/${period!.end.year}',
+                    ),
+                    onPressed: () async {
+                      final selected = await showDateRangePicker(
+                        context: context,
+                        firstDate: DateTime.now(),
+                        lastDate: DateTime.now().add(const Duration(days: 365)),
+                        initialDateRange: period,
+                      );
+                      if (selected != null && context.mounted) {
+                        setDialogState(() => period = selected);
+                      }
+                    },
+                  ),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: termsRecorded,
+                    title: const Text('Termos preparados para envio ao cliente'),
+                    subtitle: const Text('O aceite do cliente será registrado pelo próprio cliente ou na retirada.'),
+                    onChanged: (value) => setDialogState(() => termsRecorded = value ?? false),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: customerId == null || vehicleId == null || period == null || !termsRecorded
+                  ? null
+                  : () async {
+                      try {
+                        final start = DateTime(
+                          period!.start.year,
+                          period!.start.month,
+                          period!.start.day,
+                          9,
+                        );
+                        final end = DateTime(
+                          period!.end.year,
+                          period!.end.month,
+                          period!.end.day,
+                          9,
+                        ).add(const Duration(days: 1));
+                        await _service.reserve(
+                          companyId: companyId,
+                          vehicleId: vehicleId!,
+                          customerUserId: customerId,
+                          start: start,
+                          end: end,
+                          token: token,
+                          termsAccepted: true,
+                        );
+                        if (dialogContext.mounted) Navigator.pop(dialogContext, true);
+                      } catch (error) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Não foi possível criar a pré-reserva: $error')),
+                          );
+                        }
+                      }
+                    },
+              child: const Text('Criar pré-reserva'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (created == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pré-reserva criada. Aguarde o pagamento e o aceite do contrato para liberar o veículo.')),
+      );
+      setState(() => _future = _load());
     }
   }
 
@@ -390,6 +629,11 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
       appBar: AppBar(
         title: const Text('Reservas da locadora'),
         actions: [
+          IconButton(
+            tooltip: 'Criar pré-reserva',
+            onPressed: _showCreateReservationDialog,
+            icon: const Icon(Icons.add_circle_outline),
+          ),
           IconButton(
             tooltip: 'Atualizar',
             onPressed: () => setState(() => _future = _load()),

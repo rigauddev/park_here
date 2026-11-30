@@ -306,6 +306,7 @@ class RentalService {
     required DateTime start,
     required DateTime end,
     required String token,
+    String? customerUserId,
     String? planId,
     Map<String, dynamic>? extras,
     int? kmStart,
@@ -316,6 +317,7 @@ class RentalService {
     return _api.postAuthorized('/rentals/reservations', {
       'company_id': companyId,
       'vehicle_id': vehicleId,
+      if (customerUserId != null) 'customer_user_id': customerUserId,
       if (planId != null) 'plan_id': planId,
       'start_date': start.toUtc().toIso8601String(),
       'end_date': end.toUtc().toIso8601String(),
@@ -325,6 +327,17 @@ class RentalService {
       'payment_mode': paymentMode,
       'terms_accepted': termsAccepted,
     }, token);
+  }
+
+  Future<List<Map<String, dynamic>>> searchCustomers({
+    required String query,
+    required String token,
+  }) async {
+    final response = await _api.getAuthorized(
+      '/rentals/customers/search?query=${Uri.encodeQueryComponent(query)}',
+      token,
+    );
+    return response.cast<Map<String, dynamic>>();
   }
 
   Future<List<Map<String, dynamic>>> maintenance(

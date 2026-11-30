@@ -1027,6 +1027,14 @@ async def seed_homologation_valenca():
         # híbrida possui os mesmos operadores autorizados na matriz de
         # estacionamento e na filial de locação.
         for operator in rental_operators:
+            # Keep the generic assignment alongside the schedule. This is the
+            # authorization used when the manager marks an operator as not
+            # requiring a shift, and prevents the drawer/API from diverging.
+            db.add(OperatorServiceAssignment(
+                operator_id=operator.id,
+                service_type="vehicle_rental",
+                service_unit_id=rental_company.id,
+            ))
             for offset in range(7):
                 day = now + timedelta(days=offset)
                 db.add(OperatorWorkShift(
@@ -1040,6 +1048,11 @@ async def seed_homologation_valenca():
             db.add(OperatorWorkProfile(operator_id=operator.id, parking_id=hybrid_parking.id,
                                        daily_hours=8, lunch_minutes=60,
                                        work_modality="commercial", days_off="[]", bank_hours=0))
+            db.add(OperatorServiceAssignment(
+                operator_id=operator.id,
+                service_type="vehicle_rental",
+                service_unit_id=hybrid_rental.id,
+            ))
             for offset in range(7):
                 day = now + timedelta(days=offset)
                 db.add(OperatorWorkShift(

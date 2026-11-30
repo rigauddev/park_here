@@ -14,6 +14,11 @@ router = APIRouter(prefix="/rentals", tags=["Rentals"])
 async def list_companies(db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     return await RentalService.list_companies(db, current_user)
 
+
+@router.get("/customers/search")
+async def search_customers(query: str = Query(min_length=3, max_length=255), db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    return await RentalService.search_customers(db, query, current_user)
+
 @router.post("/companies", response_model=RentalCompanyOut, status_code=201)
 async def create_company(data: RentalCompanyCreate, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     return await RentalService.create_company(db, data, current_user)

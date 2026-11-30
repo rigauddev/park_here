@@ -185,6 +185,9 @@ class RentalPlanOut(RentalPlanCreate):
 class ReservationCreate(BaseModel):
     company_id: str
     vehicle_id: str
+    # Staff-created reservations must explicitly target the customer. A
+    # customer booking uses the authenticated user and leaves this empty.
+    customer_user_id: str | None = None
     plan_id: str | None = None
     start_date: datetime
     end_date: datetime
@@ -339,7 +342,9 @@ class RentalContractOut(BaseModel):
 
 
 class ContractAccept(BaseModel):
-    role: str = Field(pattern=r"^(customer|partner)$")
+    # customer_on_site is a manual consent witnessed by the rental team at
+    # pickup; it stays distinct from an authenticated customer-session click.
+    role: str = Field(pattern=r"^(customer|customer_on_site|partner)$")
 
 
 class FineCreate(BaseModel):
