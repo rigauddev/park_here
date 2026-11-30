@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from app.modules.rentals.schemas.rental import (
     CheckinCreate,
     CheckoutCreate,
+    RentalManualPaymentConfirmation,
     ReservationCreate,
     VehicleCreate,
     VehicleOut,
@@ -77,6 +78,16 @@ class RentalModuleContractTests(unittest.TestCase):
             reservation_id="reservation-1", km=1000, damage_fine=75,
         )
         self.assertEqual(checkout.damage_fine, 75)
+
+    def test_manual_payment_uses_an_explicit_supported_method(self):
+        payment = RentalManualPaymentConfirmation(
+            method="pix",
+            payment_mode="reservation_fee",
+        )
+        self.assertEqual(payment.method, "pix")
+        self.assertEqual(payment.payment_mode, "reservation_fee")
+        with self.assertRaises(ValidationError):
+            RentalManualPaymentConfirmation(method="boleto")
 
 
 if __name__ == "__main__":

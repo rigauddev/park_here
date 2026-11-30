@@ -1426,8 +1426,11 @@ tenant e exigem que o parceiro de locação esteja aprovado pela plataforma. O
 preço diário é cadastrado pelo gestor e nunca é confiado ao app.
 
 `POST /rentals/reservations` recebe `company_id`, `vehicle_id`, `start_date`,
-`end_date`, `extras` e `km_start`. Somente clientes podem criar reservas; a API
-valida período, disponibilidade e calcula `base_amount`, `customer_fee_amount`,
+`end_date`, `extras` e `km_start`. Clientes e equipe autorizada da locadora
+podem criar reservas; no fluxo assistido a API exige o perfil de locação e a
+CNH completa do condutor (um PDF ou frente e verso em imagem). A foto do
+condutor é registrada somente no check-in de retirada. A API valida período,
+disponibilidade e calcula `base_amount`, `customer_fee_amount`,
 `establishment_fee_amount`, `platform_fee_amount`, `final_total` e o snapshot
 das taxas no backend. A taxa do cliente entra no total pago; a taxa do parceiro
 é retida no repasse. `GET
@@ -1450,8 +1453,19 @@ pagamento. No MVP atual o endpoint apenas registra `payment_method` e
 não confirma a reserva e não libera repasse. A confirmação financeira voltará
 somente após o webhook autenticado do Mercado Pago.
 
+Enquanto a integração está em desenvolvimento,
+`POST /rentals/reservations/{reservation_id}/payment-confirmation` permite que
+um operador ou gestor registre manualmente um pagamento presencial já conferido
+(`method` e `payment_mode`). A operação confirma a reserva aprovada e é
+restrita à equipe da própria locadora. O contrato é
+assinado na etapa de retirada, antes do check-in, para que a impressão reúna
+o resumo final da reserva e os aceites. Essa operação não representa
+uma cobrança automática nem substitui o futuro webhook autenticado.
+
 `POST /rentals/checkin` recebe `reservation_id`, quilometragem, fotos, itens e
-observações e move `pending` para `checked_in`. `POST /rentals/checkout` exige
+observações e move uma reserva confirmada e paga para `checked_in`. A lista de
+fotos de retirada contém seis posições: condutor, lateral esquerda, lateral
+direita, frente, fundo e painel interno. `POST /rentals/checkout` exige
 check-in, registra quilometragem/fotos/itens/avarias, libera o veículo e move a
 reserva para `completed`. Fotos são referências temporárias; não enviar dados
 de cartão ou credenciais nesses payloads.

@@ -260,6 +260,7 @@ class RentalCustomerProfileOut(BaseModel):
     phone_is_whatsapp: bool = False
     cnh_number: str | None = None
     has_cnh_document: bool = False
+    has_cnh_back_document: bool = False
     has_live_face_photo: bool = False
     identity_capture_consent: bool = False
     identity_verified: bool = False
@@ -332,6 +333,14 @@ class ReservationOut(BaseModel):
 class RentalPaymentInput(BaseModel):
     method: str = Field(default="pix", pattern=r"^(pix|credit_card|debit_card|cash)$")
     payment_mode: str | None = Field(default=None, pattern=r"^(full|reservation_fee)$")
+
+
+class RentalManualPaymentConfirmation(RentalPaymentInput):
+    """MVP-only staff confirmation of a payment received outside the app.
+
+    This is intentionally separate from provider confirmation.  Mercado Pago
+    will later update the same fields through an authenticated webhook.
+    """
 
 class CheckinCreate(BaseModel):
     reservation_id: str

@@ -532,6 +532,7 @@ class RentalService:
             'phone_is_whatsapp': bool(customer.phone_is_whatsapp),
             'cnh_number': profile.cnh_number if profile else None,
             'has_cnh_document': bool(profile and profile.cnh_document_path),
+            'has_cnh_back_document': bool(profile and profile.cnh_back_document_path),
             'has_live_face_photo': bool(profile and profile.live_face_photo_path),
             'identity_capture_consent': bool(profile and profile.face_capture_consented_at),
             'identity_verified': bool(profile and profile.is_identity_verified),
@@ -674,21 +675,28 @@ class RentalService:
         return {'captured': True}
 
     @staticmethod
-    async def upload_customer_cnh(db, company_id, customer_id, file, current_user):
+    async def upload_customer_cnh(db, company_id, customer_id, file, current_user, side='front'):
         if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN}:
             raise HTTPException(status_code=403, detail='Somente a equipe da locadora pode anexar a CNH')
         _, profile = await RentalService._customer_profile_for_company(db, company_id, customer_id, current_user)
         suffix = Path(file.filename or '').suffix.lower()
         if suffix not in {'.pdf', '.jpg', '.jpeg', '.png'}:
             raise HTTPException(status_code=415, detail='A CNH deve estar em PDF, JPG ou PNG')
+        if side not in {'front', 'back'}:
+            raise HTTPException(status_code=422, detail='Lado do documento inválido')
+        if side == 'back' and suffix == '.pdf':
+            raise HTTPException(status_code=422, detail='O verso da CNH deve ser uma imagem JPG ou PNG')
         content = await file.read()
         if len(content) > 15 * 1024 * 1024:
             raise HTTPException(status_code=413, detail='O documento deve ter no máximo 15 MB')
         folder = Path(os.getenv('RENTAL_DOCUMENTS_DIR', '/app/storage/rental_documents'))
         folder.mkdir(parents=True, exist_ok=True)
-        name = f'{profile.id}-cnh-{uuid4().hex}{suffix}'
+        name = f'{profile.id}-cnh-{side}-{uuid4().hex}{suffix}'
         (folder / name).write_bytes(content)
-        profile.cnh_document_path = name
+        if side == 'back':
+            profile.cnh_back_document_path = name
+        else:
+            profile.cnh_document_path = name
         await db.commit()
         return {'uploaded': True}
 
@@ -697,7 +705,12 @@ class RentalService:
         _, profile = await RentalService._customer_profile_for_company(
             db, company_id, customer_id, current_user
         )
-        name = profile.live_face_photo_path if kind == 'live-face' else profile.cnh_document_path
+        if kind == 'live-face':
+            name = profile.live_face_photo_path
+        elif kind == 'cnh-back':
+            name = profile.cnh_back_document_path
+        else:
+            name = profile.cnh_document_path
         if not name:
             raise HTTPException(status_code=404, detail='Documento de verificação não encontrado')
         path = Path(os.getenv('RENTAL_DOCUMENTS_DIR', '/app/storage/rental_documents')) / name
@@ -1048,13 +1061,17 @@ class RentalService:
             if (
                 customer_profile is None
                 or not customer_profile.cnh_document_path
-                or not customer_profile.live_face_photo_path
+                or (
+                    Path(customer_profile.cnh_document_path).suffix.lower() != '.pdf'
+                    and not customer_profile.cnh_back_document_path
+                )
             ):
                 raise HTTPException(
                     status_code=422,
                     detail=(
-                        'Conclua o cadastro da locação: CNH e foto ao vivo do cliente são obrigatórias '
-                        'antes de criar a reserva presencial.'
+                        'Conclua o cadastro da locação: anexe a CNH do cliente antes de criar a reserva presencial. '
+                        'Para imagens, envie frente e verso; para PDF, envie o documento completo. '
+                        'A foto do condutor é registrada na vistoria de retirada.'
                     ),
                 )
         vehicle = await db.scalar(select(RentalVehicle).where(
@@ -1295,6 +1312,40 @@ class RentalService:
         return await RentalService._reservation_with_relations(db, reservation.id)
 
     @staticmethod
+    async def confirm_manual_payment(db, reservation_id, data, current_user):
+        """Record a staff-verified MVP payment without pretending a provider charged it.
+
+        Only a locadora team member can use this transition.  The future
+        provider webhook will replace this endpoint for online payments.
+        """
+        if current_user.role not in {
+            UserRoleEnum.PARTNER_MANAGER,
+            UserRoleEnum.OPERATOR,
+            UserRoleEnum.SUPER_ADMIN,
+        }:
+            raise HTTPException(status_code=403, detail="Somente a equipe da locadora pode confirmar pagamento presencial")
+        reservation = await RentalService.get_reservation(db, reservation_id, current_user)
+        if reservation.status != "pending":
+            raise HTTPException(status_code=409, detail="A reserva não aceita confirmação de pagamento neste status")
+        if reservation.approval_status != "approved":
+            raise HTTPException(status_code=409, detail="A reserva ainda aguarda aceite da locadora")
+        mode = data.payment_mode or reservation.payment_mode or "full"
+        reservation.payment_method = data.method
+        reservation.payment_mode = mode
+        if mode == "reservation_fee":
+            if reservation.reservation_fee_amount <= 0:
+                raise HTTPException(status_code=422, detail="Esta locadora não configurou taxa de reserva")
+            reservation.payment_status = "reservation_fee_paid"
+            reservation.reservation_fee_status = "paid"
+        else:
+            reservation.payment_status = "paid"
+            reservation.reservation_fee_status = "not_applicable"
+        reservation.payment_hold_status = "held"
+        reservation.status = "confirmed"
+        await db.commit()
+        return await RentalService._reservation_with_relations(db, reservation.id)
+
+    @staticmethod
     async def confirm_reservation(db, reservation_id, current_user):
         """Confirm a paid/held reservation from the partner operation queue."""
         if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN}:
@@ -1382,11 +1433,28 @@ class RentalService:
     async def checkin(db, data, current_user):
         if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN}:
             raise HTTPException(status_code=403, detail="O check-in da locação deve ser realizado pela equipe da locadora")
-        if len(data.photos) != 5:
-            raise HTTPException(status_code=422, detail="O check-in exige cinco fotos: laterais, frente, fundo e painel interno")
+        if len(data.photos) != 6:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "O check-in exige seis fotos: condutor, laterais, frente, fundo e painel interno"
+                ),
+            )
         reservation = await RentalService.get_reservation(db, data.reservation_id, current_user)
         if reservation.status != "confirmed" or reservation.payment_status not in {"paid", "reservation_fee_paid"}:
             raise HTTPException(status_code=409, detail="A reserva precisa estar confirmada e paga antes do check-in")
+        contract = await db.scalar(
+            select(RentalContract).where(RentalContract.reservation_id == reservation.id)
+        )
+        if (
+            contract is None
+            or contract.customer_accepted_at is None
+            or contract.partner_accepted_at is None
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Registre os aceites do cliente e da locadora no contrato antes da retirada",
+            )
         row = RentalCheckin(reservation_id=reservation.id, timestamp=datetime.now(timezone.utc), km=data.km, photos=data.photos, items=data.items, notes=data.notes)
         vehicle = await db.scalar(
             select(RentalVehicle)

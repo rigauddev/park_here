@@ -145,6 +145,106 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     }
   }
 
+  Future<bool> _showPaymentDialog(Map<String, dynamic> reservation) async {
+    final reservationId = reservation['id']?.toString();
+    if (reservationId == null || reservationId.isEmpty) return false;
+    String method = 'pix';
+    String mode = (reservation['reservation_fee_amount'] as num? ?? 0) > 0
+        ? 'reservation_fee'
+        : 'full';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Registrar pagamento recebido'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Use este registro somente após conferir o pagamento presencial ou o comprovante. A integração automática será feita com o Mercado Pago.',
+              ),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                initialValue: method,
+                decoration: const InputDecoration(
+                  labelText: 'Forma de pagamento',
+                ),
+                items: const [
+                  DropdownMenuItem(value: 'pix', child: Text('PIX')),
+                  DropdownMenuItem(
+                    value: 'credit_card',
+                    child: Text('Cartão de crédito'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'debit_card',
+                    child: Text('Cartão de débito'),
+                  ),
+                  DropdownMenuItem(value: 'cash', child: Text('Dinheiro')),
+                ],
+                onChanged: (value) =>
+                    setDialogState(() => method = value ?? 'pix'),
+              ),
+              if ((reservation['reservation_fee_amount'] as num? ?? 0) > 0) ...[
+                const SizedBox(height: 12),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(
+                      value: 'reservation_fee',
+                      label: Text('Taxa de reserva'),
+                    ),
+                    ButtonSegment(value: 'full', label: Text('Valor total')),
+                  ],
+                  selected: {mode},
+                  onSelectionChanged: (value) =>
+                      setDialogState(() => mode = value.first),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Confirmar pagamento'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true) return false;
+    final token = (await LocalStorageService().getTokens())['access'];
+    if (token == null) return false;
+    try {
+      await _service.confirmManualPayment(
+        reservationId: reservationId,
+        token: token,
+        method: method,
+        paymentMode: mode,
+      );
+      if (!mounted) return false;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Pagamento registrado e reserva confirmada.'),
+        ),
+      );
+      setState(() => _future = _load());
+      return true;
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Não foi possível confirmar o pagamento: $error'),
+          ),
+        );
+      }
+      return false;
+    }
+  }
+
   Future<void> _showOperationDialog(
     String id,
     String token, {
@@ -152,8 +252,9 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
   }) async {
     final km = TextEditingController();
     final notes = TextEditingController();
-    final photos = List<XFile?>.filled(5, null);
+    final photos = List<XFile?>.filled(6, null);
     const photoLabels = [
+      'Condutor na retirada',
       'Lateral esquerda',
       'Lateral direita',
       'Frente',
@@ -187,7 +288,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                   Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      'Vistoria fotográfica (5 fotos obrigatórias)',
+                      'Vistoria fotográfica (6 fotos obrigatórias)',
                       style: Theme.of(context).textTheme.titleSmall,
                     ),
                   ),
@@ -248,7 +349,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
               child: const Text('Cancelar'),
             ),
             FilledButton(
-              onPressed: !checkout && photos.whereType<XFile>().length != 5
+              onPressed: !checkout && photos.whereType<XFile>().length != 6
                   ? null
                   : () => Navigator.pop(dialogContext, true),
               child: Text(
@@ -313,115 +414,117 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     try {
       final contract = await _service.contract(reservationId, token);
       if (!mounted) return;
-      final customerAccepted = contract['customer_accepted_at'] != null;
-      final partnerAccepted = contract['partner_accepted_at'] != null;
+      var customerAccepted = contract['customer_accepted_at'] != null;
+      var partnerAccepted = contract['partner_accepted_at'] != null;
       await showDialog<void>(
         context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('Contrato de locação'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    _contractStatusChip(
-                      label: 'Cliente',
-                      accepted: customerAccepted,
-                    ),
-                    _contractStatusChip(
-                      label: 'Locadora',
-                      accepted: partnerAccepted,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  contract['terms_text']?.toString() ??
-                      'Termos da locação não informados.',
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Fechar'),
-            ),
-            if (!partnerAccepted)
-              FilledButton(
-                onPressed: () async {
-                  try {
-                    await _service.acceptContract(
-                      reservationId: reservationId,
-                      // A equipe só registra o aceite da locadora. O aceite
-                      // do cliente permanece vinculado à sessão do cliente,
-                      // preservando a evidência de assinatura digital.
-                      role: 'partner',
-                      token: token,
-                    );
-                    if (dialogContext.mounted) Navigator.pop(dialogContext);
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Aceite da locadora registrado com sucesso.',
-                          ),
-                        ),
-                      );
-                      setState(() => _future = _load());
-                    }
-                  } catch (error) {
-                    if (dialogContext.mounted) {
-                      ScaffoldMessenger.of(
-                        dialogContext,
-                      ).showSnackBar(SnackBar(content: Text('$error')));
-                    }
-                  }
-                },
-                child: const Text('Registrar aceite da locadora'),
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: const Text('Contrato de locação'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      _contractStatusChip(
+                        label: 'Cliente',
+                        accepted: customerAccepted,
+                      ),
+                      _contractStatusChip(
+                        label: 'Locadora',
+                        accepted: partnerAccepted,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    contract['terms_text']?.toString() ??
+                        'Termos da locação não informados.',
+                  ),
+                ],
               ),
-            if (!customerAccepted)
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Fechar'),
+              ),
+              if (!partnerAccepted)
+                FilledButton(
+                  onPressed: () async {
+                    try {
+                      await _service.acceptContract(
+                        reservationId: reservationId,
+                        // A equipe só registra o aceite da locadora. O aceite
+                        // do cliente permanece vinculado à sessão do cliente,
+                        // preservando a evidência de assinatura digital.
+                        role: 'partner',
+                        token: token,
+                      );
+                      setDialogState(() => partnerAccepted = true);
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Aceite da locadora registrado com sucesso.',
+                            ),
+                          ),
+                        );
+                        setState(() => _future = _load());
+                      }
+                    } catch (error) {
+                      if (dialogContext.mounted) {
+                        ScaffoldMessenger.of(
+                          dialogContext,
+                        ).showSnackBar(SnackBar(content: Text('$error')));
+                      }
+                    }
+                  },
+                  child: const Text('Registrar aceite da locadora'),
+                ),
+              if (!customerAccepted)
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    try {
+                      await _service.acceptContract(
+                        reservationId: reservationId,
+                        role: 'customer_on_site',
+                        token: token,
+                      );
+                      setDialogState(() => customerAccepted = true);
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Aceite presencial do cliente registrado.',
+                            ),
+                          ),
+                        );
+                        setState(() => _future = _load());
+                      }
+                    } catch (error) {
+                      if (dialogContext.mounted) {
+                        ScaffoldMessenger.of(
+                          dialogContext,
+                        ).showSnackBar(SnackBar(content: Text('$error')));
+                      }
+                    }
+                  },
+                  icon: const Icon(Icons.draw_outlined),
+                  label: const Text('Registrar aceite presencial do cliente'),
+                ),
               OutlinedButton.icon(
-                onPressed: () async {
-                  try {
-                    await _service.acceptContract(
-                      reservationId: reservationId,
-                      role: 'customer_on_site',
-                      token: token,
-                    );
-                    if (dialogContext.mounted) Navigator.pop(dialogContext);
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Aceite presencial do cliente registrado.',
-                          ),
-                        ),
-                      );
-                      setState(() => _future = _load());
-                    }
-                  } catch (error) {
-                    if (dialogContext.mounted) {
-                      ScaffoldMessenger.of(
-                        dialogContext,
-                      ).showSnackBar(SnackBar(content: Text('$error')));
-                    }
-                  }
-                },
-                icon: const Icon(Icons.draw_outlined),
-                label: const Text('Registrar aceite presencial do cliente'),
+                onPressed: () =>
+                    _printOrShareContract(contract, reservationId, reservation),
+                icon: const Icon(Icons.print_outlined),
+                label: const Text('Imprimir ou compartilhar'),
               ),
-            OutlinedButton.icon(
-              onPressed: () =>
-                  _printOrShareContract(contract, reservationId, reservation),
-              icon: const Icon(Icons.print_outlined),
-              label: const Text('Imprimir ou compartilhar'),
-            ),
-          ],
+            ],
+          ),
         ),
       );
     } catch (error) {
@@ -436,17 +539,24 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
   }
 
   Future<void> _showCreateReservationDialog() async {
-    final companyId = widget.companyId;
-    if (companyId == null || companyId.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Selecione uma locadora antes de criar a reserva.'),
-        ),
-      );
-      return;
-    }
     final token = (await LocalStorageService().getTokens())['access'];
     if (token == null || token.isEmpty || !mounted) return;
+    String? companyId = widget.companyId;
+    var companies = <Map<String, dynamic>>[];
+    if (companyId == null || companyId.isEmpty) {
+      try {
+        companies = await _service.companies(token);
+      } catch (error) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Não foi possível carregar as locadoras: $error'),
+          ),
+        );
+        return;
+      }
+      if (companies.length == 1) companyId = companies.first['id']?.toString();
+    }
     var vehicles = <Map<String, dynamic>>[];
     final customerQuery = TextEditingController();
     DateTimeRange? period;
@@ -467,6 +577,14 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
       TimeOfDay returned,
       StateSetter setDialogState,
     ) async {
+      final selectedCompanyId = companyId;
+      if (selectedCompanyId == null || selectedCompanyId.isEmpty) {
+        setDialogState(() {
+          availabilityError =
+              'Escolha a locadora para consultar a disponibilidade.';
+        });
+        return;
+      }
       final start = DateTime(
         selected.start.year,
         selected.start.month,
@@ -489,7 +607,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
       });
       try {
         final results = await _service.availableVehicles(
-          companyId: companyId,
+          companyId: selectedCompanyId,
           token: token,
           start: start,
           end: end,
@@ -523,6 +641,38 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 12),
+                  if (companies.isNotEmpty) ...[
+                    _reservationStepCard(
+                      context,
+                      title: 'Locadora responsável',
+                      icon: Icons.apartment_outlined,
+                      child: DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        value: companyId,
+                        decoration: const InputDecoration(
+                          labelText: 'Escolha a locadora',
+                        ),
+                        items: companies
+                            .map(
+                              (company) => DropdownMenuItem(
+                                value: company['id']?.toString(),
+                                child: Text(
+                                  _text(company['name']),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (value) => setDialogState(() {
+                          companyId = value;
+                          vehicleId = null;
+                          vehicles = [];
+                          availabilityError = null;
+                        }),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   _reservationStepCard(
                     context,
                     title: '1. Período da locação',
@@ -535,6 +685,16 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                             : '${period!.start.day.toString().padLeft(2, '0')}/${period!.start.month.toString().padLeft(2, '0')} ${pickupTime?.format(context) ?? '--:--'} → ${period!.end.day.toString().padLeft(2, '0')}/${period!.end.month.toString().padLeft(2, '0')} ${returnTime?.format(context) ?? '--:--'}',
                       ),
                       onPressed: () async {
+                        if (companyId == null || companyId!.isEmpty) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Escolha a locadora antes de informar o período.',
+                              ),
+                            ),
+                          );
+                          return;
+                        }
                         final selected = await showDateRangePicker(
                           context: context,
                           firstDate: DateTime.now(),
@@ -683,25 +843,28 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                     child: TextButton.icon(
                       icon: const Icon(Icons.person_add_alt_1_outlined),
                       label: const Text('Cadastrar novo cliente'),
-                      onPressed: () async {
-                        final registered =
-                            await _showCustomerRegistrationDialog(
-                              companyId: companyId,
-                              token: token,
-                            );
-                        if (registered == null || !context.mounted) return;
-                        setDialogState(() {
-                          customerId = registered['user_id']?.toString();
-                          customerResults = [
-                            {
-                              'id': customerId,
-                              'name': registered['name'],
-                              'cpf': registered['cpf'],
-                              'email': registered['email'],
+                      onPressed: companyId == null
+                          ? null
+                          : () async {
+                              final registered =
+                                  await _showCustomerRegistrationDialog(
+                                    companyId: companyId!,
+                                    token: token,
+                                  );
+                              if (registered == null || !context.mounted)
+                                return;
+                              setDialogState(() {
+                                customerId = registered['user_id']?.toString();
+                                customerResults = [
+                                  {
+                                    'id': customerId,
+                                    'name': registered['name'],
+                                    'cpf': registered['cpf'],
+                                    'email': registered['email'],
+                                  },
+                                ];
+                              });
                             },
-                          ];
-                        });
-                      },
                     ),
                   ),
                   if (customerResults.isNotEmpty) ...[
@@ -771,7 +934,8 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
             ),
             FilledButton(
               onPressed:
-                  customerId == null ||
+                  companyId == null ||
+                      customerId == null ||
                       vehicleId == null ||
                       period == null ||
                       pickupTime == null ||
@@ -795,7 +959,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                           returnTime!.minute,
                         );
                         createdReservation = await _service.reserve(
-                          companyId: companyId,
+                          companyId: companyId!,
                           vehicleId: vehicleId!,
                           customerUserId: customerId,
                           start: start,
@@ -835,11 +999,24 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
         ),
       );
       setState(() => _future = _load());
-      if (createdReservationId != null) {
-        await _showContract(
-          createdReservationId!,
-          reservation: createdReservation,
-        );
+      if (createdReservationId != null && createdReservation != null) {
+        if (createdReservation!['approval_status']?.toString() == 'approved') {
+          final paymentRecorded = await _showPaymentDialog(createdReservation!);
+          if (paymentRecorded && mounted) {
+            await _showContract(
+              createdReservationId!,
+              reservation: createdReservation,
+            );
+          }
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Pré-reserva criada e enviada para aceite. Após o aceite, registre o pagamento e imprima o contrato.',
+              ),
+            ),
+          );
+        }
       }
     }
   }
@@ -854,7 +1031,9 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     final email = TextEditingController();
     final phone = TextEditingController();
     final cnhNumber = TextEditingController();
-    PlatformFile? cnhFile;
+    PlatformFile? cnhFront;
+    PlatformFile? cnhBack;
+    var cnhAsPdf = true;
     var consent = false;
     var saving = false;
     return showDialog<Map<String, dynamic>>(
@@ -938,41 +1117,73 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                           : null,
                     ),
                     const SizedBox(height: 12),
+                    SegmentedButton<bool>(
+                      segments: const [
+                        ButtonSegment(value: true, label: Text('PDF completo')),
+                        ButtonSegment(
+                          value: false,
+                          label: Text('Fotos frente e verso'),
+                        ),
+                      ],
+                      selected: {cnhAsPdf},
+                      onSelectionChanged: saving
+                          ? null
+                          : (value) => setDialogState(() {
+                              cnhAsPdf = value.first;
+                              cnhFront = null;
+                              cnhBack = null;
+                            }),
+                    ),
+                    const SizedBox(height: 8),
                     OutlinedButton.icon(
                       onPressed: saving
                           ? null
                           : () async {
-                              final result = await FilePicker.platform
-                                  .pickFiles(
-                                    type: FileType.custom,
-                                    allowedExtensions: [
-                                      'pdf',
-                                      'jpg',
-                                      'jpeg',
-                                      'png',
-                                    ],
-                                    withData: true,
-                                  );
-                              if (result != null &&
-                                  result.files.isNotEmpty &&
-                                  context.mounted) {
-                                setDialogState(
-                                  () => cnhFile = result.files.first,
-                                );
+                              final file = cnhAsPdf
+                                  ? await _pickCnhPdf()
+                                  : await _pickCnhImage('frente');
+                              if (file != null && context.mounted) {
+                                setDialogState(() => cnhFront = file);
                               }
                             },
                       icon: Icon(
-                        cnhFile == null
-                            ? Icons.badge_outlined
+                        cnhFront == null
+                            ? Icons.upload_file_outlined
                             : Icons.check_circle,
                       ),
                       label: Text(
-                        cnhFile == null
-                            ? 'Anexar CNH (PDF ou imagem)'
-                            : 'CNH selecionada: ${cnhFile!.name}',
+                        cnhFront == null
+                            ? (cnhAsPdf
+                                  ? 'Anexar CNH completa em PDF'
+                                  : 'Capturar ou anexar frente da CNH')
+                            : 'Frente selecionada: ${cnhFront!.name}',
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    if (!cnhAsPdf) ...[
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: saving
+                            ? null
+                            : () async {
+                                final file = await _pickCnhImage('verso');
+                                if (file != null && context.mounted) {
+                                  setDialogState(() => cnhBack = file);
+                                }
+                              },
+                        icon: Icon(
+                          cnhBack == null
+                              ? Icons.upload_file_outlined
+                              : Icons.check_circle,
+                        ),
+                        label: Text(
+                          cnhBack == null
+                              ? 'Capturar ou anexar verso da CNH'
+                              : 'Verso selecionado: ${cnhBack!.name}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
                       value: consent,
@@ -1002,11 +1213,13 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                   ? null
                   : () async {
                       if (!(formKey.currentState?.validate() ?? false)) return;
-                      if (cnhFile?.bytes == null || !consent) {
+                      if (cnhFront?.bytes == null ||
+                          (!cnhAsPdf && cnhBack?.bytes == null) ||
+                          !consent) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
                             content: Text(
-                              'Anexe a CNH e registre o consentimento.',
+                              'Anexe a CNH completa ou as fotos de frente e verso e registre o consentimento.',
                             ),
                           ),
                         );
@@ -1032,9 +1245,20 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                           companyId: companyId,
                           customerId: customerId,
                           token: token,
-                          fileName: cnhFile!.name,
-                          bytes: cnhFile!.bytes!,
+                          fileName: cnhFront!.name,
+                          bytes: cnhFront!.bytes!,
+                          side: 'front',
                         );
+                        if (!cnhAsPdf) {
+                          await _service.uploadCustomerCnh(
+                            companyId: companyId,
+                            customerId: customerId,
+                            token: token,
+                            fileName: cnhBack!.name,
+                            bytes: cnhBack!.bytes!,
+                            side: 'back',
+                          );
+                        }
                         if (dialogContext.mounted) {
                           Navigator.pop(dialogContext, customer);
                         }
@@ -1060,6 +1284,50 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
         ),
       ),
     );
+  }
+
+  Future<PlatformFile?> _pickCnhPdf() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['pdf'],
+      withData: true,
+    );
+    return result?.files.isNotEmpty == true ? result!.files.first : null;
+  }
+
+  Future<PlatformFile?> _pickCnhImage(String side) async {
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.camera_alt_outlined),
+              title: Text('Fotografar $side da CNH'),
+              subtitle: const Text(
+                'Posicione o documento dentro do enquadramento',
+              ),
+              onTap: () => Navigator.pop(sheetContext, ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Escolher imagem do aparelho'),
+              onTap: () => Navigator.pop(sheetContext, ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source == null) return null;
+    final image = await ImagePicker().pickImage(
+      source: source,
+      imageQuality: 82,
+      maxWidth: 1800,
+    );
+    if (image == null) return null;
+    final bytes = await image.readAsBytes();
+    return PlatformFile(name: image.name, size: bytes.length, bytes: bytes);
   }
 
   Widget _assistantProgress(BuildContext context) => Row(
@@ -1430,9 +1698,10 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                             children: [
                               if (canPay)
                                 OutlinedButton.icon(
-                                  onPressed: () => _action(id, 'pay'),
+                                  onPressed: () =>
+                                      _showPaymentDialog(reservation),
                                   icon: const Icon(Icons.payments_outlined),
-                                  label: const Text('Registrar pagamento'),
+                                  label: const Text('Confirmar pagamento'),
                                 ),
                               if (canApprove)
                                 FilledButton.icon(

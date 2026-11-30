@@ -383,8 +383,9 @@ class RentalService {
     required String token,
     required String fileName,
     required List<int> bytes,
+    String side = 'front',
   }) => _api.uploadAuthorizedFile(
-    '/rentals/companies/$companyId/customers/$customerId/verification/cnh',
+    '/rentals/companies/$companyId/customers/$customerId/verification/cnh?side=$side',
     token,
     fileName,
     bytes,
@@ -526,6 +527,17 @@ class RentalService {
     'method': method,
     if (paymentMode != null) 'payment_mode': paymentMode,
   }, token);
+
+  Future<Map<String, dynamic>> confirmManualPayment({
+    required String reservationId,
+    required String token,
+    required String method,
+    required String paymentMode,
+  }) => _api.postAuthorized(
+    '/rentals/reservations/$reservationId/payment-confirmation',
+    {'method': method, 'payment_mode': paymentMode},
+    token,
+  );
 
   Future<Map<String, dynamic>> confirmReservation({
     required String reservationId,

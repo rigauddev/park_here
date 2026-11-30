@@ -47,11 +47,12 @@ async def upload_customer_cnh(
     company_id: str,
     customer_id: str,
     file: UploadFile = File(...),
+    side: str = Query('front', pattern='^(front|back)$'),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     return await RentalService.upload_customer_cnh(
-        db, company_id, customer_id, file, current_user
+        db, company_id, customer_id, file, current_user, side
     )
 
 
@@ -63,7 +64,7 @@ async def read_customer_verification(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    if kind not in {'live-face', 'cnh'}:
+    if kind not in {'live-face', 'cnh', 'cnh-back'}:
         from fastapi import HTTPException
         raise HTTPException(status_code=404, detail='Tipo de verificação não encontrado')
     path = await RentalService.read_customer_verification_file(
@@ -232,6 +233,12 @@ async def get_reservation(reservation_id: str, db: AsyncSession = Depends(get_db
 @router.post("/reservations/{reservation_id}/pay", response_model=ReservationOut)
 async def pay_reservation(reservation_id: str, data: RentalPaymentInput, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     return await RentalService.pay_reservation(db, reservation_id, data.method, current_user, data.payment_mode)
+
+
+@router.post("/reservations/{reservation_id}/payment-confirmation", response_model=ReservationOut)
+async def confirm_manual_payment(reservation_id: str, data: RentalManualPaymentConfirmation, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    return await RentalService.confirm_manual_payment(db, reservation_id, data, current_user)
+
 
 @router.post("/reservations/{reservation_id}/confirm", response_model=ReservationOut)
 async def confirm_reservation(reservation_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
