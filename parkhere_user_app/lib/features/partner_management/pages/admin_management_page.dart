@@ -2359,7 +2359,29 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
               '${user['email'] ?? ''}\n${user['role'] == 'super_admin' ? 'Administrador master' : 'Gestão / suporte'} · ${user['email_verified'] == true ? 'e-mail verificado' : 'aguardando MFA'}',
             ),
             isThreeLine: true,
-            trailing: Text(user['is_active'] == true ? 'Ativo' : 'Inativo'),
+            trailing: PopupMenuButton<String>(
+              tooltip: 'Gerenciar acesso',
+              onSelected: (value) => _setUserActive(user, value == 'activate'),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: user['is_active'] == true ? 'deactivate' : 'activate',
+                  child: Text(
+                    user['is_active'] == true
+                        ? 'Desativar acesso'
+                        : 'Ativar acesso',
+                  ),
+                ),
+              ],
+              child: Chip(
+                label: Text(user['is_active'] == true ? 'Ativo' : 'Inativo'),
+                avatar: Icon(
+                  user['is_active'] == true
+                      ? Icons.check_circle_outline
+                      : Icons.pause_circle_outline,
+                  size: 18,
+                ),
+              ),
+            ),
           ),
         ),
       ),
