@@ -1801,6 +1801,9 @@ confirmar o pagamento de modo autenticado, sem alterar o contrato da tela.
   `latitude`, `longitude`, `description`, `whatsapp_phone`, `logo_url`,
   `accepts_affiliates`, `operating_hours` e `parent_unit_id`). A configuração específica do módulo começa depois
   desse cadastro.
+- A unidade também expõe `reservation_fee_mode` (`none`, `fixed` ou `percentage`),
+  `reservation_fee_value` e `allow_operator_unpaid_confirmation`. A política é
+  configurada pelo gestor em `PUT /tourism/units/{unit_id}/reservation-policy`.
 - `GET /tourism/units/{unit_id}/offers` lista passeios ativos.
 - `GET /tourism/offers/{offer_id}/availability?month=MM&year=AAAA` retorna a
   capacidade restante por data; datas com valor `0` devem ser exibidas como
@@ -1828,8 +1831,14 @@ confirmar o pagamento de modo autenticado, sem alterar o contrato da tela.
 - `POST /tourism/reservations/{id}/payment-confirmation` é exclusivo da equipe
   do parceiro no MVP e registra a conciliação manual (`method`, `amount` e,
   para maquininha, `transaction_reference`). Pagamento integral muda
-  `payment_status` para `paid` e `status` para `confirmed`; pagamento parcial
-  fica como `partial`/`pending_payment` e não garante a vaga.
+  `payment_status` para `paid` e `status` para `confirmed`; quando a unidade
+  configurou uma taxa, o pagamento que atingir `reservation_fee_amount` também
+  confirma a reserva e o saldo permanece pendente. Sem qualquer valor pago, a
+  resposta identifica `reservation_state: pre_reservation`; com a taxa mínima
+  paga, `reservation_state: reservation`.
+- CPFs são normalizados para a busca e não podem ser repetidos dentro da mesma
+  reserva. O endpoint `GET /tourism/customers/lookup?cpf=` retorna apenas a
+  projeção mínima do cliente para o formulário da equipe.
 
 ## Departamento pessoal (RH)
 

@@ -30,6 +30,12 @@ class TourismUnit(BaseModel):
     affiliate_commission_value = Column(Float, nullable=False, default=0)
     operator_commission_type = Column(String(20), nullable=False, default="percentage")
     operator_commission_value = Column(Float, nullable=False, default=0)
+    # Política comercial da reserva turística. ``none`` deixa o operador
+    # informar a taxa no atendimento; os demais modos são calculados no
+    # servidor e nunca confiamos em valores enviados pelo cliente.
+    reservation_fee_mode = Column(String(16), nullable=False, default="none")
+    reservation_fee_value = Column(Float, nullable=False, default=0)
+    allow_operator_unpaid_confirmation = Column(Boolean, nullable=False, default=False)
 
 
 class TourismOffer(BaseModel):
@@ -90,6 +96,7 @@ class TourismReservation(BaseModel):
     payment_mode = Column(String(24), nullable=True)
     payment_status = Column(String(24), nullable=False, default="pending")
     amount_paid = Column(Float, nullable=False, default=0)
+    reservation_fee_amount = Column(Float, nullable=False, default=0)
     payment_proof_url = Column(String(500), nullable=True)
     status = Column(String(30), nullable=False, default="pending_whatsapp")
     whatsapp_sent_at = Column(DateTime(timezone=True), nullable=True)

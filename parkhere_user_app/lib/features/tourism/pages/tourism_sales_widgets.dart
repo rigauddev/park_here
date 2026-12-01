@@ -85,6 +85,25 @@ class _PassengerSaleState extends State<_PassengerSale> {
     }
   }
 
+  Future<void> _pickBirthDate(int index) async {
+    final picked = await showDatePicker(
+      context: context,
+      firstDate: DateTime(1900),
+      lastDate: DateTime.now(),
+      initialDate: DateTime(1990),
+      helpText: 'Selecione a data de nascimento',
+    );
+    if (picked == null || !mounted) return;
+    final value =
+        '${picked.day.toString().padLeft(2, '0')}/${picked.month.toString().padLeft(2, '0')}/${picked.year}';
+    final controller = _controller(index, 'birth_date', value);
+    controller.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+    setState(() => passengers[index]['birth_date'] = value);
+  }
+
   @override
   void dispose() {
     for (final controller in controllers.values) {
@@ -95,6 +114,20 @@ class _PassengerSaleState extends State<_PassengerSale> {
 
   Future<void> send(String action) async {
     if (busy || !form.currentState!.validate()) return;
+    final cpfs = <String>{};
+    for (final passenger in passengers) {
+      final cpf = (passenger['cpf'] ?? '').replaceAll(RegExp(r'\D'), '');
+      if (cpf.isNotEmpty && !cpfs.add(cpf)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'O mesmo CPF só pode aparecer uma vez nesta reserva.',
+            ),
+          ),
+        );
+        return;
+      }
+    }
     form.currentState!.save();
     setState(() => busy = true);
     try {
@@ -115,6 +148,10 @@ class _PassengerSaleState extends State<_PassengerSale> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        const Text(
+          'Informe o CPF primeiro para localizar um cliente já cadastrado. Se não houver cadastro, preencha os dados para o pré-cadastro.',
+        ),
+        const SizedBox(height: 8),
         Row(
           children: [
             const Expanded(child: Text('Número de participantes')),
@@ -145,9 +182,9 @@ class _PassengerSaleState extends State<_PassengerSale> {
               runSpacing: 8,
               children: [
                 for (final (field, label, width) in [
-                  ('name', 'Nome completo', 195.0),
-                  ('birth_date', 'Nascimento (dd/mm/aaaa)', 165.0),
-                  ('cpf', 'CPF', 135.0),
+                  ('cpf', 'CPF *', 155.0),
+                  ('name', 'Nome completo *', 195.0),
+                  ('birth_date', 'Nascimento (dd/mm/aaaa) *', 165.0),
                   (
                     'phone',
                     index == 0 ? 'Contato do titular *' : 'Contato (opcional)',
@@ -171,6 +208,10 @@ class _PassengerSaleState extends State<_PassengerSale> {
                               )
                             : null,
                       ),
+                      readOnly: field == 'birth_date',
+                      onTap: field == 'birth_date'
+                          ? () => _pickBirthDate(index)
+                          : null,
                       onSaved: (v) => p[field] = v!.trim(),
                       validator: (v) {
                         final text = v?.trim() ?? '';
@@ -233,6 +274,9 @@ class _PassengerSaleState extends State<_PassengerSale> {
         ),
         const SizedBox(height: 8),
         const Text('Tipo de atendimento'),
+        const Text(
+          'Pré-reserva: nenhum valor pago e vaga ainda não garantida. Reserva: taxa configurada ou valor total pago.',
+        ),
         SegmentedButton<String>(
           segments: const [
             ButtonSegment(value: 'reservation', label: Text('Reserva')),

@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -62,6 +62,9 @@ class UnitCreate(BaseModel):
     affiliate_commission_value: float = Field(default=0, ge=0)
     operator_commission_type: str = Field(default="percentage", pattern=r"^(percentage|fixed)$")
     operator_commission_value: float = Field(default=0, ge=0)
+    reservation_fee_mode: str = Field(default="none", pattern=r"^(none|percentage|fixed)$")
+    reservation_fee_value: float = Field(default=0, ge=0)
+    allow_operator_unpaid_confirmation: bool = False
 
 
 class OfferCreate(BaseModel):
@@ -242,6 +245,12 @@ class CommissionConfig(BaseModel):
     operator_commission_value: float = Field(ge=0)
 
 
+class ReservationPolicyConfig(BaseModel):
+    reservation_fee_mode: str = Field(pattern=r"^(none|percentage|fixed)$")
+    reservation_fee_value: float = Field(ge=0)
+    allow_operator_unpaid_confirmation: bool = False
+
+
 def _unit_payload(row: TourismUnit) -> dict:
     return {"id": row.id, "tenant_id": row.tenant_id, "parent_unit_id": row.parent_unit_id,
             "unit_kind": row.unit_kind, "name": row.name,
@@ -257,6 +266,9 @@ def _unit_payload(row: TourismUnit) -> dict:
             "affiliate_commission_value": row.affiliate_commission_value,
             "operator_commission_type": row.operator_commission_type,
             "operator_commission_value": row.operator_commission_value,
+            "reservation_fee_mode": row.reservation_fee_mode,
+            "reservation_fee_value": row.reservation_fee_value,
+            "allow_operator_unpaid_confirmation": row.allow_operator_unpaid_confirmation,
             "operating_hours": json.loads(row.operating_hours or "{}")}
 
 
@@ -441,6 +453,12 @@ def _reservation_payload(
 ) -> dict:
     answers = json.loads(row.answers or "{}")
     payment_state = "paid" if row.payment_status == "paid" else ("partial" if row.payment_mode == "partial" else "pending")
+    reservation_fee_paid = (
+        row.reservation_fee_amount <= 0 and row.payment_status in {"paid", "waived"}
+    ) or (
+        row.reservation_fee_amount > 0
+        and row.amount_paid >= row.reservation_fee_amount
+    )
     passengers = [_participant_payload(item) for item in participants] if participants is not None else []
     if not passengers:
         for passenger in answers.get("passengers", []):
@@ -458,7 +476,10 @@ def _reservation_payload(
             "party_size": row.party_size, "answers": answers,
             "agreed_amount": row.agreed_amount, "payment_mode": row.payment_mode,
             "payment_status": row.payment_status, "status": row.status,
-            "amount_paid": row.amount_paid, "payment_proof_url": row.payment_proof_url,
+            "amount_paid": row.amount_paid, "reservation_fee_amount": row.reservation_fee_amount,
+            "reservation_fee_paid": reservation_fee_paid,
+            "reservation_state": "reservation" if reservation_fee_paid else "pre_reservation",
+            "payment_proof_url": row.payment_proof_url,
             "reservation_number": row.reservation_number or row.id[:8].upper(),
             "fleet_id": row.fleet_id, "fuel_liters_used": row.fuel_liters_used,
             "affiliate_code": row.affiliate_code,
@@ -486,6 +507,7 @@ def _normalized_participants(
         passengers = [{"name": holder_name, "cpf": getattr(customer, "cpf", None)}]
         passengers.extend({"name": f"Passageiro {index + 1}"} for index in range(1, party_size))
     normalized = []
+    seen_cpfs: set[str] = set()
     for index, item in enumerate(passengers, start=1):
         name = str(item.get("name") or "").strip()
         words = [word for word in re.split(r"\s+", name) if word]
@@ -494,6 +516,13 @@ def _normalized_participants(
         cpf = "".join(ch for ch in str(item.get("cpf") or "") if ch.isdigit())
         if cpf and not _is_valid_cpf(cpf):
             raise HTTPException(status_code=422, detail=f"CPF inválido para {name}")
+        if cpf and cpf in seen_cpfs:
+            raise HTTPException(
+                status_code=422,
+                detail="O mesmo CPF não pode ser incluído duas vezes na mesma reserva",
+            )
+        if cpf:
+            seen_cpfs.add(cpf)
         birth_date: date | None = None
         raw_birth_date = str(item.get("birth_date") or "").strip()
         if raw_birth_date:
@@ -589,13 +618,17 @@ async def lookup_tourism_customer(
     digits = "".join(ch for ch in cpf if ch.isdigit())
     if not _is_valid_cpf(digits):
         raise HTTPException(status_code=422, detail="CPF inválido")
+    normalized_cpf = func.replace(func.replace(func.replace(User.cpf, ".", ""), "-", ""), " ", "")
     stmt = select(User).where(
         User.role == UserRoleEnum.CUSTOMER,
         User.is_active.is_(True),
-        func.replace(func.replace(User.cpf, ".", ""), "-", "") == digits,
+        normalized_cpf == digits,
     )
     if current_user.role != UserRoleEnum.SUPER_ADMIN:
-        stmt = stmt.where(User.tenant_id == current_user.tenant_id)
+        # Customer accounts are intentionally global (tenant_id NULL) so a
+        # person can reserve services from more than one partner. Staff still
+        # receives only the minimal projection needed by the reservation form.
+        stmt = stmt.where(or_(User.tenant_id == current_user.tenant_id, User.tenant_id.is_(None)))
     customer = await db.scalar(stmt)
     if customer is None:
         return {"found": False, "customer": None}
@@ -635,6 +668,8 @@ async def list_units(city: str | None = Query(default=None), mine: bool = False,
 async def create_unit(data: UnitCreate, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN} or not current_user.tenant_id:
         raise HTTPException(status_code=403, detail="Somente o gestor pode cadastrar o serviço turístico")
+    if data.reservation_fee_mode == "percentage" and data.reservation_fee_value > 100:
+        raise HTTPException(status_code=422, detail="A taxa percentual não pode exceder 100%")
     payload = data.model_dump()
     payload["unit_kind"] = "branch" if payload.get("parent_unit_id") else "matrix"
     payload["operating_hours"] = json.dumps(payload.get("operating_hours") or {})
@@ -658,6 +693,27 @@ async def configure_commissions(
         raise HTTPException(status_code=422, detail="A comissão do operador não pode exceder 100%")
     for key, value in data.model_dump().items():
         setattr(unit, key, value)
+    await db.commit()
+    await db.refresh(unit)
+    return _unit_payload(unit)
+
+
+@router.put("/units/{unit_id}/reservation-policy")
+async def configure_reservation_policy(
+    unit_id: str,
+    data: ReservationPolicyConfig,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Configure the minimum amount that guarantees a tourism reservation."""
+    unit = await _unit_for_user(db, unit_id, current_user)
+    if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN}:
+        raise HTTPException(status_code=403, detail="Somente o gestor pode configurar a política de reservas")
+    if data.reservation_fee_mode == "percentage" and data.reservation_fee_value > 100:
+        raise HTTPException(status_code=422, detail="A taxa percentual não pode exceder 100%")
+    unit.reservation_fee_mode = data.reservation_fee_mode
+    unit.reservation_fee_value = data.reservation_fee_value
+    unit.allow_operator_unpaid_confirmation = data.allow_operator_unpaid_confirmation
     await db.commit()
     await db.refresh(unit)
     return _unit_payload(unit)
@@ -1403,7 +1459,8 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
     used = int(await db.scalar(select(func.coalesce(func.sum(TourismReservation.party_size), 0)).where(
         capacity_filter, TourismReservation.scheduled_date == scheduled_date,
         TourismReservation.status.in_(["confirmed", "checked_in", "completed"]),
-        TourismReservation.payment_status == "paid")) or 0)
+        (TourismReservation.payment_status == "paid") |
+        (TourismReservation.amount_paid >= TourismReservation.reservation_fee_amount))) or 0)
     capacity = departure.capacity if departure else offer.capacity_per_day
     if used + data.party_size > capacity and data.booking_mode != "waitlist":
         raise HTTPException(status_code=409, detail="Não há vagas para esta data")
@@ -1422,6 +1479,12 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
     # Every pre-reservation has a server-calculated commercial total. Payment
     # can happen later, but the amount is never supplied by the client.
     agreed_amount = offer.price * data.party_size
+    if unit.reservation_fee_mode == "fixed":
+        reservation_fee_amount = min(agreed_amount, float(unit.reservation_fee_value or 0))
+    elif unit.reservation_fee_mode == "percentage":
+        reservation_fee_amount = agreed_amount * float(unit.reservation_fee_value or 0) / 100
+    else:
+        reservation_fee_amount = 0
     short_number = f"SH-{secrets.token_hex(4).upper()}"
     answers = {**data.answers, "booking_mode": data.booking_mode, "passengers": data.passengers}
     commission_base = offer.price * data.party_size
@@ -1433,6 +1496,7 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
         customer_user_id=customer_id, seller_id=current_user.id if is_staff else None, scheduled_date=scheduled_date, departure_id=departure.id if departure else None, party_size=data.party_size,
         answers=json.dumps(answers), status=initial_status,
         agreed_amount=agreed_amount,
+        reservation_fee_amount=round(reservation_fee_amount, 2),
         payment_mode="full" if data.booking_mode in {"pay", "reservation"} else None,
         reservation_number=short_number,
         fleet_id=departure.fleet_id if departure else offer.fleet_id,
@@ -1781,11 +1845,13 @@ async def confirm_tourism_manual_payment(
     reservation.amount_paid = round((reservation.amount_paid or 0) + data.amount, 2)
     reservation.payment_mode = "full" if reservation.amount_paid >= (reservation.agreed_amount or 0) else "partial"
     reservation.payment_status = "paid" if reservation.payment_mode == "full" else "partial"
-    # A paid reservation is guaranteed.  Partial payment remains a
-    # pre-reservation and does not consume capacity until settled.
-    reservation.status = "confirmed" if reservation.payment_status == "paid" else "pending_payment"
-    reservation.confirmed_at = datetime.now(timezone.utc) if reservation.payment_status == "paid" else reservation.confirmed_at
-    reservation.confirmed_by_id = current_user.id if reservation.payment_status == "paid" else reservation.confirmed_by_id
+    # A configured reservation fee guarantees the spot even when the balance
+    # remains open. Without a configured fee, only full payment confirms it.
+    fee_paid = reservation.reservation_fee_amount > 0 and reservation.amount_paid >= reservation.reservation_fee_amount
+    is_confirmed = reservation.payment_status == "paid" or fee_paid
+    reservation.status = "confirmed" if is_confirmed else "pending_payment"
+    reservation.confirmed_at = datetime.now(timezone.utc) if is_confirmed else reservation.confirmed_at
+    reservation.confirmed_by_id = current_user.id if is_confirmed else reservation.confirmed_by_id
     participants = (await db.scalars(select(TourismReservationParticipant).where(
         TourismReservationParticipant.reservation_id == reservation.id,
         TourismReservationParticipant.deleted_at.is_(None),
@@ -1888,7 +1954,19 @@ async def confirm_reservation(reservation_id: str, data: ReservationConfirm, db:
     row = await db.scalar(select(TourismReservation).where(TourismReservation.id == reservation_id, TourismReservation.tenant_id == current_user.tenant_id))
     if row is None: raise HTTPException(status_code=404, detail="Pré-reserva não encontrada")
     await _unit_for_user(db, row.unit_id, current_user)
-    row.agreed_amount = data.amount; row.payment_mode = data.payment_mode; row.status = "pending_payment"; row.confirmed_at = datetime.now(timezone.utc); row.confirmed_by_id = current_user.id
+    if data.amount > 0:
+        row.agreed_amount = data.amount
+    row.payment_mode = data.payment_mode
+    unit = await _unit_for_user(db, row.unit_id, current_user)
+    if data.amount == 0:
+        if current_user.role == UserRoleEnum.OPERATOR and not unit.allow_operator_unpaid_confirmation:
+            raise HTTPException(status_code=403, detail="O gestor não autorizou confirmar sem pagamento")
+        row.status = "confirmed"
+        row.payment_status = "waived"
+        row.confirmed_at = datetime.now(timezone.utc)
+        row.confirmed_by_id = current_user.id
+    else:
+        row.status = "pending_payment"; row.confirmed_at = datetime.now(timezone.utc); row.confirmed_by_id = current_user.id
     await db.commit(); await db.refresh(row); return _reservation_payload(row)
 
 
