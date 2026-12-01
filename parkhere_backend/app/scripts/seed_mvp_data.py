@@ -198,15 +198,15 @@ async def seed_homologation_valenca():
         customer = User(
             name="Cliente de Homologação", firt_name="Cliente",
             email="cliente@parkhere.test", password_hash=hash_password("123456"),
-            phone="75988887777", cpf="11111111111", phone_verified=True, email_verified=True,
+            phone="75988887777", cpf="52998224725", phone_verified=True, email_verified=True,
             role=UserRoleEnum.CUSTOMER,
         )
         customers = [
             User(name="Cliente Dois", firt_name="Cliente", email="cliente2@servicehub.test",
-                 password_hash=hash_password("123456"), phone="75988887778", cpf="11111111112",
+                 password_hash=hash_password("123456"), phone="75988887778", cpf="11144477735",
                  phone_verified=True, email_verified=True, role=UserRoleEnum.CUSTOMER),
             User(name="Cliente Três", firt_name="Cliente", email="cliente3@servicehub.test",
-                 password_hash=hash_password("123456"), phone="75988887779", cpf="11111111113",
+                 password_hash=hash_password("123456"), phone="12345678909", cpf="12345678909",
                  phone_verified=True, email_verified=True, role=UserRoleEnum.CUSTOMER),
         ]
         rental_manager = User(
