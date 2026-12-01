@@ -459,6 +459,12 @@ class OperatorShiftRequirementRequest(BaseModel):
     requires_shift: bool
 
 
+class OperatorCompensationRequest(BaseModel):
+    commission_type: str = Field(default="percentage", pattern="^(percentage|fixed)$")
+    commission_value: float = Field(default=0, ge=0)
+    salary_amount: float | None = Field(default=None, ge=0)
+
+
 class GuideCommissionRequest(BaseModel):
     commission_type: str = 'percentage'
     commission_value: float = 0
@@ -3373,6 +3379,35 @@ async def set_operator_shift_requirement(
     operator.requires_shift = data.requires_shift
     await db.commit()
     return {"operator_id": operator.id, "requires_shift": operator.requires_shift}
+
+
+@router.put("/operators/{operator_id}/compensation", response_model=PartnerOperatorResponse)
+async def set_operator_compensation(
+    operator_id: str,
+    data: OperatorCompensationRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Gestor-only salary and commission configuration for payroll."""
+    await _ensure_partner_manager(db, current_user)
+    await _ensure_partner_feature(db, current_user, "team_management")
+    if data.commission_type == "percentage" and data.commission_value > 100:
+        raise HTTPException(status_code=422, detail="A comissão percentual não pode exceder 100%")
+    operator = await db.scalar(select(User).where(
+        User.id == operator_id,
+        User.tenant_id == current_user.tenant_id,
+        User.role == UserRoleEnum.OPERATOR,
+        User.deleted_at.is_(None),
+    ).with_for_update())
+    if operator is None:
+        raise HTTPException(status_code=404, detail="Operador não encontrado")
+    operator.commission_type = data.commission_type
+    operator.commission_value = data.commission_value
+    operator.commission_percentage = data.commission_value if data.commission_type == "percentage" else None
+    operator.salary_amount = data.salary_amount
+    await db.commit()
+    await db.refresh(operator)
+    return _operator_response(operator)
 
 
 @router.get("/operators/{operator_id}/parkings")

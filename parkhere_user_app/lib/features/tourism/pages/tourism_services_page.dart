@@ -392,7 +392,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
     var effectiveRemaining = departures.isEmpty
         ? (remaining ?? 0)
         : ((departures.first['remaining'] as num?)?.toInt() ?? 0);
-    String mode = 'agent';
+    String mode = staff ? 'reservation' : 'agent';
     String paymentMethod = 'pix';
     if (!mounted) return;
     final values =
@@ -575,12 +575,28 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                         title: const Text('Falar com um agente'),
                         subtitle: const Text('Pré-reserva pelo WhatsApp'),
                       )
-                    else
-                      const ListTile(
-                        leading: Icon(Icons.schedule_outlined),
-                        title: Text('Criar pré-reserva'),
-                        subtitle: Text('A cobrança será iniciada após salvar.'),
+                    else ...[
+                      RadioListTile(
+                        value: 'reservation',
+                        groupValue: mode,
+                        onChanged: (v) =>
+                            setDialogState(() => mode = v.toString()),
+                        title: const Text('Reserva'),
+                        subtitle: const Text(
+                          'Conclua o registro e o pagamento sem aprovação adicional.',
+                        ),
                       ),
+                      RadioListTile(
+                        value: 'pre_reservation',
+                        groupValue: mode,
+                        onChanged: (v) =>
+                            setDialogState(() => mode = v.toString()),
+                        title: const Text('Pré-reserva'),
+                        subtitle: const Text(
+                          'Não garante vaga até que o pagamento seja confirmado.',
+                        ),
+                      ),
+                    ],
                     if (!staff)
                       RadioListTile(
                         value: 'pay',
@@ -653,7 +669,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                     departureId,
                     paymentMethod,
                   )),
-                  child: Text(staff ? 'Criar pré-reserva' : 'Continuar'),
+                  child: Text(staff ? 'Continuar para pagamento' : 'Continuar'),
                 ),
               ],
             ),
@@ -671,7 +687,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
         if (values.$5.isNotEmpty) 'promotion_code': values.$5,
         if (values.$6 != null) 'departure_id': values.$6,
         if (!staff && values.$2 == 'pay') 'payment_method': values.$7,
-        'booking_mode': staff ? 'pre_reservation' : values.$2,
+        'booking_mode': values.$2,
       }, _token!);
       if (!mounted) return;
       final url = result['whatsapp_url']?.toString();
@@ -870,22 +886,30 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
     );
     if (request == null || !mounted) return;
     try {
-      final intent = await _api.postAuthorized(
-        '/tourism/reservations/${reservation['id']}/payment-intents',
+      final result = await _api.postAuthorized(
+        '/tourism/reservations/${reservation['id']}/payment-confirmation',
         request,
         _token!,
       );
       if (!mounted) return;
-      final amount = (intent['amount'] as num?)?.toDouble() ?? 0;
-      final method = intent['method']?.toString() ?? 'pix';
+      final payment = Map<String, dynamic>.from(
+        result['payment'] as Map? ?? const <String, dynamic>{},
+      );
+      final amount = (payment['amount'] as num?)?.toDouble() ?? 0;
+      final method = payment['method']?.toString() ?? 'pix';
+      final status = result['payment_status']?.toString() ?? 'pending';
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Forma de pagamento registrada'),
+          title: Text(
+            status == 'paid'
+                ? 'Reserva confirmada'
+                : 'Pagamento parcial registrado',
+          ),
           content: SelectableText(
-            'Valor previsto: R\$ ${amount.toStringAsFixed(2)}\n\n'
-            'Forma: $method\n'
-            'Nenhuma cobrança foi iniciada. O status continuará pendente até a integração de pagamentos ou uma confirmação manual autorizada.',
+            'Valor registrado: R\$ ${amount.toStringAsFixed(2)}\n\n'
+                'Forma: $method\n'
+                '${status == 'paid' ? 'A reserva está garantida.' : 'A reserva permanece como pré-reserva até o pagamento do saldo.'}',
           ),
           actions: [
             FilledButton(
@@ -895,6 +919,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
           ],
         ),
       );
+      await _load();
     } catch (error) {
       if (mounted) await ApiFeedback.show(context, error.toString());
     }

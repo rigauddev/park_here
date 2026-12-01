@@ -136,7 +136,7 @@ class ReservationCreate(BaseModel):
     departure_id: str | None = None
     booking_mode: str = Field(
         default="agent",
-        pattern=r"^(agent|pay|waitlist|pre_reservation)$",
+        pattern=r"^(agent|reservation|pay|waitlist|pre_reservation)$",
     )
     payment_method: str = Field(default="pix", pattern=r"^(pix|credit_card|debit_card|in_person)$")
     passengers: list[dict] = Field(default_factory=list, max_length=100)
@@ -167,6 +167,19 @@ class TourismPaymentIntentCreate(BaseModel):
     """
     method: str = Field(pattern=r"^(pix|credit_card|debit_card|in_person)$")
     amount: float | None = Field(default=None, gt=0)
+    transaction_reference: str | None = Field(default=None, min_length=3, max_length=120)
+
+
+class TourismManualPaymentConfirmation(BaseModel):
+    """Staff reconciliation for the MVP.
+
+    This is deliberately separate from ``payment-intents``: selecting PIX or
+    card does not settle money. Only an authenticated operator/manager who
+    checked the payment may move the reservation to paid/partial.
+    """
+
+    method: str = Field(pattern=r"^(pix|credit_card|debit_card|in_person)$")
+    amount: float = Field(gt=0)
     transaction_reference: str | None = Field(default=None, min_length=3, max_length=120)
 
 
@@ -1259,9 +1272,14 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
     capacity = departure.capacity if departure else offer.capacity_per_day
     if used + data.party_size > capacity and data.booking_mode != "waitlist":
         raise HTTPException(status_code=409, detail="Não há vagas para esta data")
-    payment_requested = data.booking_mode in {"pay", "pre_reservation"}
+    payment_requested = data.booking_mode in {"pay", "reservation", "pre_reservation"}
+    # Staff members are the partner's authenticated decision-maker: their
+    # reservation never enters an approval queue.  A customer request made
+    # through WhatsApp remains a pre-reservation until payment is confirmed.
     initial_status = "waitlist" if data.booking_mode == "waitlist" else (
-        "pending_payment" if payment_requested else "pending_whatsapp"
+        "pending_payment"
+        if payment_requested or is_staff
+        else "pending_whatsapp"
     )
     # A pre-reservation made by staff has its commercial total defined, but no
     # provider request exists until the staff explicitly chooses the payment
@@ -1280,7 +1298,7 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
         customer_user_id=customer_id, seller_id=current_user.id if is_staff else None, scheduled_date=scheduled_date, departure_id=departure.id if departure else None, party_size=data.party_size,
         answers=json.dumps(answers), status=initial_status,
         agreed_amount=agreed_amount,
-        payment_mode="full" if data.booking_mode == "pay" else None,
+        payment_mode="full" if data.booking_mode in {"pay", "reservation"} else None,
         reservation_number=short_number,
         fleet_id=departure.fleet_id if departure else offer.fleet_id,
         affiliate_code=data.affiliate_code, affiliate_commission_amount=affiliate_amount if data.affiliate_code else 0,
@@ -1583,6 +1601,73 @@ async def create_tourism_payment_intent(
     )
     await db.commit()
     return _payment_intent_payload(intent)
+
+
+@router.post("/reservations/{reservation_id}/payment-confirmation")
+async def confirm_tourism_manual_payment(
+    reservation_id: str,
+    data: TourismManualPaymentConfirmation,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Reconcile a payment recorded by the tourism team.
+
+    The MVP stores the method and transaction reference only.  It does not
+    claim that PIX/card was charged.  A provider webhook can later call the
+    same state transition with an authenticated system principal.
+    """
+    if current_user.role not in {
+        UserRoleEnum.PARTNER_MANAGER,
+        UserRoleEnum.OPERATOR,
+        UserRoleEnum.SUPER_ADMIN,
+    }:
+        raise HTTPException(status_code=403, detail="Somente a equipe do serviço pode confirmar pagamento")
+    reservation = await db.scalar(
+        select(TourismReservation).where(
+            TourismReservation.id == reservation_id,
+            TourismReservation.deleted_at.is_(None),
+        ).with_for_update()
+    )
+    if reservation is None:
+        raise HTTPException(status_code=404, detail="Reserva turística não encontrada")
+    await _unit_for_user(db, reservation.unit_id, current_user)
+    if reservation.status in {"cancelled", "completed"}:
+        raise HTTPException(status_code=409, detail="A reserva não aceita pagamento neste status")
+    if data.method == "in_person" and not (data.transaction_reference or "").strip():
+        raise HTTPException(status_code=422, detail="Informe o número da transação da maquininha")
+    pending = round(max(0, (reservation.agreed_amount or 0) - (reservation.amount_paid or 0)), 2)
+    if data.amount > pending:
+        raise HTTPException(status_code=422, detail="O valor excede o saldo pendente da reserva")
+    intent = await _create_tourism_payment_intent(
+        db, reservation, method=data.method, amount=data.amount,
+        transaction_reference=data.transaction_reference,
+    )
+    reservation.amount_paid = round((reservation.amount_paid or 0) + data.amount, 2)
+    reservation.payment_mode = "full" if reservation.amount_paid >= (reservation.agreed_amount or 0) else "partial"
+    reservation.payment_status = "paid" if reservation.payment_mode == "full" else "partial"
+    # A paid reservation is guaranteed.  Partial payment remains a
+    # pre-reservation and does not consume capacity until settled.
+    reservation.status = "confirmed" if reservation.payment_status == "paid" else "pending_payment"
+    reservation.confirmed_at = datetime.now(timezone.utc) if reservation.payment_status == "paid" else reservation.confirmed_at
+    reservation.confirmed_by_id = current_user.id if reservation.payment_status == "paid" else reservation.confirmed_by_id
+    participants = (await db.scalars(select(TourismReservationParticipant).where(
+        TourismReservationParticipant.reservation_id == reservation.id,
+        TourismReservationParticipant.deleted_at.is_(None),
+    ))).all()
+    for participant in participants:
+        participant.payment_status = reservation.payment_status
+        if reservation.payment_status == "paid":
+            participant.paid_at = datetime.now(timezone.utc)
+    intent.status = "manually_confirmed"
+    intent.confirmed_at = datetime.now(timezone.utc)
+    await db.commit()
+    await db.refresh(reservation)
+    return {
+        "reservation": _reservation_payload(reservation, participants=participants),
+        "payment": _payment_intent_payload(intent),
+        "payment_status": reservation.payment_status,
+        "status": reservation.status,
+    }
 
 
 @router.get("/sales")

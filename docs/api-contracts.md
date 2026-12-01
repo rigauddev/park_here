@@ -1808,10 +1808,10 @@ confirmar o pagamento de modo autenticado, sem alterar o contrato da tela.
 - `POST /tourism/offers` cria uma oferta com `name`, `description`, `price`,
   `duration_minutes`, `capacity_per_day`, `photos` e `questionnaire`.
 - `POST /tourism/reservations` recebe `offer_id`, `scheduled_date`,
-  `party_size`, `answers`, `passengers` e `booking_mode` (`agent`, `pay`,
+  `party_size`, `answers`, `passengers` e `booking_mode` (`agent`, `reservation`, `pay`,
   `pre_reservation` ou `waitlist`). Operadores/gestores também podem informar
-  `customer_user_id`. `agent` cria `pending_whatsapp`; `pre_reservation`
-  cria `pending_payment` com o total calculado, mas **sem** gerar cobrança;
+  `customer_user_id`. `agent` de cliente cria `pending_whatsapp`; `reservation`,
+  `pay` e `pre_reservation` criam `pending_payment` com o total calculado, mas **sem** gerar cobrança;
   a equipe escolhe total/parcial e a forma de pagamento somente na etapa
   seguinte. `pay` permanece compatível com o fluxo antigo e já cria a intenção
   integral. `waitlist` cria a solicitação em fila mesmo quando a capacidade
@@ -1825,6 +1825,11 @@ confirmar o pagamento de modo autenticado, sem alterar o contrato da tela.
   de pagamento e o valor pretendido. Não devolve QR Code/link nem confirma a
   reserva. `POST /tourism/reservations/{id}/pay` está bloqueado para clientes
   até que a confirmação autenticada do provedor seja integrada.
+- `POST /tourism/reservations/{id}/payment-confirmation` é exclusivo da equipe
+  do parceiro no MVP e registra a conciliação manual (`method`, `amount` e,
+  para maquininha, `transaction_reference`). Pagamento integral muda
+  `payment_status` para `paid` e `status` para `confirmed`; pagamento parcial
+  fica como `partial`/`pending_payment` e não garante a vaga.
 
 ## Departamento pessoal (RH)
 
@@ -1995,7 +2000,9 @@ perder a autoria da venda nem a comissão correspondente.
   as pessoas e devolve um `payment_intent` persistido com o valor pendente.
 - A inclusão não confirma cobrança. Enquanto o provedor de pagamento não
   retornar confirmação autenticada, a reserva permanece em
-  `pending_payment` e os passageiros ficam com `payment_status: pending`.
+  `pending_payment` e os passageiros ficam com `payment_status: pending`. A
+  equipe pode confirmar manualmente pelo endpoint de conciliação documentado
+  acima; só então o pagamento integral garante a vaga.
 - `GET /tourism/reservations` passa a retornar a lista de passageiros com o
   respectivo estado de pagamento e vendedor. Dados das reservas antigas em
   `answers.passengers` permanecem legíveis para compatibilidade.
@@ -2004,8 +2011,9 @@ Ao criar uma reserva com `booking_mode: "pay"`, a resposta retorna um registro
 de forma de pagamento com `id`, `status: "payment_method_registered"`,
 `method`, `amount` e `external_reference`. `qr_code` e `checkout_url` são
 `null` até a integração Mercado Pago. O payload aceita `payment_method`
-(`pix`, `credit_card`, `debit_card` ou `in_person`); o app não chama um
-endpoint de confirmação diretamente.
+(`pix`, `credit_card`, `debit_card` ou `in_person`); o cliente não chama um
+endpoint de confirmação diretamente. O painel operacional usa a confirmação
+manual após conferir o recebimento.
 
 `POST /tourism/reservations/{id}/payment-intents` permite ao cliente dono da
 reserva ou à equipe autorizada gerar uma nova intenção, com:
@@ -2283,3 +2291,21 @@ o backend valida que o vínculo está aprovado antes de registrar a comissão.
 indicações: `affiliate_code`, `approved_services`,
 `confirmed_reservations`, `commission_to_receive` e `link_clicks`. O endpoint
 não expõe dados operacionais, dados pessoais ou tokens de parceiros.
+
+### Remuneração de operadores
+
+`PUT /partners/operators/{operator_id}/compensation` é restrito ao gestor do
+tenant e atualiza os dados usados pela folha:
+
+```json
+{
+  "commission_type": "percentage",
+  "commission_value": 5,
+  "salary_amount": 2200
+}
+```
+
+`commission_type` pode ser `percentage` (0 a 100) ou `fixed`; o valor fixo é
+interpretado na moeda do tenant. O operador nunca pode alterar o próprio
+salário/comissão. A resposta retorna o perfil atualizado e a alteração fica
+disponível para os relatórios de comissões e folha de pagamento.

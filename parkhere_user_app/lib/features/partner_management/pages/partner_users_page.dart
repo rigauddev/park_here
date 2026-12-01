@@ -541,11 +541,21 @@ class _OperatorAssignmentDialogState
   bool loadingAssignments = true;
   bool savingAssignments = false;
   late bool requiresShift;
+  late final TextEditingController commissionController;
+  late final TextEditingController salaryController;
+  late String commissionType;
 
   @override
   void initState() {
     super.initState();
     requiresShift = widget.operator.requiresShift;
+    commissionType = widget.operator.commissionType;
+    commissionController = TextEditingController(
+      text: (widget.operator.commissionValue ?? 0).toString(),
+    );
+    salaryController = TextEditingController(
+      text: widget.operator.salaryAmount?.toString() ?? '',
+    );
     selectedPermissions.addAll(
       widget.operator.permissions.isNotEmpty
           ? widget.operator.permissions
@@ -553,6 +563,13 @@ class _OperatorAssignmentDialogState
     );
     _loadAssignments();
     _loadProfiles();
+  }
+
+  @override
+  void dispose() {
+    commissionController.dispose();
+    salaryController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadProfiles() async {
@@ -625,6 +642,59 @@ class _OperatorAssignmentDialogState
                 'Situação',
                 widget.operator.isActive ? 'Ativo' : 'Inativo',
               ),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: commissionType,
+                      decoration: const InputDecoration(
+                        labelText: 'Comissão',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'percentage', child: Text('%')),
+                        DropdownMenuItem(
+                          value: 'fixed',
+                          child: Text('Valor fixo'),
+                        ),
+                      ],
+                      onChanged: savingAssignments
+                          ? null
+                          : (value) => setState(
+                              () => commissionType = value ?? 'percentage',
+                            ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: commissionController,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: 'Valor da comissão',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: salaryController,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Salário mensal (R\$)',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 12),
               SwitchListTile(
                 value: requiresShift,
                 title: const Text('Exigir abertura de turno'),
@@ -794,6 +864,20 @@ class _OperatorAssignmentDialogState
                   },
                 )
                 .toList(),
+          );
+      await ref
+          .read(partnerOperatorsProvider.notifier)
+          .setCompensation(
+            widget.operator.id,
+            commissionType: commissionType,
+            commissionValue:
+                double.tryParse(
+                  commissionController.text.replaceAll(',', '.'),
+                ) ??
+                0,
+            salaryAmount: salaryController.text.trim().isEmpty
+                ? null
+                : double.tryParse(salaryController.text.replaceAll(',', '.')),
           );
       final token = ref.read(authProvider).accessToken;
       if (token != null) {

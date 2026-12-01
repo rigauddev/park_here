@@ -104,6 +104,23 @@ class PartnerOperatorsNotifier
     state = await AsyncValue.guard(fetch);
   }
 
+  Future<void> setCompensation(
+    String operatorId, {
+    required String commissionType,
+    required double commissionValue,
+    double? salaryAmount,
+  }) async {
+    final token = ref.read(authProvider).accessToken;
+    if (token == null) throw Exception('Sessão expirada.');
+    await _api.putAuthorized('/partners/operators/$operatorId/compensation', {
+      'commission_type': commissionType,
+      'commission_value': commissionValue,
+      if (salaryAmount != null) 'salary_amount': salaryAmount,
+    }, token);
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(fetch);
+  }
+
   Future<List<String>> fetchOperatorParkings(String operatorId) async {
     final token = ref.read(authProvider).accessToken;
     if (token == null) throw Exception('Sessão expirada.');
