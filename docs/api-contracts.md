@@ -1228,11 +1228,12 @@ e credenciais apenas no backend.
 ## Gestão Financeira Pro: Centros de Custo e Lançamentos Manuais
 
 ### 1. `GET /partners/financial-summary`
-- Parâmetros opcionais: `start_date` (YYYY-MM-DD), `end_date` (YYYY-MM-DD), `period_days` (inteiro), `parking_id`, `rental_company_id` e `service_type` (`parking` ou `vehicle_rental`).
+- Parâmetros opcionais: `start_date` (YYYY-MM-DD), `end_date` (YYYY-MM-DD), `period_days` (inteiro), `parking_id`, `rental_company_id`, `service_unit_id` e `service_type`.
 - Datas em formato calendário são inclusivas: `end_date=2026-11-27` abrange
   todos os lançamentos e reservas até `27/11/2026 23:59:59.999999`, não
   apenas os registros criados à meia-noite.
 - `parking_id` filtra simultaneamente as receitas de reservas e as vendas de conveniência daquela unidade; sem o filtro, o resumo permanece consolidado para todo o tenant.
+- `service_unit_id` é o filtro genérico da unidade matriz/filial e deve ser usado pelas telas novas; ele filtra reservas, lançamentos e conveniência vinculada à mesma unidade, independentemente do tipo de serviço.
 - Se omitidos, o padrão é o **mês calendário atual** (do primeiro ao último dia).
 - Response inclui:
   - `consolidated`: Receita bruta combinada, estornos, taxas da plataforma, receita líquida real e número de operações.
@@ -1250,8 +1251,9 @@ e credenciais apenas no backend.
 ### `GET /rentals/companies/{company_id}/availability`
 - Query obrigatória: `start_date` e `end_date` em ISO-8601.
 - Query opcional: `group_id` para filtrar a categoria comercial.
-- Retorna somente veículos ativos sem reserva sobreposta no período, respeitando
-  reservas pendentes/em andamento e categorias bloqueadas. O endpoint também
+- Retorna somente veículos ativos sem reserva garantida sobreposta no período;
+  pré-reservas sem pagamento não bloqueiam a frota, enquanto reservas com valor
+  integral ou taxa de reserva paga permanecem bloqueadas. O endpoint também
   aplica uma janela operacional de 3 horas entre a devolução de uma reserva e
   a próxima retirada, destinada à vistoria e limpeza do veículo. A tela do
   cliente deve consultar este endpoint depois que o período for escolhido.
@@ -1268,7 +1270,7 @@ e credenciais apenas no backend.
 - Desativação lógica do centro de custo (`is_active = false`). Status 204.
 
 ### 5. `GET /partners/financial/entries`
-- Filtros opcionais: `start_date`, `end_date`, `entry_type` (`income` | `expense`), `cost_center_id`. Padrão: mês atual.
+- Filtros opcionais: `start_date`, `end_date`, `entry_type` (`income` | `expense`), `cost_center_id`, `service_unit_id`. Padrão: mês atual.
 - Response: Lista ordenada por data decrescente com centro de custo vinculado, responsável, valor e forma de pagamento.
 
 ### 6. `POST /partners/financial/entries`
@@ -1292,7 +1294,7 @@ e credenciais apenas no backend.
 Relatório normalizado de reservas de todos os módulos. Substitui o consumo do
 relatório legado exclusivo de estacionamento na aba financeira.
 
-- Filtros opcionais: `start_date`, `end_date`, `service_type`
+- Filtros opcionais: `start_date`, `end_date`, `service_type`, `service_unit_id`
   (`parking`, `vehicle_rental`, `sports_field`, `tourism_company` ou `all`) e
   `limit` (máximo 200).
 - Os filtros de data em `YYYY-MM-DD` também são inclusivos para o último dia

@@ -291,6 +291,9 @@ class PartnerOperatorCreateRequest(BaseModel):
     accepted_terms: bool
     permissions: list[str] | None = None
     requires_shift: bool = True
+    commission_type: str = Field(default="percentage", pattern="^(percentage|fixed)$")
+    commission_value: float | None = Field(default=None, ge=0)
+    salary_amount: float | None = Field(default=None, ge=0)
 
     @field_validator("cpf")
     @classmethod
@@ -447,6 +450,9 @@ class PartnerOperatorResponse(BaseModel):
     is_active: bool
     created_at: str
     requires_shift: bool = True
+    commission_type: str = "percentage"
+    commission_value: float | None = None
+    salary_amount: float | None = None
 
 
 class OperatorShiftRequirementRequest(BaseModel):
@@ -1870,6 +1876,7 @@ async def list_financial_reservations(
     start_date: str | None = None,
     end_date: str | None = None,
     service_type: str | None = None,
+    service_unit_id: str | None = None,
     limit: int = Query(default=100, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -1911,6 +1918,8 @@ async def list_financial_reservations(
             .join(Parking, Parking.id == Reservation.parking_id)
             .where(Parking.tenant_id == current_user.tenant_id)
         )
+        if service_unit_id:
+            query = query.where(Parking.id == service_unit_id)
         if start_time:
             query = query.where(Reservation.created_at >= start_time)
         if end_time:
@@ -1937,6 +1946,8 @@ async def list_financial_reservations(
             .join(RentalCompany, RentalCompany.id == RentalReservation.company_id)
             .where(RentalCompany.tenant_id == current_user.tenant_id)
         )
+        if service_unit_id:
+            query = query.where(RentalCompany.id == service_unit_id)
         if start_time:
             query = query.where(RentalReservation.created_at >= start_time)
         if end_time:
@@ -1966,6 +1977,8 @@ async def list_financial_reservations(
             .join(Parking, Parking.id == SportsFieldReservation.parking_id)
             .where(SportsFieldReservation.tenant_id == current_user.tenant_id)
         )
+        if service_unit_id:
+            query = query.where(SportsFieldReservation.parking_id == service_unit_id)
         if start_time:
             query = query.where(SportsFieldReservation.created_at >= start_time)
         if end_time:
@@ -1993,6 +2006,8 @@ async def list_financial_reservations(
             .join(TourismOffer, TourismOffer.id == TourismReservation.offer_id)
             .where(TourismReservation.tenant_id == current_user.tenant_id)
         )
+        if service_unit_id:
+            query = query.where(TourismUnit.id == service_unit_id)
         if start_time:
             query = query.where(TourismReservation.created_at >= start_time)
         if end_time:
@@ -2021,6 +2036,7 @@ async def list_financial_reservations(
             'service_type': service_type,
             'start_date': start_date,
             'end_date': end_date,
+            'service_unit_id': service_unit_id,
         },
     }
 
@@ -2033,6 +2049,7 @@ async def get_partner_financial_summary(
     parking_id: str | None = None,
     rental_company_id: str | None = None,
     service_type: str | None = None,
+    service_unit_id: str | None = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -2075,6 +2092,8 @@ async def get_partner_financial_summary(
     )
     if parking_id:
         res_query = res_query.where(Reservation.parking_id == parking_id)
+    if service_unit_id:
+        res_query = res_query.where(Reservation.parking_id == service_unit_id)
     if start_time:
         res_query = res_query.where(Reservation.created_at >= start_time)
     if end_time:
@@ -2102,6 +2121,8 @@ async def get_partner_financial_summary(
     )
     if rental_company_id:
         rental_query = rental_query.where(RentalReservation.company_id == rental_company_id)
+    if service_unit_id:
+        rental_query = rental_query.where(RentalReservation.company_id == service_unit_id)
     if start_time:
         rental_query = rental_query.where(RentalReservation.created_at >= start_time)
     if end_time:
@@ -2123,6 +2144,8 @@ async def get_partner_financial_summary(
         sports_query = sports_query.where(SportsFieldReservation.created_at >= start_time)
     if end_time:
         sports_query = sports_query.where(SportsFieldReservation.created_at <= end_time)
+    if service_unit_id:
+        sports_query = sports_query.where(SportsFieldReservation.parking_id == service_unit_id)
     include_sports = service_type in (None, "all", "sports_field")
     sports_reservations = (await db.scalars(sports_query)).all() if include_sports else []
     sports_paid = [r for r in sports_reservations if r.payment_status == "paid"]
@@ -2137,6 +2160,8 @@ async def get_partner_financial_summary(
         tourism_query = tourism_query.where(TourismReservation.created_at >= start_time)
     if end_time:
         tourism_query = tourism_query.where(TourismReservation.created_at <= end_time)
+    if service_unit_id:
+        tourism_query = tourism_query.where(TourismReservation.unit_id == service_unit_id)
     include_tourism = service_type in (None, "all", "tourism", "tourism_company")
     tourism_reservations = (await db.scalars(tourism_query)).all() if include_tourism else []
     tourism_paid = [r for r in tourism_reservations if r.payment_status == "paid"]
@@ -2160,6 +2185,8 @@ async def get_partner_financial_summary(
         conv_query = conv_query.where(ParkingConvenienceSale.service_type == conv_service_type)
     if parking_id:
         conv_query = conv_query.where(ParkingConvenienceSale.parking_id == parking_id)
+    if service_unit_id:
+        conv_query = conv_query.where(ParkingConvenienceSale.service_unit_id == service_unit_id)
     if start_time:
         conv_query = conv_query.where(ParkingConvenienceSale.created_at >= start_time)
     if end_time:
@@ -2186,6 +2213,8 @@ async def get_partner_financial_summary(
         entries_query = entries_query.where(FinancialEntry.entry_date <= end_time)
     if service_type not in (None, "all"):
         entries_query = entries_query.where(FinancialEntry.service_type == service_type)
+    if service_unit_id:
+        entries_query = entries_query.where(FinancialEntry.service_unit_id == service_unit_id)
 
     manual_entries = (await db.scalars(entries_query)).all()
     manual_incomes = [e for e in manual_entries if e.entry_type == "income"]
@@ -2284,6 +2313,7 @@ async def get_partner_financial_summary(
             "service_type": service_type,
             "parking_id": parking_id,
             "rental_company_id": rental_company_id,
+            "service_unit_id": service_unit_id,
         },
     }
 
@@ -2496,6 +2526,7 @@ async def list_financial_entries(
     end_date: str | None = None,
     entry_type: str | None = None,
     cost_center_id: str | None = None,
+    service_unit_id: str | None = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -2536,6 +2567,8 @@ async def list_financial_entries(
         query = query.where(FinancialEntry.entry_type == entry_type)
     if cost_center_id:
         query = query.where(FinancialEntry.cost_center_id == cost_center_id)
+    if service_unit_id:
+        query = query.where(FinancialEntry.service_unit_id == service_unit_id)
 
     rows = (await db.execute(query)).all()
     return [
@@ -3231,6 +3264,10 @@ async def create_partner_operator(
         role=UserRoleEnum.OPERATOR,
         permissions=json.dumps(permissions),
         requires_shift=data.requires_shift,
+        commission_type=data.commission_type,
+        commission_value=data.commission_value,
+        commission_percentage=(data.commission_value if data.commission_type == "percentage" else None),
+        salary_amount=data.salary_amount,
     )
     db.add(operator)
     await db.commit()
@@ -4079,6 +4116,9 @@ def _operator_response(user: User) -> PartnerOperatorResponse:
         is_active=user.is_active,
         created_at=user.created_at.isoformat() + "Z",
         requires_shift=user.requires_shift,
+        commission_type=user.commission_type or "percentage",
+        commission_value=user.commission_value if user.commission_value is not None else user.commission_percentage,
+        salary_amount=user.salary_amount,
     )
 
 

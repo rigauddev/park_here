@@ -1250,9 +1250,12 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
             raise HTTPException(status_code=422, detail="Saída indisponível para este passeio")
     scheduled_date = departure.departure_at.date() if departure else data.scheduled_date.date()
     capacity_filter = TourismReservation.departure_id == departure.id if departure else TourismReservation.offer_id == offer.id
+    # Only paid reservations consume the daily capacity. Pending requests are
+    # visible to staff but do not guarantee a seat until payment is confirmed.
     used = int(await db.scalar(select(func.coalesce(func.sum(TourismReservation.party_size), 0)).where(
         capacity_filter, TourismReservation.scheduled_date == scheduled_date,
-        TourismReservation.status.in_(["pending_whatsapp", "pending_payment", "confirmed", "checked_in", "completed"]))) or 0)
+        TourismReservation.status.in_(["confirmed", "checked_in", "completed"]),
+        TourismReservation.payment_status == "paid")) or 0)
     capacity = departure.capacity if departure else offer.capacity_per_day
     if used + data.party_size > capacity and data.booking_mode != "waitlist":
         raise HTTPException(status_code=409, detail="Não há vagas para esta data")
@@ -1459,7 +1462,8 @@ async def append_reservation_participants(
     used = int(await db.scalar(select(func.coalesce(func.sum(TourismReservation.party_size), 0)).where(
         capacity_filter,
         TourismReservation.scheduled_date == reservation.scheduled_date,
-        TourismReservation.status.in_(["pending_whatsapp", "pending_payment", "confirmed", "checked_in", "completed"]),
+        TourismReservation.status.in_(["confirmed", "checked_in", "completed"]),
+        TourismReservation.payment_status == "paid",
     )) or 0)
     capacity = departure.capacity if departure else offer.capacity_per_day
     if used + len(new_passengers) > capacity:

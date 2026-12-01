@@ -861,8 +861,11 @@ class RentalService:
         ).where(
             RentalReservation.company_id == company.id,
             RentalReservation.status.not_in(("cancelled", "completed")),
-            # Requests queued for manual approval do not consume the fleet.
+            # A pending/pre-reservation is only a request and must not make a
+            # vehicle look guaranteed. The fleet is blocked only after the
+            # reservation fee or the full amount is recorded.
             RentalReservation.approval_status == "approved",
+            RentalReservation.payment_status.in_(("paid", "reservation_fee_paid")),
         )
         if exclude_reservation_id:
             reserved = reserved.where(RentalReservation.id != exclude_reservation_id)

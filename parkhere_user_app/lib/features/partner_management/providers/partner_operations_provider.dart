@@ -66,6 +66,9 @@ final partnerFinancialReservationsProvider =
       if (params.serviceType != null) {
         query.add('service_type=${params.serviceType}');
       }
+      if (params.serviceUnitId != null) {
+        query.add('service_unit_id=${params.serviceUnitId}');
+      }
       final suffix = query.isEmpty ? '' : '?${query.join('&')}';
       final response = await ApiService().getAuthorizedMap(
         '/partners/financial/reservations$suffix',
@@ -82,6 +85,10 @@ class FinancialFilterParams {
   final String? startDate;
   final String? endDate;
   final String? parkingId;
+
+  /// Generic service unit (parking, rental, tourism, sports, etc.).
+  /// `parkingId` remains for compatibility with the legacy parking screen.
+  final String? serviceUnitId;
   final String? serviceType;
 
   const FinancialFilterParams({
@@ -89,6 +96,7 @@ class FinancialFilterParams {
     this.startDate,
     this.endDate,
     this.parkingId,
+    this.serviceUnitId,
     this.serviceType,
   });
 
@@ -101,6 +109,7 @@ class FinancialFilterParams {
           startDate == other.startDate &&
           endDate == other.endDate &&
           parkingId == other.parkingId &&
+          serviceUnitId == other.serviceUnitId &&
           serviceType == other.serviceType;
 
   @override
@@ -109,6 +118,7 @@ class FinancialFilterParams {
       startDate.hashCode ^
       endDate.hashCode ^
       parkingId.hashCode ^
+      serviceUnitId.hashCode ^
       serviceType.hashCode;
 }
 
@@ -129,6 +139,9 @@ final partnerFilteredFinancialSummaryProvider =
       }
       if (params.parkingId != null) {
         queryParams.add('parking_id=${params.parkingId}');
+      }
+      if (params.serviceUnitId != null) {
+        queryParams.add('service_unit_id=${params.serviceUnitId}');
       }
       if (params.serviceType != null) {
         queryParams.add('service_type=${params.serviceType}');
@@ -198,6 +211,9 @@ final partnerFinancialEntriesProvider =
       if (params.startDate != null && params.endDate != null) {
         queryParams.add('start_date=${params.startDate}');
         queryParams.add('end_date=${params.endDate}');
+      }
+      if (params.serviceUnitId != null) {
+        queryParams.add('service_unit_id=${params.serviceUnitId}');
       }
 
       final qs = queryParams.isNotEmpty ? '?${queryParams.join('&')}' : '';

@@ -14,6 +14,9 @@ class UserCreate(BaseModel):
     role: UserRoleEnum
 
     commission_percentage: Optional[float]
+    commission_type: Optional[str] = "percentage"
+    commission_value: Optional[float] = None
+    salary_amount: Optional[float] = None
 
 class UserResponse(BaseModel):
 
@@ -25,6 +28,9 @@ class UserResponse(BaseModel):
 
     role: UserRoleEnum
     commission_percentage: Optional[float]
+    commission_type: Optional[str] = "percentage"
+    commission_value: Optional[float] = None
+    salary_amount: Optional[float] = None
 
     class Config:
         from_attributes = True
@@ -38,6 +44,9 @@ class UserUpdate(BaseModel):
     password: Optional[str]
     phone: Optional[str]
     commission_percentage: Optional[float]
+    commission_type: Optional[str] = None
+    commission_value: Optional[float] = None
+    salary_amount: Optional[float] = None
 
 class CustomerSignupRequest(BaseModel):
     name: str

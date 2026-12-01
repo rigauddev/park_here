@@ -839,6 +839,8 @@ class _CreateOperatorDialogState extends ConsumerState<_CreateOperatorDialog> {
   final phoneController = TextEditingController();
   final cpfController = TextEditingController();
   final passwordController = TextEditingController(text: 'Rig@ud2026');
+  final commissionController = TextEditingController();
+  final salaryController = TextEditingController();
   final selectedPermissions = <String>{..._operatorPermissionLabels.keys};
   bool acceptedTerms = false;
   bool requiresShift = true;
@@ -851,6 +853,8 @@ class _CreateOperatorDialogState extends ConsumerState<_CreateOperatorDialog> {
     phoneController.dispose();
     cpfController.dispose();
     passwordController.dispose();
+    commissionController.dispose();
+    salaryController.dispose();
     super.dispose();
   }
 
@@ -903,6 +907,41 @@ class _CreateOperatorDialogState extends ConsumerState<_CreateOperatorDialog> {
                   obscureText: true,
                   decoration: const InputDecoration(labelText: 'Senha inicial'),
                   validator: FormValidators.password,
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: commissionController,
+                  decoration: const InputDecoration(
+                    labelText: 'Comissão (%) — opcional',
+                    helperText: 'Valor usado no cálculo da folha do operador',
+                  ),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  validator: (value) {
+                    if (value == null || value.trim().isEmpty) return null;
+                    final parsed = double.tryParse(value.replaceAll(',', '.'));
+                    return parsed == null || parsed < 0 || parsed > 100
+                        ? 'Informe um percentual entre 0 e 100'
+                        : null;
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: salaryController,
+                  decoration: const InputDecoration(
+                    labelText: 'Salário mensal (R\$) — opcional',
+                  ),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  validator: (value) {
+                    if (value == null || value.trim().isEmpty) return null;
+                    final parsed = double.tryParse(value.replaceAll(',', '.'));
+                    return parsed == null || parsed < 0
+                        ? 'Informe um valor válido'
+                        : null;
+                  },
                 ),
                 const SizedBox(height: 14),
                 _PermissionMatrixWidget(
@@ -989,6 +1028,17 @@ class _CreateOperatorDialogState extends ConsumerState<_CreateOperatorDialog> {
             acceptedTerms: acceptedTerms,
             permissions: selectedPermissions.toList()..sort(),
             requiresShift: requiresShift,
+            commissionType: 'percentage',
+            commissionValue: commissionController.text.trim().isEmpty
+                ? null
+                : double.parse(
+                    commissionController.text.trim().replaceAll(',', '.'),
+                  ),
+            salaryAmount: salaryController.text.trim().isEmpty
+                ? null
+                : double.parse(
+                    salaryController.text.trim().replaceAll(',', '.'),
+                  ),
           );
       if (!mounted) return;
       Navigator.pop(context);

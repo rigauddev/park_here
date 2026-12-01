@@ -36,6 +36,12 @@ class User(BaseModel):
     )
 
     commission_percentage = Column(Float, nullable=True)
+    # Compensation configured by the partner manager.  Keep the legacy
+    # percentage column for compatibility, while allowing fixed commissions
+    # and a monthly salary to feed payroll.
+    commission_type = Column(String(20), nullable=False, default="percentage")
+    commission_value = Column(Float, nullable=True)
+    salary_amount = Column(Float, nullable=True)
     permissions = Column(Text, nullable=True)
     permission_profile_id = Column(String(36), ForeignKey("partner_permission_profiles.id"), nullable=True)
 

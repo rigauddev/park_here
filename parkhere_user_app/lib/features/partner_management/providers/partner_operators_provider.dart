@@ -38,6 +38,9 @@ class PartnerOperatorsNotifier
     required bool acceptedTerms,
     required List<String> permissions,
     bool requiresShift = true,
+    String commissionType = 'percentage',
+    double? commissionValue,
+    double? salaryAmount,
   }) async {
     final token = ref.read(authProvider).accessToken;
     if (token == null) throw Exception('Sessao expirada. Entre novamente.');
@@ -51,6 +54,9 @@ class PartnerOperatorsNotifier
       'accepted_terms': acceptedTerms,
       'permissions': permissions,
       'requires_shift': requiresShift,
+      'commission_type': commissionType,
+      if (commissionValue != null) 'commission_value': commissionValue,
+      if (salaryAmount != null) 'salary_amount': salaryAmount,
     }, token);
 
     state = const AsyncLoading();

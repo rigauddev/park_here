@@ -23,6 +23,9 @@ async def create_parking_user(
         phone=data.phone,
         role=data.role,
         commission_percentage=data.commission_percentage
+        ,commission_type=data.commission_type or "percentage"
+        ,commission_value=data.commission_value
+        ,salary_amount=data.salary_amount
     )
 
     db.add(user)

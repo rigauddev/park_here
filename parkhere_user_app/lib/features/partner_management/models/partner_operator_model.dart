@@ -9,6 +9,9 @@ class PartnerOperatorModel {
   final bool isActive;
   final bool requiresShift;
   final DateTime createdAt;
+  final String commissionType;
+  final double? commissionValue;
+  final double? salaryAmount;
 
   const PartnerOperatorModel({
     required this.id,
@@ -21,6 +24,9 @@ class PartnerOperatorModel {
     required this.isActive,
     required this.requiresShift,
     required this.createdAt,
+    required this.commissionType,
+    required this.commissionValue,
+    required this.salaryAmount,
   });
 
   factory PartnerOperatorModel.fromJson(Map<String, dynamic> json) {
@@ -38,6 +44,9 @@ class PartnerOperatorModel {
       isActive: json['is_active'] as bool? ?? true,
       requiresShift: json['requires_shift'] as bool? ?? true,
       createdAt: DateTime.parse(json['created_at'] as String),
+      commissionType: json['commission_type'] as String? ?? 'percentage',
+      commissionValue: (json['commission_value'] as num?)?.toDouble(),
+      salaryAmount: (json['salary_amount'] as num?)?.toDouble(),
     );
   }
 }

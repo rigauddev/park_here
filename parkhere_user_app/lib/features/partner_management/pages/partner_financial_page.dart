@@ -4,10 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../models/partner_profile_model.dart';
-import '../models/managed_parking_model.dart';
 import '../providers/partner_operations_provider.dart';
 import '../providers/partner_profile_provider.dart';
-import '../providers/partner_parking_provider.dart';
 
 String _serviceLabel(String value) => switch (value) {
   'parking' => 'Estacionamento',
@@ -56,7 +54,10 @@ class PartnerFinancialPage extends ConsumerWidget {
           if (!partner.hasFeature('financial_management')) {
             return _LockedFeature(partner: partner, isEnglish: isEnglish);
           }
-          return _FinancialDashboardView(serviceTypes: partner.serviceTypes);
+          return _FinancialDashboardView(
+            serviceTypes: partner.serviceTypes,
+            serviceUnits: partner.serviceUnits,
+          );
         },
       ),
     );
@@ -134,7 +135,11 @@ class _LockedFeature extends StatelessWidget {
 
 class _FinancialDashboardView extends ConsumerStatefulWidget {
   final List<String> serviceTypes;
-  const _FinancialDashboardView({required this.serviceTypes});
+  final List<PartnerServiceUnit> serviceUnits;
+  const _FinancialDashboardView({
+    required this.serviceTypes,
+    required this.serviceUnits,
+  });
 
   @override
   ConsumerState<_FinancialDashboardView> createState() =>
@@ -152,6 +157,7 @@ class _FinancialDashboardViewState
       'month'; // 'month', 'today', '7d', '30d', 'all', 'custom'
   String _parkingSubFilter = 'paid'; // 'all', 'paid', 'refunded', 'cancelled'
   String? _selectedParkingId;
+  String? _selectedServiceUnitId;
   String? _selectedServiceType;
 
   @override
@@ -185,6 +191,7 @@ class _FinancialDashboardViewState
       endDate: eStr,
       periodDays: _periodDays,
       parkingId: _selectedParkingId,
+      serviceUnitId: _selectedServiceUnitId,
       serviceType: _selectedServiceType,
     );
   }
@@ -283,10 +290,6 @@ class _FinancialDashboardViewState
     // Finance is shared by every service.  Only query the legacy parking
     // endpoint when this partner actually owns a parking unit; rental,
     // tourism and sports partners use the generic service filters instead.
-    final parkingsAsync = widget.serviceTypes.contains('parking')
-        ? ref.watch(partnerParkingProvider)
-        : const AsyncData<List<ManagedParkingModel>>([]);
-
     return Column(
       children: [
         // Top filter bar with calendar and quick chips
@@ -330,30 +333,35 @@ class _FinancialDashboardViewState
                   ),
                 ],
               ),
-              parkingsAsync.when(
-                loading: () => const LinearProgressIndicator(),
-                error: (_, __) => const SizedBox.shrink(),
-                data: (parkings) => DropdownButtonFormField<String?>(
-                  initialValue: _selectedParkingId,
-                  decoration: const InputDecoration(
-                    labelText: 'Filtrar unidade de conveniência',
-                    border: OutlineInputBorder(),
-                    prefixIcon: Icon(Icons.storefront_outlined),
-                  ),
-                  items: [
-                    const DropdownMenuItem<String?>(
-                      value: null,
-                      child: Text('Todas as conveniências'),
-                    ),
-                    for (final parking in parkings)
-                      DropdownMenuItem<String?>(
-                        value: parking.id,
-                        child: Text(parking.name),
-                      ),
-                  ],
-                  onChanged: (value) =>
-                      setState(() => _selectedParkingId = value),
+              DropdownButtonFormField<String?>(
+                initialValue: _selectedServiceUnitId,
+                decoration: const InputDecoration(
+                  labelText: 'Filtrar unidade/serviço',
+                  border: OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.business_outlined),
                 ),
+                items: [
+                  const DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text('Todas as unidades'),
+                  ),
+                  for (final unit in widget.serviceUnits.where(
+                    (u) => u.isActive,
+                  ))
+                    DropdownMenuItem<String?>(
+                      value: unit.id,
+                      child: Text(
+                        '${unit.name} · ${unit.serviceLabel}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (value) => setState(() {
+                  _selectedServiceUnitId = value;
+                  // Keep the legacy parking parameter only for old parking
+                  // endpoints; generic reports use service_unit_id.
+                  _selectedParkingId = null;
+                }),
               ),
               const SizedBox(height: 8),
               DropdownButtonFormField<String?>(
