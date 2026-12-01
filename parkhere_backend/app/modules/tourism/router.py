@@ -16,6 +16,7 @@ from app.core.dependencies import get_current_user
 from app.core.email_service import EmailService
 from app.modules.users.models.user_model import User
 from app.modules.users.models.user_model_role_enum import UserRoleEnum
+from app.modules.users.customer_onboarding_service import CustomerOnboardingService
 from app.modules.partners.models import PartnerProfile
 from app.modules.partners.operator_service_assignment_models import OperatorServiceAssignment
 from .models import (
@@ -1365,6 +1366,26 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
         else:
             customer_id = None
     passengers = _normalized_participants(data.passengers, data.party_size, customer, require_primary_contact=is_staff and customer is None)
+    onboarding = []
+    if is_staff:
+        # Staff reservations reuse the same customer onboarding used by rental:
+        # CPF links an existing account; a new passenger with e-mail receives
+        # a one-time activation link valid for 48 hours. Passengers without
+        # e-mail remain valid participants and can complete registration later.
+        for index, passenger in enumerate(passengers):
+            onboarded, created, delivery = await CustomerOnboardingService.get_or_create(
+                db,
+                name=passenger["name"],
+                cpf=passenger.get("cpf"),
+                email=passenger.get("email"),
+                phone=passenger.get("phone"),
+                source="serviço turístico",
+            )
+            if onboarded is not None and index == 0 and customer_id is None:
+                customer = onboarded
+                customer_id = onboarded.id
+            if created:
+                onboarding.append({"name": passenger["name"], "delivery": delivery})
     departure = None
     if data.departure_id:
         departure = await db.scalar(select(TourismDeparture).where(
@@ -1445,6 +1466,7 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
         "reservation": _reservation_payload(row, offer, customer, participant_rows),
         "whatsapp_url": f"https://wa.me/{phone}?text={urllib.parse.quote(message)}" if phone else None,
         "message": message,
+        "customer_onboarding": onboarding,
         "payment_intent": _payment_intent_payload(payment_intent) if payment_intent else None,
     }
 

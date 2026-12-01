@@ -2346,3 +2346,13 @@ O backend exige outro transporte em relação ao passeio original, valida que os
 transportes pertencem à unidade e calcula novamente `capacity_per_day` pela
 soma das capacidades selecionadas. O clone preserva descrição, itinerário,
 fotos, preço e regras do passeio, mas não copia reservas ou saídas.
+
+### Onboarding compartilhado de clientes
+
+Reservas criadas por operador em qualquer módulo usam o mesmo onboarding de
+cliente. O CPF é consultado primeiro; se já existir, a conta é vinculada. Se
+não existir e houver e-mail, uma conta `customer` é criada com credencial
+temporária aleatória, `must_change_password=true` e expiração em 48 horas. O
+cliente recebe somente um link de primeiro acesso por e-mail; a senha nunca é
+retornada pela API nem registrada em logs. Participantes sem e-mail podem ser
+salvos como dados da reserva e completar o cadastro posteriormente.

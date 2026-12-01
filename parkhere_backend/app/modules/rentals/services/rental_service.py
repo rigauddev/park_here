@@ -1,7 +1,6 @@
 import asyncio
 import json
 import os
-import html
 from pathlib import Path
 from uuid import uuid4
 from datetime import datetime, timedelta, timezone
@@ -15,10 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException
 from app.modules.users.models.user_model import User
 from app.modules.users.models.user_model_role_enum import UserRoleEnum
-from app.core.config import settings
-from app.core.email_service import EmailService
-from app.core.mfa_service import create_first_access_token
-from app.core.security import hash_password
+from app.modules.users.customer_onboarding_service import CustomerOnboardingService
 from ..models import (
     RentalCompany, RentalVehicle, RentalReservation, RentalCheckin,
     RentalCheckout, RentalPlan, RentalMaintenance, RentalItem, RentalContract, RentalFine, RentalVehicleGroup,
@@ -560,52 +556,21 @@ class RentalService:
             raise HTTPException(status_code=403, detail='Sem permissão para cadastrar cliente')
         company = await RentalService.company(db, data.company_id, current_user)
         await RentalService._require_company_access(db, company, current_user)
-        customer = await db.scalar(select(User).where(
-            User.cpf == data.cpf,
-            User.role == UserRoleEnum.CUSTOMER,
-            User.deleted_at.is_(None),
-        ))
+        customer = await CustomerOnboardingService.find_by_cpf(db, data.cpf)
         created_now = False
         onboarding_delivery = None
         if customer is None:
-            normalized_email = str(data.email).strip().lower()
-            existing_email = await db.scalar(select(User.id).where(User.email == normalized_email))
-            existing_phone = await db.scalar(select(User.id).where(User.phone == data.phone))
-            if existing_email or existing_phone:
-                raise HTTPException(
-                    status_code=409,
-                    detail='E-mail ou telefone já pertence a outro cadastro. Busque o cliente pelo CPF.',
-                )
-            # The temporary random value is never returned or logged. The
-            # customer receives a one-time, 48-hour activation link instead.
-            customer = User(
+            customer, created_now, onboarding_delivery = await CustomerOnboardingService.get_or_create(
+                db,
                 name=data.name,
-                firt_name=data.name.split()[0],
                 cpf=data.cpf,
-                email=normalized_email,
+                email=data.email,
                 phone=data.phone,
                 phone_is_whatsapp=data.phone_is_whatsapp,
-                password_hash=hash_password(uuid4().hex),
-                role=UserRoleEnum.CUSTOMER,
-                must_change_password=True,
-                temporary_password_expires_at=datetime.now(timezone.utc) + timedelta(hours=48),
+                source='locação de veículos',
             )
-            db.add(customer)
-            await db.flush()
-            activation_token = create_first_access_token(customer.id)
-            activation_url = f"{settings.PUBLIC_APP_URL.rstrip('/')}?activate_token={quote(activation_token, safe='')}"
-            delivered = EmailService.send_email(
-                customer.email,
-                'Ative seu acesso ao ServiceHub',
-                (
-                    f'<p>Olá, {html.escape(customer.name)}.</p>'
-                    '<p>Seu cadastro foi iniciado pela locadora. Defina sua senha em até 48 horas pelo link seguro abaixo:</p>'
-                    f'<p><a href="{html.escape(activation_url, quote=True)}">Ativar acesso e criar senha</a></p>'
-                    f'<p>Você também pode acessar pela web: {html.escape(settings.PUBLIC_APP_URL)}</p>'
-                ),
-            )
-            created_now = True
-            onboarding_delivery = 'activation_link_email' if delivered else 'activation_email_pending'
+            if customer is None:
+                raise HTTPException(status_code=422, detail='E-mail é obrigatório para criar o acesso do cliente')
 
         profile = await db.scalar(select(RentalCustomerProfile).where(
             RentalCustomerProfile.tenant_id == company.tenant_id,
