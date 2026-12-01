@@ -73,6 +73,7 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
   List<Map<String, dynamic>> _customers = [];
   List<Map<String, dynamic>> _emailTemplates = [];
   List<Map<String, dynamic>> _systemPermissionProfiles = [];
+  List<Map<String, dynamic>> _systemUsers = [];
   Map<String, dynamic> _financialReport = {};
   List<Map<String, dynamic>> _featureRows = [];
   String? _featureTenantId;
@@ -87,7 +88,7 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
   @override
   void initState() {
     super.initState();
-    _section = widget.initialSection.clamp(0, 8).toInt();
+    _section = widget.initialSection.clamp(0, 9).toInt();
     _load();
   }
 
@@ -164,6 +165,10 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
           token,
         ),
       ),
+      safe(
+        'Usuários do sistema',
+        () => _api.getAuthorized('/admin/platform-fees/system-users', token),
+      ),
     ]);
     if (!mounted) return;
     setState(() {
@@ -192,6 +197,9 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
       }
       if (values[8] != null) {
         _financialReport = values[8] as Map<String, dynamic>;
+      }
+      if (values[9] != null) {
+        _systemUsers = (values[9] as List).cast<Map<String, dynamic>>();
       }
       if (_featureTenantId == null && _partners.isNotEmpty) {
         _featureTenantId = _partners.first['tenant_id'] as String?;
@@ -226,6 +234,7 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
                   ('Templates', Icons.mark_email_read_outlined),
                   ('Permissões', Icons.admin_panel_settings_outlined),
                   ('Financeiro', Icons.account_balance_wallet_outlined),
+                  ('Usuários do sistema', Icons.manage_accounts_outlined),
                 ])
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -242,6 +251,7 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
                             'Templates',
                             'Permissões',
                             'Financeiro',
+                            'Usuários do sistema',
                           ].indexOf(item.$1),
                       avatar: Icon(item.$2, size: 18),
                       label: Text(item.$1),
@@ -256,6 +266,7 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
                           'Templates',
                           'Permissões',
                           'Financeiro',
+                          'Usuários do sistema',
                         ].indexOf(item.$1),
                       ),
                     ),
@@ -659,6 +670,8 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
         return _systemPermissionSection();
       case 8:
         return _platformFinancialSection();
+      case 9:
+        return _systemUsersSection();
       default:
         final cities =
             (_overview['cities'] as List?)?.cast<Map<String, dynamic>>() ??
@@ -2307,6 +2320,175 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
     annualInstallments.dispose();
     annualCreditDiscount.dispose();
     annualDebitDiscount.dispose();
+  }
+
+  List<Widget> _systemUsersSection() => [
+    const Text(
+      'Usuários da gestão do sistema',
+      style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+    ),
+    const SizedBox(height: 8),
+    const Text(
+      'Crie perfis de suporte e gestão. Todo novo usuário começa inativo e precisa ser ativado por outro administrador.',
+    ),
+    const SizedBox(height: 12),
+    FilledButton.icon(
+      onPressed: _createSystemUser,
+      icon: const Icon(Icons.person_add_alt_1),
+      label: const Text('Criar usuário de gestão'),
+    ),
+    const SizedBox(height: 12),
+    if (_systemUsers.isEmpty)
+      const Card(
+        child: ListTile(
+          title: Text('Nenhum usuário administrativo cadastrado.'),
+        ),
+      )
+    else
+      ..._systemUsers.map(
+        (user) => Card(
+          child: ListTile(
+            leading: Icon(
+              user['is_active'] == true
+                  ? Icons.verified_user_outlined
+                  : Icons.pending_outlined,
+              color: user['is_active'] == true ? Colors.green : Colors.orange,
+            ),
+            title: Text(user['name'] as String? ?? 'Sem nome'),
+            subtitle: Text(
+              '${user['email'] ?? ''}\n${user['role'] == 'super_admin' ? 'Administrador master' : 'Gestão / suporte'} · ${user['email_verified'] == true ? 'e-mail verificado' : 'aguardando MFA'}',
+            ),
+            isThreeLine: true,
+            trailing: Text(user['is_active'] == true ? 'Ativo' : 'Inativo'),
+          ),
+        ),
+      ),
+  ];
+
+  Future<void> _createSystemUser() async {
+    final name = TextEditingController();
+    final email = TextEditingController();
+    final cpf = TextEditingController();
+    final selected = <String>{
+      'partners.view',
+      'customers.view',
+      'reports.view',
+    };
+    const permissions = <String, String>{
+      'partners.view': 'Visualizar parceiros',
+      'partners.edit': 'Editar parceiros',
+      'partners.delete': 'Desativar parceiros',
+      'customers.view': 'Visualizar clientes',
+      'customers.edit': 'Editar clientes',
+      'reports.view': 'Visualizar relatórios',
+      'support.manage': 'Atender suporte',
+      'fees.manage': 'Gerenciar taxas e planos',
+      'features.manage': 'Gerenciar funcionalidades',
+    };
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Novo usuário da gestão do sistema'),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: name,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(
+                      labelText: 'Nome completo *',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: email,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: 'E-mail válido para MFA *',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: cpf,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'CPF (opcional)',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Permissões iniciais',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  ...permissions.entries.map(
+                    (entry) => CheckboxListTile(
+                      dense: true,
+                      value: selected.contains(entry.key),
+                      title: Text(entry.value),
+                      onChanged: (value) => setDialogState(() {
+                        if (value == true) {
+                          selected.add(entry.key);
+                        } else {
+                          selected.remove(entry.key);
+                        }
+                      }),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Criar usuário'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final nameValue = name.text.trim();
+    final emailValue = email.text.trim();
+    final cpfValue = cpf.text.trim();
+    name.dispose();
+    email.dispose();
+    cpf.dispose();
+    if (ok != true || !mounted) return;
+    if (nameValue.length < 2 || !emailValue.contains('@')) {
+      ApiFeedback.show(context, 'Informe nome e um e-mail válido para o MFA.');
+      return;
+    }
+    try {
+      final token = ref.read(authProvider).accessToken;
+      await _api.postAuthorized('/admin/platform-fees/system-users', {
+        'name': nameValue,
+        'email': emailValue,
+        if (cpfValue.isNotEmpty) 'cpf': cpfValue,
+        'role': 'system_admin_operator',
+        'permissions': selected.toList(),
+      }, token!);
+      await _load();
+      if (mounted) {
+        ApiFeedback.show(
+          context,
+          'Usuário criado como inativo. Outro administrador deverá ativá-lo.',
+          isError: false,
+        );
+      }
+    } catch (error) {
+      if (mounted) ApiFeedback.show(context, error.toString());
+    }
   }
 
   List<Widget> _systemPermissionSection() => [
