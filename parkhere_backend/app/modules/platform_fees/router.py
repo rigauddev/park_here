@@ -1,6 +1,9 @@
+import html
 import json
 from pathlib import Path
 from datetime import datetime, timedelta
+from urllib.parse import quote
+from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -35,6 +38,8 @@ from app.modules.partners.document_models import PartnerDocument
 from app.modules.partners.guide_service_models import GuideService
 from app.core.email_service import EmailService
 from app.core.security import hash_password
+from app.core.config import settings
+from app.core.mfa_service import create_first_access_token
 
 router = APIRouter(prefix='/admin/platform-fees', tags=['Platform fees'])
 
@@ -178,16 +183,29 @@ async def create_system_user(
         raise HTTPException(status_code=409, detail='E-mail já cadastrado')
     user = User(
         name=data.name.strip(), firt_name=data.name.strip().split()[0],
-        email=email, password_hash=hash_password('Pending-Admin-Change-123!'),
+        email=email, password_hash=hash_password(uuid4().hex),
         role=UserRoleEnum.SYSTEM_ADMIN_OPERATOR, permissions=json.dumps(data.permissions),
-        is_active=False, email_verified=False,
+        is_active=False, email_verified=False, must_change_password=True,
+        temporary_password_expires_at=datetime.utcnow() + timedelta(hours=48),
     )
     db.add(user)
     await db.commit()
     await db.refresh(user)
     _audit(db, current_user, 'system_user_created', 'user', user.id, None, {'role': user.role.value})
     await db.commit()
-    return {'id': user.id, 'name': user.name, 'email': user.email, 'role': user.role.value, 'is_active': False, 'email_verified': False}
+    activation_token = create_first_access_token(user.id)
+    activation_url = f"{settings.PUBLIC_APP_URL.rstrip('/')}?activate_token={quote(activation_token, safe='')}"
+    delivered = EmailService.send_email(
+        user.email,
+        'Acesso à gestão do ServiceHub',
+        (
+            f"<p>Olá, {html.escape(user.name)}.</p>"
+            "<p>Seu usuário de gestão foi criado. Um administrador precisa ativar o acesso; "
+            "depois disso, use o link abaixo para definir sua senha em até 48 horas:</p>"
+            f'<p><a href="{html.escape(activation_url, quote=True)}">Definir senha e ativar acesso</a></p>'
+        ),
+    )
+    return {'id': user.id, 'name': user.name, 'email': user.email, 'role': user.role.value, 'is_active': False, 'email_verified': False, 'activation_email_sent': bool(delivered)}
 
 
 def _normalise_payment_terms(value: dict | None) -> dict:

@@ -1198,6 +1198,11 @@ Administradores do sistema podem criar usuários administrativos em
 `POST /admin/platform-fees/system-users`. O usuário recebe o papel
 `system_admin_operator`, começa inativo e não pode autenticar até ser ativado
 por outro administrador. O e-mail é obrigatório e será a identidade do MFA.
+O backend gera uma credencial aleatória somente em hash, marca a troca de senha
+como obrigatória e envia um link de primeiro acesso com validade de 48 horas;
+senha, token e credencial nunca aparecem na resposta. A resposta inclui apenas
+`id`, `name`, `email`, `role`, `is_active`, `email_verified` e
+`activation_email_sent`.
 # Checkout Transparente (homologação)
 
 `POST /payments/reservations/{reservation_id}/transparent-order`
