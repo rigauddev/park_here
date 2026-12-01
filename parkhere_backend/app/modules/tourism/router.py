@@ -86,6 +86,8 @@ class OfferCreate(BaseModel):
     fleet_ids: list[str] = Field(default_factory=list, max_length=30)
     fuel_liters_per_trip: float | None = Field(default=None, ge=0)
     crew_capacity: int | None = Field(default=None, ge=0)
+    reservation_fee_mode: str = Field(default="none", pattern=r"^(none|percentage|fixed)$")
+    reservation_fee_value: float = Field(default=0, ge=0)
 
 
 class OfferCloneRequest(BaseModel):
@@ -293,7 +295,9 @@ def _offer_payload(row: TourismOffer) -> dict:
             "is_active": row.is_active,
             "fleet_id": row.fleet_id, "fleet_ids": fleet_ids,
             "fuel_liters_per_trip": row.fuel_liters_per_trip,
-            "crew_capacity": row.crew_capacity}
+            "crew_capacity": row.crew_capacity,
+            "reservation_fee_mode": row.reservation_fee_mode,
+            "reservation_fee_value": row.reservation_fee_value}
 
 
 def _departure_payload(
@@ -867,6 +871,8 @@ async def create_offer(data: OfferCreate, db: AsyncSession = Depends(get_db), cu
     unit = await _unit_for_user(db, data.unit_id, current_user)
     if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN} or unit.tenant_id != current_user.tenant_id:
         raise HTTPException(status_code=403, detail="Somente o gestor pode cadastrar passeios")
+    if data.reservation_fee_mode == "percentage" and data.reservation_fee_value > 100:
+        raise HTTPException(status_code=422, detail="A taxa percentual não pode exceder 100%")
     fleet_ids = list(dict.fromkeys([*data.fleet_ids, *([data.fleet_id] if data.fleet_id else [])]))
     if fleet_ids:
         matching_rows = list((await db.scalars(select(TourismFleetItem).where(
@@ -898,7 +904,9 @@ async def create_offer(data: OfferCreate, db: AsyncSession = Depends(get_db), cu
                        fleet_id=fleet_ids[0] if fleet_ids else None,
                        fleet_ids=json.dumps(fleet_ids),
                        fuel_liters_per_trip=data.fuel_liters_per_trip,
-                       crew_capacity=data.crew_capacity)
+                       crew_capacity=data.crew_capacity,
+                       reservation_fee_mode=data.reservation_fee_mode,
+                       reservation_fee_value=data.reservation_fee_value)
     db.add(row); await db.commit(); await db.refresh(row); return _offer_payload(row)
 
 
@@ -1479,10 +1487,12 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
     # Every pre-reservation has a server-calculated commercial total. Payment
     # can happen later, but the amount is never supplied by the client.
     agreed_amount = offer.price * data.party_size
-    if unit.reservation_fee_mode == "fixed":
-        reservation_fee_amount = min(agreed_amount, float(unit.reservation_fee_value or 0))
-    elif unit.reservation_fee_mode == "percentage":
-        reservation_fee_amount = agreed_amount * float(unit.reservation_fee_value or 0) / 100
+    fee_mode = offer.reservation_fee_mode if offer.reservation_fee_mode != "none" else unit.reservation_fee_mode
+    fee_value = offer.reservation_fee_value if offer.reservation_fee_mode != "none" else unit.reservation_fee_value
+    if fee_mode == "fixed":
+        reservation_fee_amount = min(agreed_amount, float(fee_value or 0))
+    elif fee_mode == "percentage":
+        reservation_fee_amount = agreed_amount * float(fee_value or 0) / 100
     else:
         reservation_fee_amount = 0
     short_number = f"SH-{secrets.token_hex(4).upper()}"

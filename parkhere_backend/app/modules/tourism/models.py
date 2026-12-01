@@ -64,6 +64,8 @@ class TourismOffer(BaseModel):
     fleet_ids = Column(Text, nullable=True)
     fuel_liters_per_trip = Column(Float, nullable=True)
     crew_capacity = Column(Integer, nullable=True)
+    reservation_fee_mode = Column(String(16), nullable=False, default="none")
+    reservation_fee_value = Column(Float, nullable=False, default=0)
     is_active = Column(Boolean, nullable=False, default=True)
 
 
