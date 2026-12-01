@@ -403,6 +403,8 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
               isOperator: isOperator,
               operatorHasShiftToday: _operatorHasShiftToday,
               serviceUnits: serviceUnits,
+              convenienceEnabled:
+                  partnerProfile?.hasFeature('convenience_management') ?? false,
               onSelected: _selectArea,
             ),
             const VerticalDivider(width: 1),
@@ -444,6 +446,8 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
               isOperator: isOperator,
               operatorHasShiftToday: _operatorHasShiftToday,
               serviceUnits: serviceUnits,
+              convenienceEnabled:
+                  partnerProfile?.hasFeature('convenience_management') ?? false,
               onSelected: _selectArea,
             ),
           Expanded(child: page),
@@ -957,6 +961,7 @@ class _WebMenu extends ConsumerWidget {
   final bool isOperator;
   final bool operatorHasShiftToday;
   final List<PartnerServiceUnit> serviceUnits;
+  final bool convenienceEnabled;
   final void Function(_MainArea area, [int? serviceTabIndex]) onSelected;
 
   const _WebMenu({
@@ -970,6 +975,7 @@ class _WebMenu extends ConsumerWidget {
     required this.isOperator,
     required this.operatorHasShiftToday,
     required this.serviceUnits,
+    required this.convenienceEnabled,
     required this.onSelected,
   });
 
@@ -1122,8 +1128,10 @@ class _WebMenu extends ConsumerWidget {
                   serviceUnits.any(
                     (unit) =>
                         unit.serviceType == 'parking' ||
-                        unit.serviceType == 'vehicle_rental',
+                        unit.serviceType == 'vehicle_rental' ||
+                        unit.serviceType == 'sports_field',
                   ) &&
+                  convenienceEnabled &&
                   (isPartnerOwner || (isOperator && operatorHasShiftToday)))
                 _MenuCategory(
                   expanded: expanded,

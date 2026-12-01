@@ -195,6 +195,10 @@ as unidades ativas para montar a gestão e o operacional do tipo correto.
 
 Conveniência é um entitlement por tenant/unidade: o catálogo tem
 `default_is_enabled=false`, e o painel administrativo pode habilitar ou
-desabilitar a funcionalidade. O seed de homologação cria o entitlement ativo
-para que todos os cenários de teste estejam disponíveis (exceto módulos que
-não suportam conveniência, como afiliados).
+desabilitar a funcionalidade. No MVP, o POS e o catálogo são suportados por
+estacionamento, locação veicular e campos/quadras; turismo, guia e lava-jato
+não devem exibir um atalho que ainda não possui endpoint de unidade compatível,
+e o perfil de afiliado nunca opera conveniência. O seed de homologação libera
+automaticamente a funcionalidade nos módulos suportados para que o QA possa
+testar o fluxo completo; parceiros reais continuam bloqueados até a compra ou
+liberação pelo painel administrativo.
