@@ -5,9 +5,11 @@ class _PassengerSale extends StatefulWidget {
     super.key,
     required this.available,
     required this.submit,
+    this.lookupCustomer,
   });
   final int available;
   final Future<void> Function(List<Map<String, String>>, String, String) submit;
+  final Future<Map<String, String>?> Function(String cpf)? lookupCustomer;
   @override
   State<_PassengerSale> createState() => _PassengerSaleState();
 }
@@ -16,7 +18,81 @@ class _PassengerSaleState extends State<_PassengerSale> {
   final form = GlobalKey<FormState>();
   final passengers = [<String, String>{}];
   String affiliate = '';
+  String bookingMode = 'reservation';
   bool busy = false;
+  final controllers = <String, TextEditingController>{};
+
+  TextEditingController _controller(int index, String field, String value) {
+    final key = '$index:$field';
+    return controllers.putIfAbsent(key, () {
+      final controller = TextEditingController(text: value);
+      controller.addListener(() {
+        if (index < passengers.length) {
+          passengers[index][field] = controller.text.trim();
+        }
+      });
+      return controller;
+    });
+  }
+
+  Future<void> _lookup(int index) async {
+    final cpf = passengers[index]['cpf'] ?? '';
+    if (widget.lookupCustomer == null) return;
+    final digits = cpf.replaceAll(RegExp(r'\D'), '');
+    if (digits.length != 11 || !_isValidCpf(digits)) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Informe um CPF válido para buscar.')),
+        );
+      }
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      final customer = await widget.lookupCustomer!(digits);
+      if (!mounted) return;
+      if (customer == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Cliente não encontrado. Preencha os dados para cadastrá-lo ao concluir.',
+            ),
+          ),
+        );
+        return;
+      }
+      for (final field in ['name', 'birth_date', 'phone', 'email']) {
+        final value = customer[field] ?? '';
+        passengers[index][field] = value;
+        _controller(index, field, value).value = TextEditingValue(
+          text: value,
+          selection: TextSelection.collapsed(offset: value.length),
+        );
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Cliente encontrado: ${customer['name'] ?? ''}'),
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível consultar o CPF: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final controller in controllers.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
   Future<void> send(String action) async {
     if (busy || !form.currentState!.validate()) return;
     form.currentState!.save();
@@ -83,7 +159,18 @@ class _PassengerSaleState extends State<_PassengerSale> {
                     width: width,
                     child: TextFormField(
                       enabled: !busy,
-                      decoration: InputDecoration(labelText: label),
+                      controller: _controller(index, field, p[field] ?? ''),
+                      decoration: InputDecoration(
+                        labelText: label,
+                        suffixIcon:
+                            field == 'cpf' && widget.lookupCustomer != null
+                            ? IconButton(
+                                tooltip: 'Buscar cliente pelo CPF',
+                                onPressed: busy ? null : () => _lookup(index),
+                                icon: const Icon(Icons.search),
+                              )
+                            : null,
+                      ),
                       onSaved: (v) => p[field] = v!.trim(),
                       validator: (v) {
                         final text = v?.trim() ?? '';
@@ -144,14 +231,30 @@ class _PassengerSaleState extends State<_PassengerSale> {
           ),
           onSaved: (v) => affiliate = v!.trim().toUpperCase(),
         ),
+        const SizedBox(height: 8),
+        const Text('Tipo de atendimento'),
+        SegmentedButton<String>(
+          segments: const [
+            ButtonSegment(value: 'reservation', label: Text('Reserva')),
+            ButtonSegment(value: 'pre_reservation', label: Text('Pré-reserva')),
+          ],
+          selected: {bookingMode},
+          onSelectionChanged: busy
+              ? null
+              : (selection) => setState(() => bookingMode = selection.first),
+        ),
         const SizedBox(height: 12),
         if (busy) const LinearProgressIndicator(),
         FilledButton.icon(
           onPressed: busy || passengers.length > widget.available
               ? null
-              : () => send('pre_reservation'),
+              : () => send(bookingMode),
           icon: const Icon(Icons.event_available),
-          label: const Text('Criar pré-reserva'),
+          label: Text(
+            bookingMode == 'reservation'
+                ? 'Criar reserva'
+                : 'Criar pré-reserva',
+          ),
         ),
       ],
     ),

@@ -131,6 +131,20 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
     if (mounted) setState(() => _loading = false);
   }
 
+  Future<Map<String, String>?> _lookupTourismCustomer(String cpf) async {
+    final token = _token;
+    if (token == null) return null;
+    final response = await _api.getAuthorizedMap(
+      '/tourism/customers/lookup?cpf=$cpf',
+      token,
+    );
+    final customer = response['customer'];
+    if (response['found'] != true || customer is! Map) return null;
+    return customer.map(
+      (key, value) => MapEntry(key.toString(), value?.toString() ?? ''),
+    );
+  }
+
   Future<void> _loadCalendarAvailability() async {
     try {
       _offerAvailability.clear();
@@ -936,6 +950,97 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
     if (mounted) _load();
   }
 
+  Future<void> _cloneOffer(Map<String, dynamic> offer) async {
+    if (_token == null || _selected == null || _fleet.isEmpty) return;
+    final name = TextEditingController(
+      text: '${offer['name'] ?? 'Passeio'} (cópia)',
+    );
+    final sourceIds = ((offer['fleet_ids'] as List?) ?? const [])
+        .map((value) => value.toString())
+        .toSet();
+    final selectedFleet = <String>{};
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setLocalState) => AlertDialog(
+          title: const Text('Clonar passeio'),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: name,
+                    decoration: const InputDecoration(
+                      labelText: 'Nome do passeio',
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Selecione outro meio de transporte. A capacidade será recalculada automaticamente.',
+                  ),
+                  ..._fleet.map((fleet) {
+                    final id = fleet['id']?.toString() ?? '';
+                    final isSource = sourceIds.contains(id);
+                    return CheckboxListTile(
+                      dense: true,
+                      value: selectedFleet.contains(id),
+                      title: Text(fleet['name']?.toString() ?? 'Transporte'),
+                      subtitle: Text(
+                        '${fleet['passenger_capacity'] ?? 0} passageiros',
+                      ),
+                      onChanged: isSource
+                          ? null
+                          : (value) => setLocalState(() {
+                              if (value == true) {
+                                selectedFleet.add(id);
+                              } else {
+                                selectedFleet.remove(id);
+                              }
+                            }),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: selectedFleet.isEmpty
+                  ? null
+                  : () => Navigator.pop(dialogContext, true),
+              child: const Text('Clonar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await _api.postAuthorized('/tourism/offers/${offer['id']}/clone', {
+        'name': name.text.trim(),
+        'fleet_ids': selectedFleet.toList(),
+      }, _token!);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Passeio clonado com sucesso.')),
+        );
+      }
+      await _load();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível clonar o passeio: $error')),
+        );
+      }
+    }
+  }
+
   Future<void> _createOffer() async {
     if (_token == null || _selected == null) return;
     final name = TextEditingController();
@@ -1492,6 +1597,9 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                   _PassengerSale(
                     key: ValueKey((offer['id'], _dayKey(_selectedDate!))),
                     available: available,
+                    lookupCustomer: widget.managementMode
+                        ? _lookupTourismCustomer
+                        : null,
                     submit: (passengers, affiliate, action) async {
                       final result = await _api.postAuthorized(
                         '/tourism/reservations',
@@ -1500,8 +1608,12 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                           'scheduled_date': _selectedDate!.toIso8601String(),
                           'party_size': passengers.length,
                           'passengers': passengers,
+                          if (widget.managementMode &&
+                              passengers.isNotEmpty &&
+                              (passengers.first['cpf'] ?? '').isNotEmpty)
+                            'customer_cpf': passengers.first['cpf'],
                           if (affiliate.isNotEmpty) 'affiliate_code': affiliate,
-                          'booking_mode': 'pre_reservation',
+                          'booking_mode': action,
                         },
                         _token!,
                       );
@@ -2043,9 +2155,22 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                           .toList(),
                     ),
                   ),
-                Text(
-                  offer['name'].toString(),
-                  style: Theme.of(context).textTheme.titleLarge,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        offer['name'].toString(),
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ),
+                    if (widget.managementMode && _isManager)
+                      IconButton(
+                        tooltip: 'Clonar passeio',
+                        onPressed: () => _cloneOffer(offer),
+                        icon: const Icon(Icons.copy_outlined),
+                      ),
+                  ],
                 ),
                 TextButton.icon(
                   onPressed: () async {

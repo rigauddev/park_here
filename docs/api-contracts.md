@@ -2327,3 +2327,22 @@ usá-lo em despesas de salário, comissão ou outro débito relacionado a um
 operador/gestor do próprio tenant. A API valida o vínculo do funcionário e
 retorna `employee_id` e `employee_name`; lançamentos sem funcionário continuam
 válidos para despesas gerais.
+
+### Turismo: busca de cliente e clonagem de passeio
+
+`GET /tourism/customers/lookup?cpf=00000000000` é restrito a operador, gestor
+ou administrador e retorna apenas os campos necessários para o formulário de
+reserva (`id`, `name`, `cpf`, `email` e `phone`). Quando não encontrado, a
+resposta é `{ "found": false, "customer": null }`; o CPF não é incluído em
+logs.
+
+`POST /tourism/offers/{offer_id}/clone` é restrito ao gestor e recebe:
+
+```json
+{ "name": "Volta à ilha - embarcação Céu Azul", "fleet_ids": ["fleet-uuid"] }
+```
+
+O backend exige outro transporte em relação ao passeio original, valida que os
+transportes pertencem à unidade e calcula novamente `capacity_per_day` pela
+soma das capacidades selecionadas. O clone preserva descrição, itinerário,
+fotos, preço e regras do passeio, mas não copia reservas ou saídas.

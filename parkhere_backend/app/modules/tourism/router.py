@@ -84,6 +84,16 @@ class OfferCreate(BaseModel):
     crew_capacity: int | None = Field(default=None, ge=0)
 
 
+class OfferCloneRequest(BaseModel):
+    """Fields that may change when duplicating an offer.
+
+    A clone must be assigned to at least one different transport so that a
+    second departure cannot accidentally consume the same fleet allocation.
+    """
+    name: str | None = Field(default=None, min_length=2, max_length=160)
+    fleet_ids: list[str] = Field(min_length=1, max_length=30)
+
+
 class DepartureCreate(BaseModel):
     offer_id: str
     departure_at: datetime
@@ -557,6 +567,49 @@ def _assigned_tourism_units(user: User):
     )
 
 
+@router.get("/customers/lookup")
+async def lookup_tourism_customer(
+    cpf: str = Query(min_length=11, max_length=14),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Look up the minimum customer projection used by staff reservation forms.
+
+    The CPF is normalized for comparison and is never echoed in logs.  This
+    endpoint is deliberately restricted to the partner's operator/manager and
+    returns no password, token, commission or tenant internals.
+    """
+    if current_user.role not in {
+        UserRoleEnum.OPERATOR,
+        UserRoleEnum.PARTNER_MANAGER,
+        UserRoleEnum.SUPER_ADMIN,
+    }:
+        raise HTTPException(status_code=403, detail="Perfil não pode consultar clientes")
+    digits = "".join(ch for ch in cpf if ch.isdigit())
+    if not _is_valid_cpf(digits):
+        raise HTTPException(status_code=422, detail="CPF inválido")
+    stmt = select(User).where(
+        User.role == UserRoleEnum.CUSTOMER,
+        User.is_active.is_(True),
+        func.replace(func.replace(User.cpf, ".", ""), "-", "") == digits,
+    )
+    if current_user.role != UserRoleEnum.SUPER_ADMIN:
+        stmt = stmt.where(User.tenant_id == current_user.tenant_id)
+    customer = await db.scalar(stmt)
+    if customer is None:
+        return {"found": False, "customer": None}
+    return {
+        "found": True,
+        "customer": {
+            "id": customer.id,
+            "name": customer.name,
+            "cpf": customer.cpf,
+            "email": customer.email,
+            "phone": customer.phone,
+        },
+    }
+
+
 async def _unit_for_user(db: AsyncSession, unit_id: str, user: User) -> TourismUnit:
     row = await db.scalar(select(TourismUnit).where(TourismUnit.id == unit_id, TourismUnit.is_active.is_(True)))
     if row is None or (user.role != UserRoleEnum.CUSTOMER and user.role != UserRoleEnum.SUPER_ADMIN and row.tenant_id != user.tenant_id):
@@ -790,6 +843,60 @@ async def create_offer(data: OfferCreate, db: AsyncSession = Depends(get_db), cu
                        fuel_liters_per_trip=data.fuel_liters_per_trip,
                        crew_capacity=data.crew_capacity)
     db.add(row); await db.commit(); await db.refresh(row); return _offer_payload(row)
+
+
+@router.post("/offers/{offer_id}/clone", status_code=201)
+async def clone_offer(
+    offer_id: str,
+    data: OfferCloneRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Clone a tour while forcing the manager to choose another transport."""
+    if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN}:
+        raise HTTPException(status_code=403, detail="Somente o gestor pode duplicar passeios")
+    source = await db.scalar(select(TourismOffer).where(
+        TourismOffer.id == offer_id, TourismOffer.is_active.is_(True)
+    ))
+    if source is None:
+        raise HTTPException(status_code=404, detail="Passeio não encontrado")
+    unit = await _unit_for_user(db, source.unit_id, current_user)
+    selected_ids = list(dict.fromkeys(data.fleet_ids))
+    source_ids = set(json.loads(source.fleet_ids or "[]"))
+    if source.fleet_id:
+        source_ids.add(source.fleet_id)
+    if not selected_ids or set(selected_ids) == source_ids:
+        raise HTTPException(status_code=422, detail="Selecione outro meio de transporte para o passeio clonado")
+    fleet_rows = list((await db.scalars(select(TourismFleetItem).where(
+        TourismFleetItem.id.in_(selected_ids),
+        TourismFleetItem.unit_id == unit.id,
+        TourismFleetItem.is_active.is_(True),
+    ))).all())
+    if len(fleet_rows) != len(selected_ids):
+        raise HTTPException(status_code=422, detail="Um ou mais transportes não pertencem a este serviço")
+    capacity = sum(max(0, int(item.passenger_capacity or 0)) for item in fleet_rows)
+    row = TourismOffer(
+        unit_id=source.unit_id,
+        name=(data.name or f"{source.name} (cópia)").strip(),
+        offer_type=source.offer_type,
+        description=source.description,
+        price=source.price,
+        duration_minutes=source.duration_minutes,
+        capacity_per_day=max(1, capacity),
+        photos=source.photos,
+        questionnaire=source.questionnaire,
+        itinerary=source.itinerary,
+        boarding_instructions=source.boarding_instructions,
+        max_discount_percent=source.max_discount_percent,
+        fleet_id=selected_ids[0],
+        fleet_ids=json.dumps(selected_ids),
+        fuel_liters_per_trip=source.fuel_liters_per_trip,
+        crew_capacity=source.crew_capacity,
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return _offer_payload(row)
 
 
 @router.get("/offers/{offer_id}/departures")
