@@ -2493,18 +2493,22 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
     }
     try {
       final token = ref.read(authProvider).accessToken;
-      await _api.postAuthorized('/admin/platform-fees/system-users', {
-        'name': nameValue,
-        'email': emailValue,
-        if (cpfValue.isNotEmpty) 'cpf': cpfValue,
-        'role': 'system_admin_operator',
-        'permissions': selected.toList(),
-      }, token!);
+      final created = await _api
+          .postAuthorized('/admin/platform-fees/system-users', {
+            'name': nameValue,
+            'email': emailValue,
+            if (cpfValue.isNotEmpty) 'cpf': cpfValue,
+            'role': 'system_admin_operator',
+            'permissions': selected.toList(),
+          }, token!);
       await _load();
       if (mounted) {
+        final emailSent = created['activation_email_sent'] == true;
         ApiFeedback.show(
           context,
-          'Usuário criado como inativo. Outro administrador deverá ativá-lo.',
+          emailSent
+              ? 'Usuário criado como inativo. O link de primeiro acesso foi enviado por e-mail.'
+              : 'Usuário criado como inativo. Ative o envio de e-mail para liberar o primeiro acesso.',
           isError: false,
         );
       }
