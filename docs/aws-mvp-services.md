@@ -1,5 +1,9 @@
 # Serviços AWS para homologação do MVP
 
+O procedimento executável de publicação está em
+[`docs/deployment-lightsail.md`](deployment-lightsail.md). Ele usa
+`compose.homolog.yml` e mantém o MySQL sem porta pública.
+
 - **Lightsail**: VPS econômica para Docker, API, web e banco local durante a
   homologação. Configurar backup/snapshot e alertas de orçamento antes de uso
   público.
