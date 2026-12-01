@@ -52,6 +52,10 @@ class FinancialEntry(BaseModel):
     account_id = Column(String(36), ForeignKey("financial_accounts.id"), nullable=True, index=True)
     created_by_id = Column(String(36), ForeignKey("users.id"), nullable=False)
     created_by_name = Column(String(120), nullable=False)
+    # Optional employee/operator responsible for a payroll or staff expense.
+    # Kept nullable so historical and non-personal entries remain compatible.
+    employee_id = Column(String(36), ForeignKey("users.id"), nullable=True, index=True)
+    employee_name = Column(String(160), nullable=True)
     entry_type = Column(String(20), nullable=False)  # income ou expense
     category = Column(String(80), nullable=False)
     description = Column(String(255), nullable=False)

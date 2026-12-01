@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/services/api_service.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../models/partner_profile_model.dart';
 import '../providers/partner_operations_provider.dart';
@@ -1926,11 +1927,24 @@ class _FinancialDashboardViewState
   ) async {
     final costCenters = costCentersAsync.asData?.value ?? [];
     List<Map<String, dynamic>> accounts;
+    List<Map<String, dynamic>> employees = [];
     try {
       // The account selector must use the current server result. Reading only
       // AsyncData made a fast tap on “Lançamento” look like there were no
       // accounts while the provider was still loading.
       accounts = await ref.read(partnerFinancialAccountsProvider.future);
+      try {
+        final token = ref.read(authProvider).accessToken;
+        if (token != null) {
+          final raw = await ApiService().getAuthorized(
+            '/partners/operators',
+            token,
+          );
+          employees = raw.whereType<Map<String, dynamic>>().toList();
+        }
+      } catch (_) {
+        // Employee association is optional; the entry can still be posted.
+      }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1952,6 +1966,7 @@ class _FinancialDashboardViewState
     String? selectedAccountId = accounts.isNotEmpty
         ? accounts.first['id'] as String?
         : null;
+    String? selectedEmployeeId;
     String paymentMethod = 'pix';
     DateTime selectedDate = DateTime.now();
     bool isSaving = false;
@@ -2012,6 +2027,36 @@ class _FinancialDashboardViewState
                       setDialogState(() => selectedCostCenterId = val),
                 ),
                 const SizedBox(height: 12),
+
+                if (entryType == 'expense' && employees.isNotEmpty) ...[
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Funcionário relacionado (opcional)',
+                      helperText:
+                          'Use para salário, comissão ou outro débito pessoal.',
+                      border: OutlineInputBorder(),
+                    ),
+                    initialValue: selectedEmployeeId,
+                    items: [
+                      const DropdownMenuItem<String>(
+                        value: null,
+                        child: Text('Nenhum funcionário'),
+                      ),
+                      for (final employee in employees)
+                        DropdownMenuItem<String>(
+                          value: employee['id']?.toString(),
+                          child: Text(
+                            employee['name']?.toString() ?? 'Funcionário',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (value) =>
+                        setDialogState(() => selectedEmployeeId = value),
+                  ),
+                  const SizedBox(height: 12),
+                ],
 
                 // Category
                 TextField(
@@ -2217,6 +2262,9 @@ class _FinancialDashboardViewState
                           paymentMethod: paymentMethod,
                           accountId: selectedAccountId,
                           costCenterId: selectedCostCenterId,
+                          employeeId: entryType == 'expense'
+                              ? selectedEmployeeId
+                              : null,
                           entryDate: selectedDate,
                         );
 

@@ -391,6 +391,7 @@ class FinancialEntryRequest(BaseModel):
     amount: float = Field(gt=0)
     payment_method: str = "cash"
     account_name: str | None = Field(default=None, max_length=120)
+    employee_id: str | None = Field(default=None, max_length=36)
     entry_date: datetime | None = None
     notes: str | None = None
 
@@ -592,6 +593,36 @@ async def partner_signup(
             approval_status='documents_submitted',
         )
         db.add(profile)
+        # Every new partner starts with a small editable chart of accounts and
+        # cost centers. This makes the first financial launch usable without
+        # coupling the UI to a manual setup step; managers can rename or
+        # deactivate these records later.
+        db.add_all([
+            FinancialAccount(
+                tenant_id=user.tenant_id,
+                name='Caixa principal',
+                account_type='cash',
+                opening_balance=0,
+            ),
+            FinancialAccount(
+                tenant_id=user.tenant_id,
+                name='Conta PIX',
+                account_type='pix',
+                opening_balance=0,
+            ),
+            FinancialCostCenter(
+                tenant_id=user.tenant_id,
+                name='Operacional',
+                code='OPR',
+                type='both',
+            ),
+            FinancialCostCenter(
+                tenant_id=user.tenant_id,
+                name='Pessoal',
+                code='PES',
+                type='expense',
+            ),
+        ])
         created_dir = Path('/app/storage/partner_documents') / user.tenant_id
         created_dir.mkdir(parents=True, exist_ok=True)
         for document_type, safe_name, content in prepared_documents:
@@ -2598,6 +2629,8 @@ async def list_financial_entries(
             "cost_center_code": cc_code or "-",
             "created_by_id": entry.created_by_id,
             "created_by_name": entry.created_by_name,
+            "employee_id": entry.employee_id,
+            "employee_name": entry.employee_name,
         }
         for entry, cc_name, cc_code, account_name, account_type in rows
     ]
@@ -2630,6 +2663,17 @@ async def create_financial_entry(
     if account is None:
         raise HTTPException(status_code=422, detail='Conta financeira inválida para esta empresa')
 
+    employee = None
+    if data.employee_id:
+        employee = await db.scalar(select(User).where(
+            User.id == data.employee_id,
+            User.tenant_id == current_user.tenant_id,
+            User.role.in_([UserRoleEnum.OPERATOR, UserRoleEnum.PARTNER_MANAGER]),
+            User.deleted_at.is_(None),
+        ))
+        if employee is None:
+            raise HTTPException(status_code=422, detail='Funcionário inválido para esta empresa')
+
     entry_date = data.entry_date or datetime.utcnow()
     entry = FinancialEntry(
         tenant_id=current_user.tenant_id,
@@ -2640,6 +2684,8 @@ async def create_financial_entry(
         account_id=data.account_id,
         created_by_id=current_user.id,
         created_by_name=current_user.name,
+        employee_id=employee.id if employee else None,
+        employee_name=employee.name if employee else None,
         entry_type=data.entry_type,
         category=data.category.strip(),
         description=data.description.strip(),
@@ -2673,6 +2719,8 @@ async def create_financial_entry(
         "cost_center_code": cost_center.code if cost_center else "-",
         "created_by_id": entry.created_by_id,
         "created_by_name": entry.created_by_name,
+        "employee_id": entry.employee_id,
+        "employee_name": entry.employee_name,
     }
 
 

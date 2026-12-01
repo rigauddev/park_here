@@ -413,6 +413,7 @@ Future<Map<String, dynamic>> createPartnerFinancialEntry({
   String? accountName,
   String? accountId,
   DateTime? entryDate,
+  String? employeeId,
 }) async {
   return ApiService().postAuthorized('/partners/financial/entries', {
     'entry_type': entryType,
@@ -428,6 +429,8 @@ Future<Map<String, dynamic>> createPartnerFinancialEntry({
     if (accountId != null && accountId.trim().isNotEmpty)
       'account_id': accountId,
     if (entryDate != null) 'entry_date': entryDate.toIso8601String(),
+    if (employeeId != null && employeeId.trim().isNotEmpty)
+      'employee_id': employeeId,
   }, token);
 }
 

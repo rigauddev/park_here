@@ -908,8 +908,8 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
           ),
           content: SelectableText(
             'Valor registrado: R\$ ${amount.toStringAsFixed(2)}\n\n'
-                'Forma: $method\n'
-                '${status == 'paid' ? 'A reserva está garantida.' : 'A reserva permanece como pré-reserva até o pagamento do saldo.'}',
+            'Forma: $method\n'
+            '${status == 'paid' ? 'A reserva está garantida.' : 'A reserva permanece como pré-reserva até o pagamento do saldo.'}',
           ),
           actions: [
             FilledButton(
@@ -976,11 +976,15 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                   labelText: 'Valor do passeio (opcional)',
                 ),
               ),
-              TextField(
-                controller: capacity,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Vagas por dia'),
-              ),
+              if (_fleet.isEmpty)
+                TextField(
+                  controller: capacity,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Vagas por dia',
+                    helperText: 'Para passeios sem transporte cadastrado.',
+                  ),
+                ),
               if (_fleet.isNotEmpty)
                 StatefulBuilder(
                   builder: (context, setLocalState) => Column(
@@ -1010,9 +1014,32 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                             } else {
                               fleetIds.remove(id);
                             }
+                            final total = _fleet
+                                .where(
+                                  (fleet) => fleetIds.contains(
+                                    fleet['id']?.toString(),
+                                  ),
+                                )
+                                .fold<int>(
+                                  0,
+                                  (sum, fleet) =>
+                                      sum +
+                                      ((fleet['passenger_capacity'] as num?)
+                                              ?.toInt() ??
+                                          0),
+                                );
+                            capacity.text = '${total > 0 ? total : 1}';
                           }),
                         );
                       }),
+                      if (fleetIds.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Text(
+                            'Vagas disponíveis por dia: ${capacity.text}',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -1063,7 +1090,9 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
       'offer_type': type.text.trim(),
       'description': description.text.trim(),
       'price': double.tryParse(price.text.replaceAll(',', '.')) ?? 0,
-      'capacity_per_day': int.tryParse(capacity.text) ?? 1,
+      'capacity_per_day': fleetIds.isEmpty
+          ? (int.tryParse(capacity.text) ?? 1)
+          : null,
       'fleet_ids': fleetIds.toList(),
       'fuel_liters_per_trip':
           double.tryParse(fuel.text.replaceAll(',', '.')) ?? 0,
@@ -1084,7 +1113,12 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
       'photos': [],
       'questionnaire': [],
     }, _token!);
-    _load();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Passeio criado com sucesso.')),
+      );
+      await _load();
+    }
   }
 
   List<Map<String, dynamic>> _fleetForOffer(Map<String, dynamic> offer) {

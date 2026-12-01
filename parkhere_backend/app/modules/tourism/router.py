@@ -70,7 +70,9 @@ class OfferCreate(BaseModel):
     description: str | None = None
     price: float = Field(default=0, ge=0)
     duration_minutes: int | None = Field(default=None, ge=1)
-    capacity_per_day: int = Field(default=1, ge=1)
+    # When transports are selected, capacity is derived from their passenger
+    # capacities. The field remains optional for walking/self-guided offers.
+    capacity_per_day: int | None = Field(default=None, ge=1)
     photos: list[str] = Field(default_factory=list, max_length=8)
     questionnaire: list[dict] = Field(default_factory=list, max_length=20)
     itinerary: list[dict] = Field(default_factory=list, max_length=30)
@@ -757,12 +759,17 @@ async def create_offer(data: OfferCreate, db: AsyncSession = Depends(get_db), cu
         raise HTTPException(status_code=403, detail="Somente o gestor pode cadastrar passeios")
     fleet_ids = list(dict.fromkeys([*data.fleet_ids, *([data.fleet_id] if data.fleet_id else [])]))
     if fleet_ids:
-        matching = list((await db.scalars(select(TourismFleetItem.id).where(
+        matching_rows = list((await db.scalars(select(TourismFleetItem).where(
             TourismFleetItem.id.in_(fleet_ids), TourismFleetItem.unit_id == unit.id,
             TourismFleetItem.is_active.is_(True)
         ))).all())
-        if len(matching) != len(fleet_ids):
+        if len(matching_rows) != len(fleet_ids):
             raise HTTPException(status_code=422, detail="Um ou mais veículos não pertencem a esta agência")
+        # A tour day has one capacity per selected transport. This prevents a
+        # manually typed capacity from exceeding the actual fleet allocation.
+        derived_capacity = sum(max(0, int(item.passenger_capacity or 0)) for item in matching_rows)
+    else:
+        derived_capacity = data.capacity_per_day or 1
     itinerary = []
     for index, item in enumerate(data.itinerary, start=1):
         label = str(item.get("label") or "").strip() if isinstance(item, dict) else ""
@@ -774,7 +781,7 @@ async def create_offer(data: OfferCreate, db: AsyncSession = Depends(get_db), cu
         })
     row = TourismOffer(unit_id=unit.id, name=data.name.strip(), offer_type=data.offer_type.strip(), description=data.description,
                        price=data.price, duration_minutes=data.duration_minutes,
-                       capacity_per_day=data.capacity_per_day, photos=json.dumps(data.photos),
+                       capacity_per_day=max(1, derived_capacity), photos=json.dumps(data.photos),
                        questionnaire=json.dumps(data.questionnaire), itinerary=json.dumps(itinerary),
                        boarding_instructions=(data.boarding_instructions or "").strip() or None,
                        max_discount_percent=data.max_discount_percent,

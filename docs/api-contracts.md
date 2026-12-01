@@ -2309,3 +2309,21 @@ tenant e atualiza os dados usados pela folha:
 interpretado na moeda do tenant. O operador nunca pode alterar o próprio
 salário/comissão. A resposta retorna o perfil atualizado e a alteração fica
 disponível para os relatórios de comissões e folha de pagamento.
+
+### Turismo: capacidade derivada da frota
+
+`POST /tourism/offers` aceita `fleet_ids`. Quando uma ou mais embarcações,
+veículos ou aeronaves são selecionados, `capacity_per_day` é calculada no
+backend como a soma de `passenger_capacity` dos transportes ativos da unidade;
+um valor enviado pelo cliente não pode ultrapassar essa capacidade. Para
+passeios sem transporte cadastrado, `capacity_per_day` continua sendo informado
+manualmente. Isso mantém a disponibilidade do calendário consistente com a
+frota real.
+
+### Financeiro: lançamento associado a funcionário
+
+`POST /partners/financial/entries` aceita `employee_id` opcional. O gestor pode
+usá-lo em despesas de salário, comissão ou outro débito relacionado a um
+operador/gestor do próprio tenant. A API valida o vínculo do funcionário e
+retorna `employee_id` e `employee_name`; lançamentos sem funcionário continuam
+válidos para despesas gerais.
