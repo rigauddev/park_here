@@ -73,6 +73,18 @@ python3 scripts/create_homolog_env.py \
 chmod 600 .env.homolog
 ```
 
+Para a homologação inicial sem domínio definitivo, mantenha no `.env.homolog`:
+
+```env
+EMAIL_ENABLED=false
+MFA_ENABLED=false
+```
+
+O `compose.homolog.yml` já usa esses valores como padrão. Nesse modo, o login
+não solicita código MFA e nenhum e-mail é enviado. Isso é apropriado somente
+para o piloto restrito pelo firewall/Caddy; antes de qualquer uso público,
+defina `EMAIL_ENABLED=true` e `MFA_ENABLED=true` após configurar o SES.
+
 Crie um registro DNS `A` para `app.seudominio.com` apontando para o Static IP.
 Edite `.env.homolog` somente no servidor e preencha o SMTP quando o SES estiver
 pronto. Não coloque tokens, senhas ou chaves no Flutter nem no Git.

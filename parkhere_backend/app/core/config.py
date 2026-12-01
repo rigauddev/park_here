@@ -11,6 +11,13 @@ def _int_env(name: str, default: int) -> int:
     return int(value)
 
 
+def _bool_env(name: str, default: bool) -> bool:
+    value = os.getenv(name)
+    if value is None or value == "":
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
 class Settings:
     DATABASE_URL: str = os.getenv("DATABASE_URL")
     JWT_SECRET: str = os.getenv("JWT_SECRET")
@@ -20,6 +27,8 @@ class Settings:
     SMTP_USER: str = os.getenv("SMTP_USER")
     SMTP_PASSWORD: str = os.getenv("SMTP_PASSWORD")
     SMTP_FROM: str = os.getenv("SMTP_FROM")
+    EMAIL_ENABLED: bool = _bool_env("EMAIL_ENABLED", True)
+    MFA_ENABLED: bool = _bool_env("MFA_ENABLED", True)
 
     ACCESS_TOKEN_EXPIRE_MINUTES: int = _int_env("ACCESS_TOKEN_EXPIRE_MINUTES", 360)
     MFA_EXPIRATION_MINUTES: int = _int_env("MFA_EXPIRATION_MINUTES", 10)

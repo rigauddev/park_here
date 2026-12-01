@@ -356,6 +356,22 @@ class AuthService:
         if user.phone and user.phone_verified:
             methods.append("sms")
 
+        if not settings.MFA_ENABLED:
+            access_token = create_access_token({
+                "sub": user.email,
+                "tenant_id": user.tenant_id,
+                "role": user.role.value,
+            })
+            refresh_token = create_refresh_token({"sub": user.email})
+            return {
+                "access_token": access_token,
+                "refresh_token": refresh_token,
+                "role": user.role.value,
+                "account_type": "customer" if user.role == UserRoleEnum.CUSTOMER else "partner",
+                "tenant_id": user.tenant_id,
+                "must_change_password": bool(user.must_change_password),
+            }
+
         # MVP: código fixo para testes locais. V2: enviar OTP real por email/SMS.
         mfa_code = "000000"
         # Never log OTPs, MFA tokens, e-mail addresses or phone numbers. The

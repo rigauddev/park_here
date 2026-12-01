@@ -35,6 +35,8 @@ services:
       SECRET_KEY: ${SECRET_KEY:?Required}
       JWT_SECRET: ${SECRET_KEY:?Required}
       MFA_SECRET_KEY: ${MFA_SECRET_KEY:?Required}
+      EMAIL_ENABLED: ${EMAIL_ENABLED:-false}
+      MFA_ENABLED: ${MFA_ENABLED:-false}
       PAYMENT_PROVIDER: mock
       CORS_ORIGINS: https://${APP_DOMAIN:?Required}
       SMTP_HOST: ${SMTP_HOST:-}

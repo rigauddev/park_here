@@ -93,6 +93,8 @@ class EmailService:
         body: str,
         inline_logo: bool = False,
     ) -> bool:
+        if not settings.EMAIL_ENABLED:
+            return False
         message = MIMEMultipart("related") if inline_logo else MIMEMultipart()
         message["From"] = settings.SMTP_FROM
         message["To"] = to_email
