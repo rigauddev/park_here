@@ -919,19 +919,20 @@ class _AccessModeSelector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(6),
+      padding: const EdgeInsets.all(5),
       decoration: BoxDecoration(
-        color: const Color(0xFFEAFBFF),
-        borderRadius: BorderRadius.circular(18),
+        color: const Color(0xFFF1F7FC),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFD8E7F2)),
       ),
       child: Row(
         children: [
           Expanded(
             child: _AccessModeButton(
               selected: loginMode == LoginMode.customer,
-              icon: Icons.directions_car_filled_outlined,
+              icon: Icons.person_outline,
               title: isPortuguese ? "Cliente" : "Customer",
-              subtitle: isPortuguese ? "Reservar vaga" : "Book parking",
+              subtitle: isPortuguese ? "Buscar serviços" : "Find services",
               onTap: enabled ? () => onChanged(LoginMode.customer) : null,
             ),
           ),
@@ -939,7 +940,7 @@ class _AccessModeSelector extends StatelessWidget {
           Expanded(
             child: _AccessModeButton(
               selected: loginMode == LoginMode.partner,
-              icon: Icons.storefront,
+              icon: Icons.business_outlined,
               title: isPortuguese ? "Parceiro" : "Partner",
               subtitle: isPortuguese ? "Gerir serviços" : "Manage services",
               onTap: enabled ? () => onChanged(LoginMode.partner) : null,
