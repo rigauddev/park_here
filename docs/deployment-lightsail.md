@@ -73,6 +73,17 @@ python3 scripts/create_homolog_env.py \
 chmod 600 .env.homolog
 ```
 
+Para uma homologação pública, em que qualquer cliente possa acessar o domínio,
+use o modo explícito abaixo. Ele libera IPv4 e IPv6 no Caddy. Não use essa
+opção com dados reais ou com MFA desabilitado fora de homologação:
+
+```bash
+python3 scripts/create_homolog_env.py \
+  --domain servicehub.servehttp.com \
+  --public
+chmod 600 .env.homolog
+```
+
 Para a homologação inicial sem domínio definitivo, mantenha no `.env.homolog`:
 
 ```env
