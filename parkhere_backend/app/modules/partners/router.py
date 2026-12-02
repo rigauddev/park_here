@@ -54,7 +54,7 @@ from app.modules.tenants.models.tenant_models import Tenant
 from app.modules.partners.document_models import PartnerDocument
 from app.modules.rentals.models import RentalCompany, RentalReservation
 from app.modules.sports_fields.models import SportsField, SportsFieldReservation
-from app.modules.tourism.models import TourismReservation, TourismUnit
+from app.modules.tourism.models import TourismOffer, TourismReservation, TourismUnit
 from app.modules.payments.models import PartnerPaymentAccount, PartnerFeeDebt, PartnerFeeSettlement, PaymentTransaction
 from app.modules.reservations.service import (
     calculate_checkout_excess,
@@ -633,6 +633,8 @@ async def partner_signup(
                 document_type=document_type,
                 file_name=safe_name,
                 storage_path=str(target),
+                created_at=datetime.utcnow(),
+                updated_at=datetime.utcnow(),
             ))
         await db.commit()
     except Exception:
@@ -1280,6 +1282,8 @@ async def upload_partner_document(
         document_type=document_type,
         file_name=safe_name,
         storage_path=str(target),
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
     )
     db.add(document)
     profile.approval_status = 'documents_submitted'
