@@ -618,9 +618,16 @@ async def seed_homologation_valenca():
             passenger_capacity=30, crew_capacity=3, fuel_capacity_liters=450,
             engine_brand="Volvo Penta", engine_model="D4", is_active=True,
         )
+        tourism_quad = TourismFleetItem(
+            tenant_id=tourism_tenant.id, unit_id=tourism_unit.id,
+            transport_mode="terrestrial", category="quadriciclo",
+            name="Quadriciclo Morro Adventure", serial_number="QUAD-VAL-001",
+            passenger_capacity=2, crew_capacity=0, is_active=True,
+        )
         db.add_all([
             tourism_boat, tourism_boat_two, tourism_partner_boat_one,
             tourism_partner_boat_two, tourism_partner_boat_three, tourism_van,
+            tourism_quad,
         ])
         await db.flush()
         db.add(TourismInventoryItem(
@@ -629,9 +636,9 @@ async def seed_homologation_valenca():
             minimum_quantity=180, is_active=True,
         ))
         tourism_island_offer = TourismOffer(
-            unit_id=tourism_unit.id, name="Volta pela ilha", price=180,
+            unit_id=tourism_unit.id, name="Volta à Ilha", price=350,
             offer_type="passeio de barco",
-            description="Passeio de um dia com roteiro e acompanhamento local.",
+            description="Conhecemos ilhas no arquipélago de Tinharé em passeio de lancha.",
             capacity_per_day=84, duration_minutes=480, fleet_id=tourism_boat.id,
             fleet_ids=json.dumps([
                 tourism_boat.id, tourism_boat_two.id, tourism_partner_boat_one.id,
@@ -689,6 +696,48 @@ async def seed_homologation_valenca():
             ]),
             questionnaire=json.dumps([{"key": "observacoes", "label": "Observações"}]),
         )
+        tourism_4x4_offer = TourismOffer(
+            unit_id=tourism_unit.id, name="Passeio de 4x4", price=130,
+            offer_type="passeio terrestre",
+            description="Passeio pela ilha em veículo 4x4, com acompanhamento local.",
+            capacity_per_day=tourism_van.passenger_capacity, duration_minutes=240,
+            fleet_id=tourism_van.id, fleet_ids=json.dumps([tourism_van.id]),
+            fuel_liters_per_trip=35, crew_capacity=1,
+            boarding_instructions="Encontre o operador no ponto combinado 15 minutos antes da saída.",
+            max_discount_percent=10,
+            itinerary=json.dumps([
+                {"label": "Embarque · Ponto de encontro", "estimated_minutes": 0},
+                {"label": "Roteiro pela ilha", "estimated_minutes": 120},
+                {"label": "Retorno · Ponto de encontro", "estimated_minutes": 240},
+            ]),
+            photos=json.dumps([
+                "https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?w=1200",
+                "https://images.unsplash.com/photo-1519003722824-194d4455a60c?w=1200",
+            ]),
+            questionnaire=json.dumps([{"key": "observacoes", "label": "Observações"}]),
+        )
+        tourism_quad_offer = TourismOffer(
+            unit_id=tourism_unit.id, name="Passeio de Quadriciclo", price=350,
+            offer_type="passeio de quadriciclo",
+            description=(
+                "Passeio compartilhado de quadriciclo para duas pessoas por máquina. "
+                "Para uso individual (uma pessoa), o valor é R$ 550."
+            ),
+            capacity_per_day=tourism_quad.passenger_capacity, duration_minutes=180,
+            fleet_id=tourism_quad.id, fleet_ids=json.dumps([tourism_quad.id]),
+            boarding_instructions="Retire o quadriciclo no ponto de encontro 20 minutos antes da saída.",
+            max_discount_percent=5,
+            itinerary=json.dumps([
+                {"label": "Instruções e saída", "estimated_minutes": 0},
+                {"label": "Passeio pela ilha", "estimated_minutes": 90},
+                {"label": "Retorno · Ponto de encontro", "estimated_minutes": 180},
+            ]),
+            photos=json.dumps([
+                "https://images.unsplash.com/photo-1558981806-ec527fa84c39?w=1200",
+                "https://images.unsplash.com/photo-1558980664-10ea7d8f4f16?w=1200",
+            ]),
+            questionnaire=json.dumps([{"key": "observacoes", "label": "Observações"}]),
+        )
         tourism_air_offer = TourismOffer(
             unit_id=tourism_unit.id, name="Sobrevoo panorâmico",
             price=390, offer_type="passeio aéreo",
@@ -704,6 +753,8 @@ async def seed_homologation_valenca():
             tourism_island_offer,
             tourism_crossing_offer,
             tourism_land_offer,
+            tourism_4x4_offer,
+            tourism_quad_offer,
             tourism_air_offer,
         ])
         await db.flush()
@@ -717,6 +768,8 @@ async def seed_homologation_valenca():
             TourismDeparture(departure_number=f"PS-{tourism_date_code}-05", unit_id=tourism_unit.id, offer_id=tourism_island_offer.id, fleet_id=tourism_partner_boat_three.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=14), capacity=30, notes="Operação parceira · saída da tarde"),
             TourismDeparture(departure_number=f"PS-{tourism_date_code}-06", unit_id=tourism_unit.id, offer_id=tourism_crossing_offer.id, fleet_id=tourism_boat.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=10), capacity=12, notes="Travessia Porto Central"),
             TourismDeparture(departure_number=f"PS-{tourism_date_code}-07", unit_id=tourism_unit.id, offer_id=tourism_land_offer.id, fleet_id=tourism_van.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=9), capacity=15, notes="Roteiro histórico"),
+            TourismDeparture(departure_number=f"PS-{tourism_date_code}-08", unit_id=tourism_unit.id, offer_id=tourism_4x4_offer.id, fleet_id=tourism_van.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=10), capacity=15, notes="Passeio pela ilha em 4x4"),
+            TourismDeparture(departure_number=f"PS-{tourism_date_code}-09", unit_id=tourism_unit.id, offer_id=tourism_quad_offer.id, fleet_id=tourism_quad.id, operator_id=tourism_operator.id, departure_at=tourism_seed_day.replace(hour=9), capacity=2, notes="Passeio compartilhado · duas pessoas por máquina"),
         ])
         # Conveniência/Lanchonete de homologação: catálogo, estoque e uma
         # comanda em aberto para o operador validar o PDV sem criar dados

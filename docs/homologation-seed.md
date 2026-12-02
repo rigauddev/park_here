@@ -20,6 +20,12 @@ O seed local cria um cenário pequeno e repetível para os testes manuais:
 - todos os parceiros do seed recebem entitlements pagos habilitados no ambiente
   de homologação (dashboard, financeiro, conveniência e locação), permitindo
   testar as telas sem uma compra real.
+- a agência de turismo `This is Morro` vem com os passeios `Volta à Ilha`
+  (R$ 350 por pessoa, lancha), `Passeio de 4x4` (R$ 130 por pessoa) e
+  `Passeio de Quadriciclo` (R$ 350 compartilhado para duas pessoas ou R$ 550
+  individual), além dos passeios de demonstração já existentes. As saídas
+  são vinculadas às lanchas, veículo 4x4 e quadriciclo cadastrados, incluindo
+  embarcações parceiras para os testes de capacidade e alocação.
 
 Para recriar o banco de dados de teste (a migração deve estar aplicada):
 
