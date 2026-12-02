@@ -1,6 +1,9 @@
 import asyncio
 import json
+import os
+import textwrap
 from datetime import datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, select, text
@@ -62,6 +65,46 @@ DEFAULT_OPERATOR_PERMISSIONS = [
     "payments.receive",
 ]
 SEED_VEHICLE_ID = "00000000-0000-0000-0000-000000000001"
+
+
+def _write_seed_pdf(path: Path, title: str, paragraphs: list[str]) -> None:
+    """Write a small, dependency-free PDF used by the demo seed.
+
+    The rental terms endpoint serves this file to the reservation screen.  A
+    real partner can replace it through the normal PDF upload flow.
+    """
+    lines = [title, "", *[line for paragraph in paragraphs for line in textwrap.wrap(paragraph, 92) + [""]]]
+    content_lines = ["BT", "/F1 16 Tf", "50 780 Td"]
+    for index, line in enumerate(lines):
+        escaped = line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+        if index == 1:
+            content_lines.append("/F1 10 Tf")
+        content_lines.append(f"({escaped}) Tj")
+        content_lines.append("0 -15 Td")
+    content_lines.append("ET")
+    stream = "\n".join(content_lines).encode("latin-1", "replace")
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Length " + str(len(stream)).encode("ascii") + b" >>\nstream\n" + stream + b"\nendstream",
+    ]
+    pdf = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets = [0]
+    for number, obj in enumerate(objects, start=1):
+        offsets.append(len(pdf))
+        pdf.extend(f"{number} 0 obj\n".encode("ascii"))
+        pdf.extend(obj)
+        pdf.extend(b"\nendobj\n")
+    xref_offset = len(pdf)
+    pdf.extend(f"xref\n0 {len(objects) + 1}\n".encode("ascii"))
+    pdf.extend(b"0000000000 65535 f \n")
+    for offset in offsets[1:]:
+        pdf.extend(f"{offset:010d} 00000 n \n".encode("ascii"))
+    pdf.extend(f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n".encode("ascii"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(pdf)
 
 
 async def seed():
@@ -846,6 +889,24 @@ async def seed_homologation_valenca():
 
         # A locadora is a separate partner account. Its fleet remains isolated
         # from parking inventory while the platform can consolidate reports.
+        insurance_policy_items = [
+            "Proteção para colisão: reparação ou ressarcimento do veículo protegido em caso de colisão (GPPM, cláusula 4.1).",
+            "Roubo ou furto qualificado: cobertura do veículo em caso de roubo ou furto qualificado.",
+            "Queda de objetos, raios, vendaval, terremoto, alagamento, enchente ou inundação por água doce.",
+            "Incêndio ou explosão acidentais e ressarcimento integral em caso de perda total.",
+            "Cobertura de para-brisas e vidros completos, conforme carência e limites do plano.",
+            "Carro reserva por até 10 diárias em caso de sinistro.",
+            "Cobertura de veículo terceiro até R$ 70.000,00.",
+            "Auxílio funeral até R$ 5.000,00 para o associado.",
+            "Guincho ilimitado em caso de sinistro e até 400 km após pane elétrica ou mecânica.",
+            "Socorro elétrico ou mecânico, guincho após pane seca e troca de pneus até 100 km.",
+            "Serviço de chaveiro e meio de transporte alternativo, conforme limites do manual 24 horas.",
+            "Guarda temporária do veículo rebocado por até 1 dia útil.",
+            "Viagem de retorno ao domicílio, hospedagem limitada e transmissão de até duas mensagens.",
+            "Remoção hospitalar, motorista substituto, transporte para retirada e acompanhante em sinistro.",
+            "Traslado de corpo em caso de falecimento relacionado ao sinistro.",
+            "APP para até cinco passageiros: morte ou invalidez até R$ 10.000,00 e despesas médicas até R$ 2.000,00.",
+        ]
         rental_company = RentalCompany(
             tenant_id=rental_tenant.id,
             name="BP Empreendimentos",
@@ -860,17 +921,40 @@ async def seed_homologation_valenca():
             settings_json=json.dumps({
                 "reservation_approval_mode": "automatic",
                 "reservation_fee_mode": "percentage",
-                "reservation_fee_value": 20,
+                "reservation_fee_value": 50,
                 "refund_deadline_hours": 72,
                 "after_deadline_policy": "credit_70",
+                "daily_validity_hours": 24,
+                "excess_hour_amount": 50,
+                "included_km_per_day": 300,
+                "included_km_per_month": 5000,
+                "excess_km_amount": 1,
+                "deposit_amount": 1000,
+                "minimum_motorcycle_days": 2,
+                "rental_requirements": [
+                    "CNH válida",
+                    "Habilitação há no mínimo 2 anos",
+                    "Comprovante de residência",
+                ],
+                "delivery_and_return_rules": [
+                    "O veículo é entregue lavado e deve ser devolvido lavado.",
+                    "A devolução suja gera cobrança do valor correspondente à lavagem.",
+                    "Não há reembolso de combustível.",
+                ],
+                "insurance_policy": insurance_policy_items,
                 "protection_options": [
-                    {"code": "basic", "name": "Proteção básica", "description": "Cobertura obrigatória", "price_per_day": 0, "mandatory": True},
-                    {"code": "intermediate", "name": "Proteção intermediária", "description": "Reduz franquia e inclui assistência", "price_per_day": 25, "mandatory": False},
-                    {"code": "premium", "name": "Proteção premium", "description": "Cobertura ampliada e assistência completa", "price_per_day": 45, "mandatory": False},
+                    {"code": "basic", "name": "Proteção básica", "description": "Cobertura obrigatória contra colisão, roubo, furto e eventos naturais conforme a política.", "price_per_day": 0, "mandatory": True},
+                    {"code": "intermediate", "name": "Proteção intermediária", "description": "Inclui vidros, assistência ampliada e cobertura de terceiros.", "price_per_day": 35, "mandatory": False},
+                    {"code": "premium", "name": "Proteção premium", "description": "Cobertura ampliada, carro reserva e assistência completa conforme a política.", "price_per_day": 60, "mandatory": False},
                 ],
             }),
         )
         db.add(rental_company)
+        await db.flush()
+        insurance_pdf_name = f"{rental_company.id}-insurance-policy.pdf"
+        insurance_pdf_path = Path(os.getenv("RENTAL_DOCUMENTS_DIR", "/app/storage/rental_documents")) / insurance_pdf_name
+        _write_seed_pdf(insurance_pdf_path, "Política de proteção - BP Empreendimentos", insurance_policy_items)
+        rental_company.terms_file_url = f"/rentals/companies/{rental_company.id}/terms/{insurance_pdf_name}"
         await db.flush()
         # Perfil específico da locadora. Os anexos e a captura ao vivo não são
         # simulados no seed: devem ser registrados pelo fluxo operacional para
@@ -884,16 +968,21 @@ async def seed_homologation_valenca():
             )
         )
         rental_groups = [
-            RentalVehicleGroup(company_id=rental_company.id, name='Econômico', code='ECON', vehicle_type='car', description='Compactos para deslocamentos urbanos.', suggested_price_per_day=159, is_default=True),
-            RentalVehicleGroup(company_id=rental_company.id, name='SUV conforto', code='SUV', vehicle_type='suv', description='Mais espaço para viagens e bagagem.', suggested_price_per_day=249, is_default=True),
-            RentalVehicleGroup(company_id=rental_company.id, name='Duas rodas', code='MOTO', vehicle_type='motorcycle', description='Motocicletas para mobilidade ágil.', suggested_price_per_day=89, is_default=True),
+            RentalVehicleGroup(company_id=rental_company.id, name='Econômico', code='ECON', vehicle_type='car', description='Carros compactos para deslocamentos urbanos.', suggested_price_per_day=300, is_default=True),
+            RentalVehicleGroup(company_id=rental_company.id, name='Conforto', code='CONF', vehicle_type='car', description='Carros confortáveis para viagens e deslocamentos longos.', suggested_price_per_day=350, is_default=True),
+            RentalVehicleGroup(company_id=rental_company.id, name='Utilitário', code='UTIL', vehicle_type='pickup', description='Picape para cargas e viagens com mais espaço.', suggested_price_per_day=400, is_default=True),
+            RentalVehicleGroup(company_id=rental_company.id, name='Duas rodas', code='MOTO', vehicle_type='motorcycle', description='Motocicletas para mobilidade ágil.', suggested_price_per_day=200, is_default=True),
         ]
         db.add_all(rental_groups)
         await db.flush()
         rental_vehicles = [
-            RentalVehicle(company_id=rental_company.id, group_id=rental_groups[0].id, vehicle_type="car", brand="Toyota", model="Yaris", year=2025, plate="RNT1A25", price_per_day=159, status="available", vehicle_condition="used", current_odometer=9200, last_service_odometer=0, photo_urls=["https://images.unsplash.com/photo-1549317661-bd32c8ce0db2?w=1200"], specifications={"seats": 5, "air_conditioning": True, "transmission": "automatic"}),
-            RentalVehicle(company_id=rental_company.id, group_id=rental_groups[1].id, vehicle_type="suv", brand="Chevrolet", model="Tracker", year=2025, plate="RNT2B25", price_per_day=249, status="available", photo_urls=["https://images.unsplash.com/photo-1503376780353-7e6692767b70?w=1200"], specifications={"seats": 5, "air_conditioning": True, "transmission": "automatic"}),
-            RentalVehicle(company_id=rental_company.id, group_id=rental_groups[2].id, vehicle_type="motorcycle", brand="Honda", model="CG 160", year=2024, plate="RNT3C24", price_per_day=89, status="available", photo_urls=["https://images.unsplash.com/photo-1558981806-ec527fa84c39?w=1200"], specifications={"seats": 2, "helmet_included": True}),
+            RentalVehicle(company_id=rental_company.id, group_id=rental_groups[0].id, vehicle_type="car", brand="Fiat", model="Palio", year=2015, manufacture_year=2015, plate="BPE1A15", price_per_day=300, status="available", vehicle_condition="used", current_odometer=68000, last_service_odometer=64000, photo_urls=["https://images.unsplash.com/photo-1549317661-bd32c8ce0db2?w=1200"], specifications={"seats": 5, "air_conditioning": True, "transmission": "manual", "power_steering": True}),
+            RentalVehicle(company_id=rental_company.id, group_id=rental_groups[1].id, vehicle_type="car", brand="Volkswagen", model="Polo Track", year=2024, manufacture_year=2024, plate="BPE2B24", price_per_day=350, status="available", vehicle_condition="used", current_odometer=18000, last_service_odometer=15000, photo_urls=["https://images.unsplash.com/photo-1503376780353-7e6692767b70?w=1200"], specifications={"seats": 5, "air_conditioning": True, "transmission": "manual", "power_steering": True}),
+            RentalVehicle(company_id=rental_company.id, group_id=rental_groups[1].id, vehicle_type="car", brand="Volkswagen", model="Polo Comfortline Automático", year=2020, manufacture_year=2020, plate="BPE3C20", price_per_day=430, status="available", vehicle_condition="used", current_odometer=42000, last_service_odometer=40000, photo_urls=["https://images.unsplash.com/photo-1542362567-b07e54358753?w=1200"], specifications={"seats": 5, "air_conditioning": True, "transmission": "automatic", "power_steering": True}),
+            RentalVehicle(company_id=rental_company.id, group_id=rental_groups[2].id, vehicle_type="pickup", brand="Fiat", model="Strada Freedom", year=2024, manufacture_year=2024, plate="BPE4D24", price_per_day=400, status="available", vehicle_condition="used", current_odometer=12000, last_service_odometer=10000, photo_urls=["https://images.unsplash.com/photo-1559416523-140ddc3d238c?w=1200"], specifications={"seats": 5, "air_conditioning": True, "transmission": "manual", "cargo_vehicle": True}),
+            RentalVehicle(company_id=rental_company.id, group_id=rental_groups[3].id, vehicle_type="motorcycle", brand="Yamaha", model="Fazer 150", year=2024, manufacture_year=2024, plate="BPE5E24", price_per_day=200, status="available", vehicle_condition="used", current_odometer=9000, last_service_odometer=7000, photo_urls=["https://images.unsplash.com/photo-1558981806-ec527fa84c39?w=1200"], specifications={"seats": 2, "helmet_included": True}),
+            RentalVehicle(company_id=rental_company.id, group_id=rental_groups[3].id, vehicle_type="motorcycle", brand="Yamaha", model="Factor 150", year=2024, manufacture_year=2024, plate="BPE6F24", price_per_day=200, status="available", vehicle_condition="used", current_odometer=11000, last_service_odometer=9000, photo_urls=["https://images.unsplash.com/photo-1558980664-10ea7d8f4f16?w=1200"], specifications={"seats": 2, "helmet_included": True}),
+            RentalVehicle(company_id=rental_company.id, group_id=rental_groups[3].id, vehicle_type="motorcycle", brand="Honda", model="Start 150", year=2024, manufacture_year=2024, plate="BPE7G24", price_per_day=200, status="available", vehicle_condition="new", current_odometer=0, last_service_odometer=0, photo_urls=["https://images.unsplash.com/photo-1568772585407-9361f9bf3a87?w=1200"], specifications={"seats": 2, "helmet_included": True}),
         ]
         db.add_all(rental_vehicles)
         await db.flush()
@@ -910,8 +999,10 @@ async def seed_homologation_valenca():
             status="completed",
         ))
         db.add_all([
-            RentalPlan(company_id=rental_company.id, group_id=rental_groups[0].id, name="Diária econômica", description="Plano diário com quilometragem controlada.", vehicle_type="car", price_per_day=159, price_per_week=990, price_per_month=3200, deposit_amount=500, mileage_limit_per_day=200, included_items=["Proteção básica"], reservation_fee_percent=20, protection_options=[{"code":"basic","name":"Proteção básica","description":"Cobertura obrigatória","price_per_day":0,"mandatory":True},{"code":"intermediate","name":"Proteção intermediária","description":"Reduz franquia e inclui assistência","price_per_day":25},{"code":"premium","name":"Proteção premium","description":"Cobertura ampliada e assistência completa","price_per_day":45}]),
-            RentalPlan(company_id=rental_company.id, group_id=rental_groups[1].id, name="SUV conforto", description="SUV para viagens e deslocamentos longos.", vehicle_type="suv", price_per_day=249, price_per_week=1540, price_per_month=4990, deposit_amount=800, mileage_limit_per_day=250, included_items=["Proteção básica", "Assistência 24h"], reservation_fee_percent=20, protection_options=[{"code":"basic","name":"Proteção básica","description":"Cobertura obrigatória","price_per_day":0,"mandatory":True},{"code":"intermediate","name":"Proteção intermediária","description":"Reduz franquia e inclui assistência","price_per_day":35},{"code":"premium","name":"Proteção premium","description":"Cobertura ampliada e assistência completa","price_per_day":60}]),
+            RentalPlan(company_id=rental_company.id, group_id=rental_groups[0].id, name="Diária econômica", description="Diária de 24 horas para Palio.", vehicle_type="car", price_per_day=300, price_per_week=1800, price_per_month=5400, deposit_amount=1000, mileage_limit_per_day=300, included_items=["Proteção básica"], reservation_fee_mode="percentage", reservation_fee_value=50, reservation_fee_percent=50, protection_options=[{"code":"basic","name":"Proteção básica","description":"Cobertura obrigatória","price_per_day":0,"mandatory":True},{"code":"intermediate","name":"Proteção intermediária","description":"Vidros, terceiros e assistência ampliada","price_per_day":35},{"code":"premium","name":"Proteção premium","description":"Cobertura ampliada e assistência completa","price_per_day":60}]),
+            RentalPlan(company_id=rental_company.id, group_id=rental_groups[1].id, name="Conforto", description="Polo Track e Polo Comfortline Automático.", vehicle_type="car", price_per_day=350, price_per_week=2100, price_per_month=6300, deposit_amount=1000, mileage_limit_per_day=300, included_items=["Proteção básica"], reservation_fee_mode="percentage", reservation_fee_value=50, reservation_fee_percent=50, protection_options=[{"code":"basic","name":"Proteção básica","description":"Cobertura obrigatória","price_per_day":0,"mandatory":True},{"code":"intermediate","name":"Proteção intermediária","description":"Vidros, terceiros e assistência ampliada","price_per_day":35},{"code":"premium","name":"Proteção premium","description":"Cobertura ampliada e assistência completa","price_per_day":60}]),
+            RentalPlan(company_id=rental_company.id, group_id=rental_groups[2].id, name="Utilitário", description="Strada Freedom para viagens e cargas.", vehicle_type="pickup", price_per_day=400, price_per_week=2400, price_per_month=7200, deposit_amount=1000, mileage_limit_per_day=300, included_items=["Proteção básica"], reservation_fee_mode="percentage", reservation_fee_value=50, reservation_fee_percent=50, protection_options=[{"code":"basic","name":"Proteção básica","description":"Cobertura obrigatória","price_per_day":0,"mandatory":True},{"code":"intermediate","name":"Proteção intermediária","description":"Vidros, terceiros e assistência ampliada","price_per_day":35},{"code":"premium","name":"Proteção premium","description":"Cobertura ampliada e assistência completa","price_per_day":60}]),
+            RentalPlan(company_id=rental_company.id, group_id=rental_groups[3].id, name="Duas rodas", description="Fazer 150, Factor 150 e Start 150. Mínimo de 2 diárias.", vehicle_type="motorcycle", price_per_day=200, price_per_week=400, price_per_month=1300, deposit_amount=500, mileage_limit_per_day=300, included_items=["Capacete"], reservation_fee_mode="percentage", reservation_fee_value=50, reservation_fee_percent=50, protection_options=[{"code":"basic","name":"Proteção básica","description":"Cobertura obrigatória","price_per_day":0,"mandatory":True},{"code":"intermediate","name":"Proteção intermediária","description":"Assistência ampliada","price_per_day":25},{"code":"premium","name":"Proteção premium","description":"Cobertura completa","price_per_day":45}]),
         ])
 
         # A mesma conta também possui um serviço de locação, demonstrando a
