@@ -160,13 +160,13 @@ class _LoginPageState extends ConsumerState<LoginPage>
             Positioned.fill(
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  if (constraints.maxWidth < 1100) {
+                  if (constraints.maxWidth < 980) {
                     return const SizedBox.shrink();
                   }
                   return Align(
                     alignment: Alignment.centerLeft,
                     child: Padding(
-                      padding: const EdgeInsets.only(left: 64, right: 500),
+                      padding: const EdgeInsets.only(left: 48, right: 500),
                       child: _ServiceHubHero(isPortuguese: isPortuguese),
                     ),
                   );
@@ -175,15 +175,20 @@ class _LoginPageState extends ConsumerState<LoginPage>
             ),
             LayoutBuilder(
               builder: (context, constraints) {
-                final isWide = constraints.maxWidth >= 1100;
+                final isWide = constraints.maxWidth >= 980;
                 return Align(
-                  alignment: isWide ? Alignment.centerRight : Alignment.center,
+                  // The login card is centered in the usable content area,
+                  // leaving the brand panel visible without pinning the card
+                  // to the browser edge.
+                  alignment: isWide
+                      ? const Alignment(0.30, 0)
+                      : Alignment.center,
                   child: Padding(
-                    padding: EdgeInsets.only(right: isWide ? 64 : 0),
+                    padding: EdgeInsets.zero,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 20),
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 360),
+                        constraints: const BoxConstraints(maxWidth: 390),
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             color: Colors.white.withValues(alpha: 0.95),
@@ -197,7 +202,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
                             ],
                           ),
                           child: Padding(
-                            padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
+                            padding: const EdgeInsets.fromLTRB(22, 18, 22, 16),
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -1166,6 +1171,16 @@ class _LoginBackgroundPainter extends CustomPainter {
       mode == LoginMode.customer ? Icons.two_wheeler : Icons.analytics_outlined,
       mode == LoginMode.customer ? 23 : 21,
     );
+
+    // A third, slower route represents walking access to nearby services.
+    // It remains subtle so the animated map does not compete with the form.
+    final walkingProgress = (progress * 0.72 + 0.18) % 1;
+    _drawMovingVehicle(
+      canvas,
+      _lowerRoutePoint(size, walkingProgress),
+      Icons.directions_walk,
+      19,
+    );
   }
 
   Offset _routePoint(Size size, double t) {
@@ -1173,6 +1188,24 @@ class _LoginBackgroundPainter extends CustomPainter {
     final controlOne = Offset(size.width * 0.16, size.height * 0.50);
     final controlTwo = Offset(size.width * 0.76, size.height * 0.74);
     final end = Offset(size.width * 1.04, size.height * 0.42);
+    final u = 1 - t;
+    return Offset(
+      u * u * u * start.dx +
+          3 * u * u * t * controlOne.dx +
+          3 * u * t * t * controlTwo.dx +
+          t * t * t * end.dx,
+      u * u * u * start.dy +
+          3 * u * u * t * controlOne.dy +
+          3 * u * t * t * controlTwo.dy +
+          t * t * t * end.dy,
+    );
+  }
+
+  Offset _lowerRoutePoint(Size size, double t) {
+    final start = Offset(size.width * 0.08, size.height * 0.96);
+    final controlOne = Offset(size.width * 0.28, size.height * 0.80);
+    final controlTwo = Offset(size.width * 0.70, size.height * 0.98);
+    final end = Offset(size.width * 0.98, size.height * 0.76);
     final u = 1 - t;
     return Offset(
       u * u * u * start.dx +
