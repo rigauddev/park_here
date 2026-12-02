@@ -64,7 +64,7 @@ class _SplashPageState extends ConsumerState<SplashPage>
                   Transform.scale(
                     scale: 0.96 + (_animation.value * 0.04),
                     child: SvgPicture.asset(
-                      'assets/branding/servicehub_icon_concept.svg',
+                      'assets/branding/servicehub_icon_transparent.svg',
                       width: 190,
                       height: 190,
                       fit: BoxFit.contain,
@@ -113,28 +113,59 @@ class _RouteMapPainter extends CustomPainter {
       ..style = PaintingStyle.stroke;
     for (var i = 0; i < 9; i++) {
       final y = size.height * (0.08 + i * .12);
-      canvas.drawLine(Offset(0, y), Offset(size.width, y + size.height * .12), secondary);
+      canvas.drawLine(
+        Offset(0, y),
+        Offset(size.width, y + size.height * .12),
+        secondary,
+      );
     }
     for (var i = 0; i < 7; i++) {
       final x = size.width * (0.05 + i * .17);
-      canvas.drawLine(Offset(x, 0), Offset(x + size.width * .18, size.height), secondary);
+      canvas.drawLine(
+        Offset(x, 0),
+        Offset(x + size.width * .18, size.height),
+        secondary,
+      );
     }
     final path = Path()
       ..moveTo(-20, size.height * .74)
-      ..cubicTo(size.width * .22, size.height * .45, size.width * .32, size.height * .92, size.width * .55, size.height * .58)
-      ..cubicTo(size.width * .72, size.height * .32, size.width * .82, size.height * .55, size.width + 20, size.height * .22);
+      ..cubicTo(
+        size.width * .22,
+        size.height * .45,
+        size.width * .32,
+        size.height * .92,
+        size.width * .55,
+        size.height * .58,
+      )
+      ..cubicTo(
+        size.width * .72,
+        size.height * .32,
+        size.width * .82,
+        size.height * .55,
+        size.width + 20,
+        size.height * .22,
+      );
     canvas.drawPath(path, route);
     final metric = path.computeMetrics().first;
     final tangent = metric.getTangentForOffset(metric.length * progress)!;
     final car = Paint()..color = const Color(0xFF38D8F0);
     canvas.drawCircle(tangent.position, 10, car);
-    canvas.drawCircle(tangent.position, 4, Paint()..color = const Color(0xFF061A3B));
-    for (final point in [Offset(size.width * .18, size.height * .44), Offset(size.width * .52, size.height * .58), Offset(size.width * .83, size.height * .25)]) {
+    canvas.drawCircle(
+      tangent.position,
+      4,
+      Paint()..color = const Color(0xFF061A3B),
+    );
+    for (final point in [
+      Offset(size.width * .18, size.height * .44),
+      Offset(size.width * .52, size.height * .58),
+      Offset(size.width * .83, size.height * .25),
+    ]) {
       canvas.drawCircle(point, 6, Paint()..color = Colors.white);
       canvas.drawCircle(point, 3, Paint()..color = const Color(0xFF159FC4));
     }
   }
 
   @override
-  bool shouldRepaint(covariant _RouteMapPainter oldDelegate) => oldDelegate.progress != progress;
+  bool shouldRepaint(covariant _RouteMapPainter oldDelegate) =>
+      oldDelegate.progress != progress;
 }

@@ -1133,11 +1133,13 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
     final description = TextEditingController();
     final odometer = TextEditingController();
     final intervalKm = TextEditingController(text: '10000');
+    final nextDueDate = TextEditingController();
     final parts = TextEditingController();
     final incident = TextEditingController();
     final cost = TextEditingController();
     final List<PlatformFile> photos = [];
     String? vehicleId = vehicles.first['id']?.toString();
+    var maintenanceStatus = 'completed';
     final saved = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -1192,6 +1194,39 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
                 controller: intervalKm,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(labelText: 'Intervalo (km)'),
+              ),
+              TextField(
+                controller: nextDueDate,
+                readOnly: true,
+                decoration: const InputDecoration(
+                  labelText: 'Próxima revisão (opcional)',
+                  hintText: 'Selecione uma data',
+                  suffixIcon: Icon(Icons.calendar_today_outlined),
+                ),
+                onTap: () async {
+                  final picked = await showDatePicker(
+                    context: dialogContext,
+                    firstDate: DateTime.now(),
+                    lastDate: DateTime.now().add(const Duration(days: 3650)),
+                    initialDate: DateTime.now().add(const Duration(days: 30)),
+                  );
+                  if (picked != null) {
+                    nextDueDate.text =
+                        '${picked.day.toString().padLeft(2, '0')}/${picked.month.toString().padLeft(2, '0')}/${picked.year}';
+                  }
+                },
+              ),
+              DropdownButtonFormField<String>(
+                initialValue: maintenanceStatus,
+                decoration: const InputDecoration(labelText: 'Status'),
+                items: const [
+                  DropdownMenuItem(value: 'scheduled', child: Text('Agendada')),
+                  DropdownMenuItem(
+                    value: 'completed',
+                    child: Text('Concluída'),
+                  ),
+                ],
+                onChanged: (value) => maintenanceStatus = value ?? 'completed',
               ),
               TextField(
                 controller: cost,
@@ -1277,6 +1312,8 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
                       .map((item) => {'name': item})
                       .toList(),
                   incident: incident.text,
+                  nextDueAt: _parseMaintenanceDate(nextDueDate.text),
+                  status: maintenanceStatus,
                 );
                 for (final photo in photos) {
                   await _service.uploadMaintenancePhoto(
@@ -1299,6 +1336,16 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
       ),
     );
     if (saved == true && mounted) setState(() => _future = _load());
+  }
+
+  DateTime? _parseMaintenanceDate(String value) {
+    final parts = value.split('/');
+    if (parts.length != 3) return null;
+    final day = int.tryParse(parts[0]);
+    final month = int.tryParse(parts[1]);
+    final year = int.tryParse(parts[2]);
+    if (day == null || month == null || year == null) return null;
+    return DateTime(year, month, day, 12);
   }
 
   Widget _vehicleGrid(
@@ -1332,6 +1379,16 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
           onEdit: widget.operatorMode
               ? null
               : () => _editVehicle(vehicles[index]),
+          onBlock:
+              !widget.operatorMode &&
+                  vehicles[index]['maintenance_alert'] == 'overdue' &&
+                  vehicles[index]['status'] != 'maintenance'
+              ? () => _setVehicleStatus(vehicles[index], 'maintenance')
+              : null,
+          onRelease: !widget.operatorMode &&
+                  vehicles[index]['status'] == 'maintenance'
+              ? () => _setVehicleStatus(vehicles[index], 'available')
+              : null,
         ),
       );
     },
@@ -1453,6 +1510,48 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
         ],
       ),
     );
+  }
+
+  Future<void> _setVehicleStatus(
+    Map<String, dynamic> vehicle,
+    String status,
+  ) async {
+    if (_token == null) return;
+    final label = status == 'maintenance' ? 'bloquear para revisão' : 'liberar';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          status == 'maintenance' ? 'Bloquear veículo' : 'Liberar veículo',
+        ),
+        content: Text(
+          status == 'maintenance'
+              ? 'O veículo ficará indisponível para novas reservas até a revisão ser concluída.'
+              : 'Liberar este veículo para novas reservas?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(label),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await _service.setVehicleStatus(
+        vehicleId: vehicle['id'].toString(),
+        status: status,
+        token: _token!,
+      );
+      if (mounted) setState(() => _future = _load());
+    } catch (error) {
+      if (mounted) _message('Não foi possível alterar o status: $error');
+    }
   }
 
   Widget _vehicleList(List<Map<String, dynamic>> vehicles) => Card(
@@ -1721,7 +1820,9 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
         vehicle?['specifications']?['category']?.toString() ?? 'hatch';
     List<Map<String, dynamic>> suggestions = const [];
     List<String> photoUrls = [
-      ...((vehicle?['photo_urls'] as List?) ?? const []).map((item) => item.toString()).where((item) => item.isNotEmpty),
+      ...((vehicle?['photo_urls'] as List?) ?? const [])
+          .map((item) => item.toString())
+          .where((item) => item.isNotEmpty),
     ];
     Map<String, dynamic> specifications = Map<String, dynamic>.from(
       vehicle?['specifications'] as Map? ?? const {},
@@ -2177,7 +2278,8 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
                     maxLines: 3,
                     decoration: const InputDecoration(
                       labelText: 'Condições exibidas no card do veículo',
-                      hintText: 'Ex.: diária de 24h, devolução lavado, caução...',
+                      hintText:
+                          'Ex.: diária de 24h, devolução lavado, caução...',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -2342,7 +2444,15 @@ class _VehicleTile extends StatelessWidget {
   final Map<String, dynamic> vehicle;
   final VoidCallback? onEdit;
   final VoidCallback? onMaintenance;
-  const _VehicleTile({required this.vehicle, this.onEdit, this.onMaintenance});
+  final VoidCallback? onBlock;
+  final VoidCallback? onRelease;
+  const _VehicleTile({
+    required this.vehicle,
+    this.onEdit,
+    this.onMaintenance,
+    this.onBlock,
+    this.onRelease,
+  });
   @override
   Widget build(BuildContext context) => Card(
     clipBehavior: Clip.antiAlias,
@@ -2412,6 +2522,32 @@ class _VehicleTile extends StatelessWidget {
                     ),
                 ],
               ),
+              Builder(
+                builder: (context) {
+                  final specs = vehicle['specifications'] is Map
+                      ? Map<String, dynamic>.from(
+                          vehicle['specifications'] as Map,
+                        )
+                      : const <String, dynamic>{};
+                  final ipva = specs['ipva_due_at']?.toString();
+                  final returnAt = specs['rental_return_at']?.toString();
+                  if (ipva == null && returnAt == null)
+                    return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      [
+                        if (ipva != null && ipva.isNotEmpty) 'IPVA: $ipva',
+                        if (returnAt != null && returnAt.isNotEmpty)
+                          'Retorno: $returnAt',
+                      ].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  );
+                },
+              ),
               TextButton.icon(
                 onPressed: onMaintenance,
                 icon: const Icon(Icons.build_outlined, size: 16),
@@ -2422,6 +2558,30 @@ class _VehicleTile extends StatelessWidget {
                   minimumSize: const Size(0, 28),
                 ),
               ),
+              if (onBlock != null)
+                TextButton.icon(
+                  onPressed: onBlock,
+                  icon: const Icon(Icons.block_outlined, size: 16),
+                  label: const Text('Bloquear para revisão'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.red,
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(0, 28),
+                  ),
+                ),
+              if (onRelease != null)
+                TextButton.icon(
+                  onPressed: onRelease,
+                  icon: const Icon(Icons.check_circle_outline, size: 16),
+                  label: const Text('Concluir revisão e liberar'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.green.shade700,
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(0, 28),
+                  ),
+                ),
             ],
           ),
         ),

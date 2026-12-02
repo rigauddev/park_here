@@ -95,7 +95,7 @@ class _RoutePreviewPageState extends State<RoutePreviewPage> {
                         Marker(
                           point: LatLng(parking.lat, parking.lng),
                           child: Image.asset(
-                            'assets/branding/servicehub_icon_concept.svg',
+                            'assets/branding/servicehub_icon_transparent.svg',
                             width: 36,
                             height: 36,
                           ),

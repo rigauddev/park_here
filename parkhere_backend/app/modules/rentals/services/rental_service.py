@@ -1693,3 +1693,26 @@ class RentalService:
         vehicle.status = "available"
         await db.commit(); await db.refresh(vehicle)
         return vehicle
+
+    @staticmethod
+    async def set_vehicle_status(db, vehicle_id, status, current_user):
+        if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN}:
+            raise HTTPException(status_code=403, detail="Somente o gestor pode bloquear ou liberar veículos")
+        vehicle = await db.scalar(select(RentalVehicle).where(
+            RentalVehicle.id == vehicle_id, RentalVehicle.is_active.is_(True)
+        ))
+        if vehicle is None:
+            raise HTTPException(status_code=404, detail="Veículo não encontrado")
+        company = await RentalService.company(db, vehicle.company_id, current_user)
+        if current_user.role != UserRoleEnum.SUPER_ADMIN and company.tenant_id != current_user.tenant_id:
+            raise HTTPException(status_code=404, detail="Veículo não encontrado")
+        if status == "available":
+            active_reservation = await db.scalar(select(RentalReservation.id).where(
+                RentalReservation.vehicle_id == vehicle.id,
+                RentalReservation.status.in_(("confirmed", "checked_in")),
+            ))
+            if active_reservation:
+                raise HTTPException(status_code=409, detail="O veículo possui uma reserva ativa")
+        vehicle.status = status
+        await db.commit(); await db.refresh(vehicle)
+        return vehicle

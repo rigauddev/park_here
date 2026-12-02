@@ -7,6 +7,17 @@ na reserva e na lista de passageiros para a operação do passeio.
 
 Este arquivo registra os payloads que o app Flutter espera do backend. Sempre que endpoint, schema ou campo mudar, atualizar aqui junto com o codigo.
 
+## Frota de locação
+
+`PATCH /rentals/vehicles/{vehicle_id}/status?status=maintenance|blocked|available`
+é exclusivo do gestor (ou administrador) e retira/recoloca o veículo no
+catálogo. `maintenance` é usado quando uma revisão vencida foi agendada;
+`available` só é aceito sem reserva confirmada ou check-in ativo.
+
+`POST /rentals/maintenance` aceita `next_due_at` e `status` (`scheduled` ou
+`completed`). Uma manutenção agendada não deve ser tratada como concluída; o
+card da frota pode exibir o alerta até a revisão ser registrada.
+
 ## Dashboard agregado do parceiro
 
 `GET /partners/dashboard` exige um usuário parceiro autenticado e retorna os
