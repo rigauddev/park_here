@@ -107,7 +107,7 @@ async def seed_homologation_valenca():
         await db.flush()
 
         rental_tenant = Tenant(
-            name="ServiceHub Locadora Valença",
+            name="BP Empreendimentos",
             cnpj="22333444000155",
             email="gestor.locadora@servicehub.test",
             plan=PlanEnum.PRO,
@@ -142,7 +142,7 @@ async def seed_homologation_valenca():
         await db.flush()
 
         sports_tenant = Tenant(
-            name="ServiceHub Complexo Esportivo Valença",
+            name="Elite Associações",
             cnpj="77888999000100",
             email="gestor.esportes@servicehub.test",
             plan=PlanEnum.PRO,
@@ -152,7 +152,7 @@ async def seed_homologation_valenca():
         await db.flush()
 
         tourism_tenant = Tenant(
-            name="ServiceHub Passeios Valença",
+            name="This is Morro",
             cnpj="88999000000111",
             email="gestor.turismo@servicehub.test",
             plan=PlanEnum.PRO,
@@ -277,6 +277,12 @@ async def seed_homologation_valenca():
             phone="75999990400", phone_verified=True, email_verified=True,
             role=UserRoleEnum.PARTNER_MANAGER,
         )
+        tourism_owner = User(
+            tenant_id=tourism_tenant.id, name="Felipe Cesar", firt_name="Felipe",
+            email="felipecesarmsp@gmail.com", password_hash=hash_password("123456"),
+            phone="75981407771", cpf="53788352086", phone_verified=True,
+            email_verified=True, role=UserRoleEnum.PARTNER_MANAGER,
+        )
         tourism_operator = User(
             tenant_id=tourism_tenant.id, name="Operador ServiceHub Passeios", firt_name="Operador",
             email="operador.turismo@servicehub.test", password_hash=hash_password("123456"),
@@ -301,6 +307,7 @@ async def seed_homologation_valenca():
         db.add_all([admin, manager, *operators, customer, rental_manager, *rental_operators,
                     hybrid_manager, *hybrid_operators, cotia_manager, cotia_operator, cotia_operator_2,
                     sports_manager, sports_operator, sports_operator_2, tourism_manager,
+                    tourism_owner,
                     tourism_operator, car_wash_manager, *car_wash_operators, *customers])
         await db.flush()
 
@@ -502,7 +509,7 @@ async def seed_homologation_valenca():
         ))
         db.add(PartnerProfile(
             tenant_id=rental_tenant.id, service_type="vehicle_rental",
-            company_name="ServiceHub Locadora Valença", cnpj=rental_tenant.cnpj,
+            company_name="BP Empreendimentos", cnpj=rental_tenant.cnpj,
             document_type="cnpj", document_number=rental_tenant.cnpj,
             registration_status="active", responsible_name=rental_manager.name,
             approval_status="approved",
@@ -524,7 +531,7 @@ async def seed_homologation_valenca():
         ))
         db.add(PartnerProfile(
             tenant_id=sports_tenant.id, service_type="sports_field",
-            company_name="Complexo Esportivo ServiceHub Valença", cnpj=sports_tenant.cnpj,
+            company_name="Elite Associações", cnpj=sports_tenant.cnpj,
             document_type="cnpj", document_number=sports_tenant.cnpj,
             registration_status="active", responsible_name=sports_manager.name,
             city="Valença", latitude=-13.359665, longitude=-39.066831,
@@ -532,9 +539,9 @@ async def seed_homologation_valenca():
         ))
         db.add(PartnerProfile(
             tenant_id=tourism_tenant.id, service_type="tourism_company",
-            company_name="ServiceHub Passeios Valença", cnpj=tourism_tenant.cnpj,
+            company_name="This is Morro", cnpj=tourism_tenant.cnpj,
             document_type="cnpj", document_number=tourism_tenant.cnpj,
-            registration_status="active", responsible_name=tourism_manager.name,
+            registration_status="active", responsible_name=tourism_owner.name,
             city="Valença", latitude=-13.359665, longitude=-39.066831,
             approval_status="approved",
         ))
@@ -547,9 +554,9 @@ async def seed_homologation_valenca():
             approval_status="approved",
         ))
         tourism_unit = TourismUnit(
-            tenant_id=tourism_tenant.id, name="ServiceHub Passeios Valença",
+            tenant_id=tourism_tenant.id, name="This is Morro",
             unit_kind="matrix",
-            responsible_name=tourism_manager.name, document_type="cnpj",
+            responsible_name=tourism_owner.name, document_type="cnpj",
             document_number=tourism_tenant.cnpj,
             address="R. Des. Amâncio de Souza, 709 - Valença - BA, 45400-000",
             street="R. Des. Amâncio de Souza", number="709", neighborhood="Centro",
@@ -788,7 +795,7 @@ async def seed_homologation_valenca():
         # from parking inventory while the platform can consolidate reports.
         rental_company = RentalCompany(
             tenant_id=rental_tenant.id,
-            name="ServiceHub Locadora Valença",
+            name="BP Empreendimentos",
             service_type="vehicle_rental",
             unit_kind="matrix",
             address="Rua Desembargador Amâncio de Souza, 709, Valença - BA",
