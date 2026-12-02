@@ -305,6 +305,29 @@ class PartnerOperatorCreateRequest(BaseModel):
             raise ValueError("CPF inválido")
         return digits
 
+
+class PartnerManagerCreateRequest(BaseModel):
+    name: str
+    email: str
+    phone: str | None = None
+    cpf: str | None = None
+    password: str
+    accepted_terms: bool
+
+    @field_validator("cpf")
+    @classmethod
+    def normalize_cpf(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        digits = re.sub(r"\D", "", value)
+        if len(digits) != 11 or len(set(digits)) == 1:
+            raise ValueError("CPF inválido")
+        return digits
+
+
+class UserActivationRequest(BaseModel):
+    is_active: bool
+
 class OperatorPackageRequestCreate(BaseModel):
     quantity: int
     package_type: str = "individual"
@@ -3215,6 +3238,20 @@ async def list_partner_operators(
     return [_operator_response(user) for user in result.scalars().all()]
 
 
+@router.get("/managers", response_model=list[PartnerOperatorResponse])
+async def list_partner_managers(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _ensure_partner_manager(db, current_user)
+    result = await db.execute(select(User).where(
+        User.tenant_id == current_user.tenant_id,
+        User.role == UserRoleEnum.PARTNER_MANAGER,
+        User.deleted_at.is_(None),
+    ).order_by(User.created_at.desc()))
+    return [_operator_response(user) for user in result.scalars().all()]
+
+
 @router.post("/operators", response_model=PartnerOperatorResponse, status_code=201)
 async def create_partner_operator(
     data: PartnerOperatorCreateRequest,
@@ -3332,6 +3369,7 @@ async def create_partner_operator(
         role=UserRoleEnum.OPERATOR,
         permissions=json.dumps(permissions),
         requires_shift=data.requires_shift,
+        is_active=False,
         commission_type=data.commission_type,
         commission_value=data.commission_value,
         commission_percentage=(data.commission_value if data.commission_type == "percentage" else None),
@@ -3341,6 +3379,82 @@ async def create_partner_operator(
     await db.commit()
     await db.refresh(operator)
     return _operator_response(operator)
+
+
+@router.post("/managers", response_model=PartnerOperatorResponse, status_code=201)
+async def create_partner_manager(
+    data: PartnerManagerCreateRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Create an additional partner manager, disabled until explicitly activated."""
+    await _ensure_partner_manager(db, current_user)
+    if not data.accepted_terms:
+        raise HTTPException(status_code=422, detail="Terms acceptance is required")
+    if not data.name.strip() or not _is_valid_email(data.email):
+        raise HTTPException(status_code=422, detail="Nome e e-mail válidos são obrigatórios")
+    if not _is_valid_password(data.password):
+        raise HTTPException(status_code=422, detail="Senha inválida")
+    manager_count = await db.scalar(select(func.count(User.id)).where(
+        User.tenant_id == current_user.tenant_id,
+        User.role == UserRoleEnum.PARTNER_MANAGER,
+        User.deleted_at.is_(None),
+    )) or 0
+    if int(manager_count) >= 4:
+        raise HTTPException(status_code=402, detail="Limite de 4 gestores por parceiro atingido")
+    email = data.email.strip().lower()
+    phone = re.sub(r"\D", "", data.phone or "") or None
+    if phone and phone.startswith("55") and len(phone) in {12, 13}:
+        phone = phone[2:]
+    if await db.scalar(select(User.id).where(User.email == email)):
+        raise HTTPException(status_code=409, detail="Email já cadastrado")
+    if phone and await db.scalar(select(User.id).where(User.phone == phone)):
+        raise HTTPException(status_code=409, detail="Telefone já cadastrado")
+    if data.cpf and await db.scalar(select(User.id).where(User.cpf == data.cpf)):
+        raise HTTPException(status_code=409, detail="CPF já cadastrado")
+    manager = User(
+        tenant_id=current_user.tenant_id,
+        name=data.name.strip(),
+        firt_name=data.name.strip().split(" ")[0],
+        email=email,
+        password_hash=hash_password(data.password),
+        phone=phone,
+        cpf=data.cpf,
+        role=UserRoleEnum.PARTNER_MANAGER,
+        is_active=False,
+        email_verified=False,
+        phone_verified=False,
+        requires_shift=False,
+    )
+    db.add(manager)
+    await db.commit()
+    await db.refresh(manager)
+    return _operator_response(manager)
+
+
+@router.put("/users/{user_id}/activation", response_model=PartnerOperatorResponse)
+async def set_partner_user_activation(
+    user_id: str,
+    data: UserActivationRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Only a partner manager can activate/deactivate tenant users."""
+    await _ensure_partner_manager(db, current_user)
+    user = await db.scalar(select(User).where(
+        User.id == user_id,
+        User.tenant_id == current_user.tenant_id,
+        User.role.in_([UserRoleEnum.OPERATOR, UserRoleEnum.PARTNER_MANAGER]),
+        User.deleted_at.is_(None),
+    ))
+    if user is None:
+        raise HTTPException(status_code=404, detail="Usuário do parceiro não encontrado")
+    if user.id == current_user.id:
+        raise HTTPException(status_code=422, detail="O gestor atual não pode ser desativado")
+    user.is_active = data.is_active
+    await db.commit()
+    await db.refresh(user)
+    return _operator_response(user)
 
 
 def _operator_package_payload(item: OperatorPackageRequest) -> dict:

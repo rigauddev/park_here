@@ -42,6 +42,19 @@ RG ou CNH; para CPF é exigido RG ou CNH; seguro informado exige o documento da
 apólice. O cadastro fica pendente de análise e não libera login até a aprovação
 da equipe administrativa.
 
+### Usuários do parceiro
+
+- `GET /partners/operators` lista operadores do tenant.
+- `POST /partners/operators` cria operador com `is_active=false`; somente o
+  gestor parceiro pode criar operadores.
+- `GET /partners/managers` lista gestores do tenant.
+- `POST /partners/managers` cria gestor adicional com `is_active=false`; o
+  limite é quatro gestores por parceiro e operadores não possuem acesso a
+  esse endpoint.
+- `PUT /partners/users/{user_id}/activation` recebe `{ "is_active": true|false }`.
+  Apenas um gestor pode ativar ou desativar outro operador/gestor do mesmo
+  tenant; o próprio gestor autenticado não pode ser desativado.
+
 Durante os testes, `POST /auth/email/request-code` gera um token e o código
 fixo `000000` é aceito por `POST /auth/email/verify-code`. Esse valor deve ser
 substituído por código aleatório enviado por e-mail antes da produção.
