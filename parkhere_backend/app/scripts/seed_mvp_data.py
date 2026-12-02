@@ -955,6 +955,9 @@ async def seed_homologation_valenca():
         insurance_pdf_path = Path(os.getenv("RENTAL_DOCUMENTS_DIR", "/app/storage/rental_documents")) / insurance_pdf_name
         _write_seed_pdf(insurance_pdf_path, "Política de proteção - BP Empreendimentos", insurance_policy_items)
         rental_company.terms_file_url = f"/rentals/companies/{rental_company.id}/terms/{insurance_pdf_name}"
+        rental_settings = json.loads(rental_company.settings_json or "{}")
+        rental_settings["insurance_policy_pdf_url"] = rental_company.terms_file_url
+        rental_company.settings_json = json.dumps(rental_settings)
         await db.flush()
         # Perfil específico da locadora. Os anexos e a captura ao vivo não são
         # simulados no seed: devem ser registrados pelo fluxo operacional para
