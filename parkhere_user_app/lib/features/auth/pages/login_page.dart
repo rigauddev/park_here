@@ -342,6 +342,8 @@ class _LoginPageState extends ConsumerState<LoginPage>
                                       ),
                                     ),
                                   ),
+                                  const SizedBox(height: 4),
+                                  _DownloadLinks(isPortuguese: isPortuguese),
                                 ] else ...[
                                   // MFA STEP: Apenas os elementos de MFA são exibidos
                                   const SizedBox(height: 8),
@@ -897,6 +899,53 @@ class _LoginLoadingLabel extends StatelessWidget {
         const Text(
           'Entrando...',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+        ),
+      ],
+    );
+  }
+}
+
+class _DownloadLinks extends StatelessWidget {
+  final bool isPortuguese;
+
+  const _DownloadLinks({required this.isPortuguese});
+
+  Future<void> _openAndroidDownload() async {
+    final uri = Uri.base.resolve('downloads/servicehub-homolog.apk');
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 6,
+      children: [
+        TextButton.icon(
+          onPressed: _openAndroidDownload,
+          icon: const Icon(Icons.android, size: 16),
+          label: Text(isPortuguese ? 'Download Android' : 'Android download'),
+          style: TextButton.styleFrom(
+            foregroundColor: const Color(0xFF168A55),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            textStyle: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        TextButton.icon(
+          onPressed: null,
+          icon: const Icon(Icons.apple, size: 16),
+          label: Text(isPortuguese ? 'Apple em breve' : 'Apple soon'),
+          style: TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            textStyle: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
         ),
       ],
     );
