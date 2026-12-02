@@ -2194,7 +2194,16 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
           ];
 
           return AlertDialog(
-            title: const Text('Novo veículo da frota'),
+            title: Row(
+              children: [
+                const Expanded(child: Text('Cadastro de veículo da frota')),
+                IconButton(
+                  tooltip: 'Fechar',
+                  icon: const Icon(Icons.close),
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                ),
+              ],
+            ),
             content: SizedBox(
               width: 560,
               child: ConstrainedBox(
