@@ -28,7 +28,11 @@ class Settings:
     SMTP_PASSWORD: str = os.getenv("SMTP_PASSWORD")
     SMTP_FROM: str = os.getenv("SMTP_FROM")
     EMAIL_ENABLED: bool = _bool_env("EMAIL_ENABLED", True)
-    MFA_ENABLED: bool = _bool_env("MFA_ENABLED", True)
+    # MFA remains opt-in until the transactional e-mail provider is configured.
+    # Homologation sets this explicitly to false; keeping the default disabled
+    # also prevents a fresh local deployment from trapping users on an
+    # unreachable verification step.
+    MFA_ENABLED: bool = _bool_env("MFA_ENABLED", False)
 
     ACCESS_TOKEN_EXPIRE_MINUTES: int = _int_env("ACCESS_TOKEN_EXPIRE_MINUTES", 360)
     MFA_EXPIRATION_MINUTES: int = _int_env("MFA_EXPIRATION_MINUTES", 10)

@@ -99,6 +99,48 @@ class AuthNotifier extends StateNotifier<AuthState> {
         "account_type": accountTypeName,
       });
 
+      // When MFA is disabled by the backend, login already returns the
+      // session tokens. Do not force the user into the MFA screen or call
+      // /auth/verify-mfa with a missing token.
+      final accessToken = response["access_token"]?.toString();
+      final refreshToken = response["refresh_token"]?.toString();
+      if (response["mfa_required"] != true &&
+          accessToken != null &&
+          refreshToken != null) {
+        final tokenClaims = _decodeAccessClaims(accessToken);
+        final role = response["role"] as String? ?? tokenClaims["role"];
+        final tenantId =
+            response["tenant_id"] as String? ?? tokenClaims["tenant_id"];
+        final resolvedAccountType =
+            response["account_type"] as String? ?? accountTypeName;
+        final resolvedType = resolvedAccountType == "partner"
+            ? AuthAccountType.partner
+            : AuthAccountType.customer;
+
+        state = state.copyWith(
+          status: AuthStatus.authenticated,
+          accessToken: accessToken,
+          refreshToken: refreshToken,
+          accountType: resolvedType,
+          role: role,
+          tenantId: tenantId,
+          clearMfaToken: true,
+        );
+        try {
+          await _storage.saveTokens(
+            accessToken,
+            refreshToken,
+            accountType: resolvedAccountType,
+            userEmail: normalizedEmail,
+            role: role,
+            tenantId: tenantId,
+          );
+        } catch (_) {
+          // Keep the in-memory session authenticated if storage is unavailable.
+        }
+        return;
+      }
+
       state = state.copyWith(
         status: AuthStatus.mfaRequired,
         userEmail: normalizedEmail,
