@@ -672,13 +672,45 @@ class _ServiceHubBrand extends StatelessWidget {
   const _ServiceHubBrand({this.scale = 1, this.onLight = false});
 
   @override
-  Widget build(BuildContext context) => SvgPicture.asset(
-    onLight
-        ? 'assets/branding/servicehub_logo_service_blue.svg'
-        : 'assets/branding/servicehub_logo_service_white.svg',
-    width: 260 * scale,
+  Widget build(BuildContext context) => SizedBox(
     height: 76 * scale,
-    fit: BoxFit.contain,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SvgPicture.asset(
+          'assets/branding/servicehub_icon_transparent.svg',
+          width: 68 * scale,
+          height: 68 * scale,
+          fit: BoxFit.contain,
+        ),
+        SizedBox(width: 10 * scale),
+        Flexible(
+          child: RichText(
+            text: TextSpan(
+              style: TextStyle(
+                fontSize: 38 * scale,
+                height: 1,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -1.5 * scale,
+                fontFamily: 'Inter',
+              ),
+              children: [
+                TextSpan(
+                  text: 'Service',
+                  style: TextStyle(
+                    color: onLight ? const Color(0xFF102657) : Colors.white,
+                  ),
+                ),
+                const TextSpan(
+                  text: 'Hub',
+                  style: TextStyle(color: Color(0xFF19C7D9)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    ),
   );
 }
 
