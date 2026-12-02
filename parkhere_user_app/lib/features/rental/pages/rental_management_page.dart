@@ -2181,6 +2181,19 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
                       border: OutlineInputBorder(),
                     ),
                   ),
+                  if (ownPhotoBytes != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.memory(
+                          Uint8List.fromList(ownPhotoBytes!),
+                          height: 130,
+                          width: double.infinity,
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+                    ),
                   if (photoUrls.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 12),
