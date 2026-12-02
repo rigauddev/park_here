@@ -1441,6 +1441,12 @@ publicadas; parceiros veem apenas as unidades do próprio tenant.
 `GET /rentals/companies/{company_id}/vehicles` lista veículos disponíveis para
 clientes e toda a frota ativa (incluindo reservados e em manutenção) para o
 gestor/operador do tenant.
+As configurações publicadas da unidade (proteções, cláusulas do seguro,
+cancelamento, requisitos e regras de entrega/devolução) são incorporadas ao
+`terms_text` do contrato gerado por `GET /rentals/reservations/{id}/contract`.
+O campo `specifications.rental_conditions` do veículo pode complementar as
+condições exibidas no card e no contrato, permitindo edição por veículo sem
+alterar o contrato genérico dos demais serviços.
 `POST /rentals/companies` e `POST /rentals/vehicles` são restritos ao gestor do
 tenant e exigem que o parceiro de locação esteja aprovado pela plataforma. O
 preço diário é cadastrado pelo gestor e nunca é confiado ao app.

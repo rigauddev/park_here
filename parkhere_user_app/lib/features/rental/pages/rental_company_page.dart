@@ -1032,6 +1032,17 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
             SizedBox(height: 180, child: _photoCarousel(photos)),
             const SizedBox(height: 12),
             if (!expanded) ...[
+              if ((vehicle['specifications'] as Map?)?['rental_conditions'] != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    (vehicle['specifications'] as Map)['rental_conditions'].toString(),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
               DecoratedBox(
                 decoration: BoxDecoration(
                   color: Theme.of(context).colorScheme.surfaceContainerHighest,
@@ -1156,7 +1167,11 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
         label: 'Detalhes a confirmar com a locadora',
       ));
     }
-    return Wrap(
+    final conditions = specs['rental_conditions']?.toString();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+      Wrap(
       spacing: 8,
       runSpacing: 8,
       children: features
@@ -1184,7 +1199,14 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
             ),
           )
           .toList(),
-    );
+      ),
+      if (conditions != null && conditions.trim().isNotEmpty) ...[
+        const SizedBox(height: 12),
+        Text('Condições da locadora', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+        const SizedBox(height: 4),
+        Text(conditions),
+      ],
+    ]);
   }
 
   Widget _emptyAvailability(BuildContext context) => Card(

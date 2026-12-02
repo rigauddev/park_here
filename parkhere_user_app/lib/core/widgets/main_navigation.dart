@@ -290,7 +290,7 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       'vehicle_rental' => 'Locadora',
       'tourism_company' || 'tourism' => 'Turismo',
       'sports_field' => 'Campos e quadras',
-      'parking' => 'Estacionamento',
+      'parking' => 'Mobilidade',
       _ => 'Serviços',
     };
     return 'ServiceHub · $serviceName';
@@ -541,7 +541,7 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
             NavigationDestination(
               icon: const Icon(Icons.local_parking_outlined),
               selectedIcon: const Icon(Icons.local_parking),
-              label: isGuide ? 'Estacionamentos' : 'Serviços',
+              label: isGuide ? 'Turismo' : 'Serviços',
             )
           else if (!isAdmin && !isPartner)
             const NavigationDestination(
@@ -1211,13 +1211,13 @@ class _WebMenu extends ConsumerWidget {
                   items: [
                     _MenuItem(
                       Icons.local_parking,
-                      'Estacionamento',
+                      'Mobilidade',
                       _MainArea.services,
                       serviceTabIndex: 0,
                     ),
                     _MenuItem(
                       Icons.tour_outlined,
-                      'Guia turístico',
+                      'Turismo',
                       _MainArea.services,
                       serviceTabIndex: 1,
                     ),
@@ -1415,8 +1415,9 @@ class _WebMenu extends ConsumerWidget {
   }
 
   String _operationalServiceLabel(String serviceType) => switch (serviceType) {
-    'parking' => 'Estacionamentos',
-    'vehicle_rental' => 'Locadoras',
+    'parking' => 'Mobilidade',
+    'vehicle_rental' => 'Mobilidade',
+    'car_wash' => 'Mobilidade',
     'tour_guide' => 'Guias turísticos',
     'tourism' => 'Agência de turismo',
     'sports_field' => 'Campos esportivos',
@@ -1630,7 +1631,7 @@ class _MobileDrawer extends StatelessWidget {
                 ] else ...[
                   ListTile(
                     leading: const Icon(Icons.local_parking),
-                    title: const Text('Estacionamento'),
+                    title: const Text('Mobilidade'),
                     onTap: () => onSelected(_MainArea.services, 0),
                   ),
                   ListTile(
@@ -1823,8 +1824,9 @@ class _MobileDrawer extends StatelessWidget {
   }
 
   String _operationalServiceLabel(String serviceType) => switch (serviceType) {
-    'parking' => 'Estacionamentos',
-    'vehicle_rental' => 'Locadoras',
+    'parking' => 'Mobilidade',
+    'vehicle_rental' => 'Mobilidade',
+    'car_wash' => 'Mobilidade',
     'tour_guide' => 'Guias turísticos',
     'tourism_company' => 'Agência de turismo',
     'tourism' => 'Agência de turismo',
@@ -2244,8 +2246,8 @@ class _ServicesHubPage extends StatelessWidget {
           bottom: const TabBar(
             isScrollable: true,
             tabs: [
-              Tab(icon: Icon(Icons.local_parking), text: 'Estacionamento'),
-              Tab(icon: Icon(Icons.tour_outlined), text: 'Guia turístico'),
+              Tab(icon: Icon(Icons.directions_car_filled), text: 'Mobilidade'),
+              Tab(icon: Icon(Icons.tour_outlined), text: 'Turismo'),
               Tab(icon: Icon(Icons.directions_car_filled), text: 'Locação'),
             ],
           ),
