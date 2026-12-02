@@ -308,6 +308,9 @@ class ReservationOut(BaseModel):
     payment_hold_status: str = "pending"
     reservation_fee_status: str = "pending"
     cancelled_fee_amount: float = 0
+    affiliate_code: str | None = None
+    affiliate_commission_amount: float = 0
+    operator_commission_amount: float = 0
     created_at: datetime
     updated_at: datetime
 
