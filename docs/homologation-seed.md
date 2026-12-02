@@ -5,7 +5,13 @@ O seed local cria um cenário pequeno e repetível para os testes manuais:
 - um parceiro de estacionamento e um estacionamento 24 horas em Valença-BA;
 - três operadores, um gestor, um cliente e um administrador do sistema;
 - veículo e cartão de teste do cliente;
-- um parceiro de locação de veículos separado, com três veículos e dois planos;
+- um parceiro de locação de veículos separado, com frota, planos e regras de homologação;
+- a locadora `BP Empreendimentos` também inclui Palio 2015 (R$ 300/dia), Polo
+  Track 2024 (R$ 350/dia), Polo Comfortline Automático 2020 (R$ 430/dia),
+  Strada Freedom 2024 (R$ 400/dia) e Fazer 150, Factor 150 e Start 150
+  (R$ 200/dia; mínimo de duas diárias), com planos semanal (R$ 400) e mensal
+  (R$ 1.300) para duas rodas. As regras de caução, quilometragem, excedente,
+  cancelamento e proteções ficam configuradas na unidade.
 - dois parceiros de guia turístico aprovados e afiliados ao estacionamento de Valença;
 - uma empresa multi-serviço com estacionamento e locadora de carros/moto na mesma conta;
 - escala de três operadores e taxas fictícias de homologação;

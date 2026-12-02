@@ -16,6 +16,7 @@ enum RegisterAccountType { customer, partner }
 enum PartnerServiceType {
   parking,
   vehicleRental,
+  sportsField,
   tourGuide,
   tourismCompany,
   affiliate,
@@ -88,6 +89,8 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
         return 'parking';
       case PartnerServiceType.vehicleRental:
         return 'vehicle_rental';
+      case PartnerServiceType.sportsField:
+        return 'sports_field';
       case PartnerServiceType.tourGuide:
         return 'tour_guide';
       case PartnerServiceType.tourismCompany:
@@ -305,6 +308,10 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
             DropdownMenuItem(
               value: PartnerServiceType.vehicleRental,
               child: Text(_t('Locação veicular', 'Vehicle rental')),
+            ),
+            DropdownMenuItem(
+              value: PartnerServiceType.sportsField,
+              child: Text(_t('Campos e quadras esportivas', 'Sports fields and courts')),
             ),
             DropdownMenuItem(
               value: PartnerServiceType.tourGuide,
