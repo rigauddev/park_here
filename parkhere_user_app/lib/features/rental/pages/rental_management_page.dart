@@ -1705,6 +1705,9 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
     final lastServiceOdometer = TextEditingController(
       text: vehicle?['last_service_odometer']?.toString(),
     );
+    final rentalConditions = TextEditingController(
+      text: vehicle?['specifications']?['rental_conditions']?.toString(),
+    );
     var vehicleCondition = vehicle?['vehicle_condition']?.toString() ?? 'new';
     var type = vehicle?['vehicle_type']?.toString() ?? 'car';
     String? groupId =
@@ -1797,6 +1800,8 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
                     {'type': 'Óleo e filtros', 'interval_km': 10000},
                     {'type': 'Revisão completa', 'interval_km': 20000},
                   ],
+                  if (rentalConditions.text.trim().isNotEmpty)
+                    'rental_conditions': rentalConditions.text.trim(),
                 },
                 int.tryParse(year.text),
                 crlvCode.text,
@@ -2160,6 +2165,16 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
                     ),
                     decoration: const InputDecoration(
                       labelText: 'Diária (R\$)',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: rentalConditions,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      labelText: 'Condições exibidas no card do veículo',
+                      hintText: 'Ex.: diária de 24h, devolução lavado, caução...',
+                      border: OutlineInputBorder(),
                     ),
                   ),
                   if (photoUrls.isNotEmpty)
