@@ -1720,8 +1720,12 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
     var category =
         vehicle?['specifications']?['category']?.toString() ?? 'hatch';
     List<Map<String, dynamic>> suggestions = const [];
-    List<String> photoUrls = const [];
-    Map<String, dynamic> specifications = const {};
+    List<String> photoUrls = [
+      ...((vehicle?['photo_urls'] as List?) ?? const []).map((item) => item.toString()).where((item) => item.isNotEmpty),
+    ];
+    Map<String, dynamic> specifications = Map<String, dynamic>.from(
+      vehicle?['specifications'] as Map? ?? const {},
+    );
     var searching = false;
     var step = 0;
     final currentYear = DateTime.now().year;
