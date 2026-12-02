@@ -24,6 +24,7 @@ from app.modules.parkings.models import Parking
 from app.modules.partners.models import PartnerProfile
 from app.modules.partners.operator_assignment_models import OperatorWorkShift
 from app.modules.partners.operator_service_assignment_models import OperatorServiceAssignment
+from app.modules.partners.affiliate_models import AffiliateServiceLink
 from app.modules.platform_fees.service import PlatformFeeService
 from app.modules.partners.financial_models import FinancialEntry
 
@@ -1275,6 +1276,50 @@ class RentalService:
                 )
             reservation_fee_amount = round(final_total * reservation_fee_percent / 100, 2)
         balance_due_amount = round(final_total - reservation_fee_amount, 2)
+        # Snapshot the two commercial commissions.  The same generic
+        # affiliate contract is used by every service module; rental merely
+        # resolves it against this locadora unit.  No commission is paid until
+        # a reservation is actually paid.
+        affiliate_amount = 0.0
+        if data.affiliate_code:
+            # Referral URLs carry the affiliate profile code (for example
+            # ``LP-1234``), while old links carried their own public slug.
+            # Accept both representations without trusting an arbitrary code.
+            link = await db.scalar(select(AffiliateServiceLink).join(
+                User, User.id == AffiliateServiceLink.affiliate_user_id
+            ).join(
+                PartnerProfile, PartnerProfile.tenant_id == User.tenant_id
+            ).where(
+                AffiliateServiceLink.partner_tenant_id == company.tenant_id,
+                AffiliateServiceLink.service_type == "vehicle_rental",
+                AffiliateServiceLink.service_unit_id == company.id,
+                AffiliateServiceLink.status == "approved",
+                AffiliateServiceLink.deleted_at.is_(None),
+                ((AffiliateServiceLink.public_slug == data.affiliate_code) |
+                 (PartnerProfile.affiliate_code == data.affiliate_code)),
+            ))
+            if link is not None:
+                try:
+                    commission_value = float(link.commission_value or 0)
+                except (TypeError, ValueError):
+                    commission_value = 0.0
+                affiliate_amount = commission_value if link.commission_type == "fixed" else base_amount * commission_value / 100
+        operator_amount = 0.0
+        if is_partner_staff:
+            assignment = await db.scalar(select(OperatorServiceAssignment).where(
+                OperatorServiceAssignment.operator_id == current_user.id,
+                OperatorServiceAssignment.service_type == "vehicle_rental",
+                OperatorServiceAssignment.service_unit_id == company.id,
+                OperatorServiceAssignment.deleted_at.is_(None),
+            ))
+            settings = company.settings or {}
+            commission_type = assignment.commission_type if assignment and assignment.commission_type else settings.get("operator_commission_type", "percentage")
+            commission_value = assignment.commission_value if assignment and assignment.commission_value is not None else settings.get("operator_commission_value", 0)
+            try:
+                commission_value = float(commission_value or 0)
+            except (TypeError, ValueError):
+                commission_value = 0.0
+            operator_amount = commission_value if commission_type == "fixed" else base_amount * commission_value / 100
         approval_mode = (company.settings or {}).get(
             "reservation_approval_mode", "automatic"
         )
@@ -1303,6 +1348,9 @@ class RentalService:
             payment_mode=data.payment_mode, reservation_fee_amount=reservation_fee_amount,
             balance_due_amount=balance_due_amount, payment_hold_status="pending",
             reservation_fee_status="pending")
+        reservation.affiliate_code = data.affiliate_code
+        reservation.affiliate_commission_amount = round(affiliate_amount, 2)
+        reservation.operator_commission_amount = round(operator_amount, 2)
         contract = RentalContract(
             reservation=reservation,
             terms_text=RentalService.DEFAULT_TERMS,

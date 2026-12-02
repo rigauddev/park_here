@@ -2373,3 +2373,20 @@ temporária aleatória, `must_change_password=true` e expiração em 48 horas. O
 cliente recebe somente um link de primeiro acesso por e-mail; a senha nunca é
 retornada pela API nem registrada em logs. Participantes sem e-mail podem ser
 salvos como dados da reserva e completar o cadastro posteriormente.
+
+### Locação: taxas e comissões congeladas na reserva
+
+`POST /rentals/reservations` aceita `affiliate_code` opcional. O código é
+validado contra um vínculo de afiliado aprovado para a locadora; códigos
+inválidos não geram comissão. A reserva grava os snapshots
+`affiliate_commission_amount` e `operator_commission_amount`, além das taxas
+`customer_fee_amount`, `establishment_fee_amount` e `platform_fee_amount`.
+Esses valores só entram como comissão a pagar quando `payment_status` passa a
+`paid` (ou ao valor efetivamente recebido no fluxo parcial), evitando alterar
+histórico quando a configuração do parceiro mudar.
+
+`GET /partners/financial-summary` expõe na seção `rental` as chaves
+`affiliate_commissions` e `operator_commissions`; em `consolidated` expõe
+`total_platform_fees`, `total_commissions`, `total_affiliate_commissions` e
+`total_operator_commissions`. Os filtros `service_unit_id` e
+`rental_company_id` continuam isolando matriz/filial.

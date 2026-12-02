@@ -39,6 +39,11 @@ class RentalReservation(BaseModel):
     payment_hold_status = Column(String(24), nullable=False, default="pending")
     reservation_fee_status = Column(String(24), nullable=False, default="pending")
     cancelled_fee_amount = Column(Float, nullable=False, default=0)
+    # Frozen at booking time so later commission changes never rewrite the
+    # financial history of an existing rental.
+    affiliate_code = Column(String(80), nullable=True, index=True)
+    affiliate_commission_amount = Column(Float, nullable=False, default=0)
+    operator_commission_amount = Column(Float, nullable=False, default=0)
     company = relationship("RentalCompany")
     vehicle = relationship("RentalVehicle")
     user = relationship("User", foreign_keys=[user_id])

@@ -2172,7 +2172,9 @@ async def get_partner_financial_summary(
     rental_revenue = sum(float(r.final_total or r.total_price or 0) for r in rental_paid)
     rental_refunds = sum(float(r.final_total or r.total_price or 0) for r in rental_refunded)
     rental_fees = sum(float(r.platform_fee_amount or 0) for r in rental_paid)
-    rental_net = round(rental_revenue - rental_refunds - rental_fees, 2)
+    rental_affiliate = sum(float(r.affiliate_commission_amount or 0) for r in rental_paid)
+    rental_operator = sum(float(r.operator_commission_amount or 0) for r in rental_paid)
+    rental_net = round(rental_revenue - rental_refunds - rental_fees - rental_affiliate - rental_operator, 2)
 
     sports_query = select(SportsFieldReservation).where(
         SportsFieldReservation.tenant_id == current_user.tenant_id,
@@ -2274,8 +2276,11 @@ async def get_partner_financial_summary(
     total_gross = round(parking_revenue + rental_revenue + sports_revenue + tourism_revenue + conv_revenue + manual_income_total, 2)
     total_refunds = round(parking_refunds + rental_refunds + conv_cancelled_amount, 2)
     total_expenses = round(manual_expense_total, 2)
-    total_fees = round(parking_fees + rental_fees, 2)
-    total_net = round(total_gross - total_refunds - total_expenses - total_fees, 2)
+    total_affiliate_commissions = round(rental_affiliate + tourism_affiliate, 2)
+    total_operator_commissions = round(rental_operator + tourism_operator, 2)
+    total_platform_fees = round(parking_fees + rental_fees, 2)
+    total_commissions = round(total_affiliate_commissions + total_operator_commissions, 2)
+    total_net = round(total_gross - total_refunds - total_expenses - total_platform_fees - total_commissions, 2)
 
     return {
         "period_days": period_days,
@@ -2308,6 +2313,8 @@ async def get_partner_financial_summary(
             "gross_revenue": round(rental_revenue, 2),
             "refunds_amount": round(rental_refunds, 2),
             "platform_fees": round(rental_fees, 2),
+            "affiliate_commissions": round(rental_affiliate, 2),
+            "operator_commissions": round(rental_operator, 2),
             "net_revenue": rental_net,
             "average_ticket": round(rental_revenue / len(rental_paid), 2) if rental_paid else 0.0,
         },
@@ -2341,7 +2348,10 @@ async def get_partner_financial_summary(
             "total_gross_revenue": total_gross,
             "total_refunds": total_refunds,
             "total_expenses": total_expenses,
-            "total_platform_fees": total_fees,
+            "total_platform_fees": total_platform_fees,
+            "total_commissions": total_commissions,
+            "total_affiliate_commissions": total_affiliate_commissions,
+            "total_operator_commissions": total_operator_commissions,
             "total_net_revenue": total_net,
             "cash_bleeds_total": round(cash_bleeds_total, 2),
             "total_operations": len(parking_paid) + len(rental_paid) + len(sports_paid) + len(tourism_paid) + len(conv_completed) + len(manual_entries),

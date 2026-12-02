@@ -192,6 +192,7 @@ class ReservationCreate(BaseModel):
     start_date: datetime
     end_date: datetime
     extras: dict[str, Any] | None = None
+    affiliate_code: str | None = Field(default=None, max_length=80)
     km_start: int | None = Field(default=None, ge=0)
     protection_code: str = Field(default="basic", pattern=r"^(basic|intermediate|premium)$")
     payment_mode: str = Field(default="full", pattern=r"^(full|reservation_fee)$")
