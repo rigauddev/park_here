@@ -47,6 +47,64 @@ class RentalService:
     )
 
     @staticmethod
+    def _contract_terms(company: RentalCompany | None) -> str:
+        """Render the published rental rules inside the printable contract.
+
+        The configuration is stored as JSON so each rental unit can edit its
+        own rules.  Keeping this composition in the service guarantees that
+        contracts created by staff and contracts opened later show the same
+        protection, cancellation and delivery clauses.
+        """
+        if company is None:
+            return RentalService.DEFAULT_TERMS
+        settings = company.settings_json or {}
+        if isinstance(settings, str):
+            try:
+                settings = json.loads(settings)
+            except json.JSONDecodeError:
+                settings = {}
+        if not isinstance(settings, dict):
+            settings = {}
+        sections: list[str] = [RentalService.DEFAULT_TERMS]
+        labels = {
+            "daily_validity_hours": "Diária válida por (horas)",
+            "excess_hour_amount": "Hora excedente (R$)",
+            "included_km_per_day": "Quilometragem incluída por diária",
+            "included_km_per_month": "Quilometragem incluída por mês",
+            "excess_km_amount": "Quilometragem excedente (R$)",
+            "deposit_amount": "Caução (R$)",
+            "reservation_fee_percent": "Taxa de reserva (%)",
+            "refund_deadline_hours": "Prazo para reembolso (horas)",
+            "after_deadline_policy": "Regra após o prazo",
+            "requirements": "Requisitos para locação",
+            "delivery_return_rules": "Entrega e devolução",
+        }
+        lines = []
+        for key, label in labels.items():
+            value = settings.get(key)
+            if value not in (None, "", [], {}):
+                if isinstance(value, list):
+                    value = "; ".join(str(item) for item in value)
+                lines.append(f"- {label}: {value}")
+        protection = settings.get("protection_options") or settings.get("protections")
+        if isinstance(protection, list) and protection:
+            lines.append("- Proteções contratadas/configuradas:")
+            for option in protection:
+                if isinstance(option, dict):
+                    name = option.get("name") or option.get("label") or "Proteção"
+                    price = option.get("price_per_day") or option.get("price")
+                    required = " (obrigatória)" if option.get("mandatory") else ""
+                    suffix = f" — R$ {price}/dia" if price is not None else ""
+                    lines.append(f"  • {name}{required}{suffix}")
+        policy = settings.get("insurance_policy")
+        if isinstance(policy, list) and policy:
+            lines.append("- Cláusulas da proteção/seguro:")
+            lines.extend(f"  • {clause}" for clause in policy if clause)
+        if lines:
+            sections.append("CONDIÇÕES PUBLICADAS PELA LOCADORA\n\n" + "\n".join(lines))
+        return "\n\n".join(sections)
+
+    @staticmethod
     def _assigned_company_ids(user: User):
         """Rental units an operator can access in the current context."""
         if not user.requires_shift:
@@ -238,7 +296,7 @@ class RentalService:
             )
             contract = RentalContract(
                 reservation_id=reservation.id,
-                terms_text=RentalService.DEFAULT_TERMS,
+                terms_text=RentalService._contract_terms(company),
                 partner_terms_file_url=company.terms_file_url if company else None,
             )
             db.add(contract); await db.commit(); await db.refresh(contract)
@@ -1353,7 +1411,7 @@ class RentalService:
         reservation.operator_commission_amount = round(operator_amount, 2)
         contract = RentalContract(
             reservation=reservation,
-            terms_text=RentalService.DEFAULT_TERMS,
+            terms_text=RentalService._contract_terms(company),
             partner_terms_file_url=company.terms_file_url,
             # A team member cannot manufacture consent on behalf of a client.
             # It is collected from the customer session or at pickup.
