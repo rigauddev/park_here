@@ -215,6 +215,21 @@ async def update_vehicle(vehicle_id: str, data: VehicleUpdate, db: AsyncSession 
 async def complete_vehicle_inspection(vehicle_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     return await RentalService.complete_vehicle_inspection(db, vehicle_id, current_user)
 
+@router.patch("/vehicles/{vehicle_id}/status", response_model=VehicleOut)
+async def set_vehicle_status(
+    vehicle_id: str,
+    status: str = Query(..., pattern="^(available|maintenance|blocked)$"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Block or release a vehicle from the rental catalogue.
+
+    This is deliberately separate from inspection completion: a manager can
+    reserve a vehicle for a scheduled maintenance without pretending that the
+    inspection itself has already happened.
+    """
+    return await RentalService.set_vehicle_status(db, vehicle_id, status, current_user)
+
 @router.post("/vehicles/{vehicle_id}/documents/crlv")
 async def upload_crlv(vehicle_id: str, file: UploadFile = File(...), db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     return await RentalService.upload_crlv(db, vehicle_id, file, current_user)

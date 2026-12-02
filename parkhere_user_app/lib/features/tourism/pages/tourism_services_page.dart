@@ -46,6 +46,11 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
   final Map<String, Map<String, int>> _offerAvailability = {};
   Map<String, dynamic>? _selectedOffer;
 
+  void _message(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
   @override
   void initState() {
     super.initState();
@@ -690,10 +695,23 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
           ),
         );
     if (values == null) return;
+    final scheduledAt = DateTime(date.year, date.month, date.day, 12);
+    final invalidPassenger = values.$3.indexed.any((entry) {
+      final index = entry.$1;
+      final passenger = entry.$2;
+      final name = passenger['name']?.trim() ?? '';
+      final phone = passenger['phone']?.trim() ?? '';
+      return name.split(RegExp(r'\s+')).length < 2 ||
+          (staff && index == 0 && phone.isEmpty);
+    });
+    if (invalidPassenger) {
+      _message('Informe o nome completo e o contato do primeiro passageiro.');
+      return;
+    }
     try {
       final result = await _api.postAuthorized('/tourism/reservations', {
         'offer_id': offer['id'],
-        'scheduled_date': date.toIso8601String(),
+        'scheduled_date': scheduledAt.toIso8601String(),
         'party_size': values.$1,
         'answers': const <String, dynamic>{},
         'passengers': values.$3,
@@ -1605,7 +1623,12 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                         '/tourism/reservations',
                         {
                           'offer_id': offer['id'],
-                          'scheduled_date': _selectedDate!.toIso8601String(),
+                          'scheduled_date': DateTime(
+                            _selectedDate!.year,
+                            _selectedDate!.month,
+                            _selectedDate!.day,
+                            12,
+                          ).toIso8601String(),
                           'party_size': passengers.length,
                           'passengers': passengers,
                           if (widget.managementMode &&

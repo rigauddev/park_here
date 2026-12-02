@@ -278,6 +278,16 @@ class RentalService {
     token,
   );
 
+  Future<Map<String, dynamic>> setVehicleStatus({
+    required String vehicleId,
+    required String status,
+    required String token,
+  }) => _api.patchAuthorized(
+    '/rentals/vehicles/$vehicleId/status?status=$status',
+    const {},
+    token,
+  );
+
   Future<Map<String, dynamic>> uploadCrlv({
     required String vehicleId,
     required String token,
@@ -440,6 +450,7 @@ class RentalService {
     List<String> parts = const [],
     List<Map<String, dynamic>> partDetails = const [],
     String? incident,
+    String status = 'completed',
   }) => _api.postAuthorized('/rentals/maintenance', {
     'vehicle_id': vehicleId,
     'maintenance_type': maintenanceType,
@@ -452,6 +463,7 @@ class RentalService {
     'parts': parts,
     'part_details': partDetails,
     'photo_urls': const <String>[],
+    'status': status,
     if (description != null && description.trim().isNotEmpty)
       'description': description.trim(),
     if (incident != null && incident.trim().isNotEmpty)
