@@ -65,16 +65,23 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
     try {
       _token = (await LocalStorageService().getTokens())['access'];
       if (_token == null) throw Exception('Sessão expirada.');
+      // Recarrega a unidade antes de editar. A tela de gestão pode ter sido
+      // aberta com um snapshot antigo, especialmente após criar a locadora.
+      final companies = await _service.companies(_token!);
+      final current = companies.cast<Map<String, dynamic>>().firstWhere(
+        (item) => item['id']?.toString() == widget.company['id']?.toString(),
+        orElse: () => widget.company,
+      );
       // O preço é definido por veículo. Planos antigos não participam mais
       // desta configuração comercial para não conflitar com a diária.
       final items = await _service
           .items(widget.company['id'].toString(), _token!)
           .timeout(const Duration(seconds: 15));
       final settings = Map<String, dynamic>.from(
-        widget.company['settings'] as Map? ?? const {},
+        current['settings'] as Map? ?? const {},
       );
       final operatingHours = Map<String, dynamic>.from(
-        widget.company['operating_hours'] as Map? ?? const {},
+        current['operating_hours'] as Map? ?? const {},
       );
       final weekdayHours = Map<String, dynamic>.from(
         operatingHours['monday'] as Map? ?? const {},
@@ -99,7 +106,7 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
       _setProtectionPrice(_basic, protections, 'basic');
       _setProtectionPrice(_intermediate, protections, 'intermediate');
       _setProtectionPrice(_premium, protections, 'premium');
-      _termsUrl = widget.company['terms_file_url']?.toString();
+      _termsUrl = current['terms_file_url']?.toString();
     } catch (error) {
       if (mounted) {
         _notice('Não foi possível carregar as configurações: $error');
