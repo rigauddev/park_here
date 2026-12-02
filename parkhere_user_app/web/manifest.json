@@ -1,6 +1,6 @@
 {
-    "name": "ParkHere",
-    "short_name": "ParkHere",
+    "name": "ServiceHub",
+    "short_name": "ServiceHub",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#FFFFFF",
