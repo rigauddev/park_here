@@ -1065,6 +1065,9 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
     final description = TextEditingController();
     final type = TextEditingController(text: 'passeio');
     final price = TextEditingController(text: '0');
+    final providerName = TextEditingController();
+    final agencyCommission = TextEditingController();
+    final providerType = ValueNotifier<String>('own');
     final capacity = TextEditingController(text: '1');
     final fuel = TextEditingController(text: '0');
     final crew = TextEditingController(text: '1');
@@ -1097,6 +1100,46 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
                   labelText: 'Valor do passeio (opcional)',
+                ),
+              ),
+              ValueListenableBuilder<String>(
+                valueListenable: providerType,
+                builder: (context, selectedProvider, _) => Column(
+                  children: [
+                    DropdownButtonFormField<String>(
+                      value: selectedProvider,
+                      decoration: const InputDecoration(
+                        labelText: 'Execução do passeio',
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'own',
+                          child: Text('Passeio próprio'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'partner',
+                          child: Text('Passeio de parceiro'),
+                        ),
+                      ],
+                      onChanged: (value) => providerType.value = value ?? 'own',
+                    ),
+                    if (selectedProvider == 'partner') ...[
+                      TextField(
+                        controller: providerName,
+                        decoration: const InputDecoration(
+                          labelText: 'Parceiro executor',
+                        ),
+                      ),
+                      TextField(
+                        controller: agencyCommission,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Comissão da agência por pessoa',
+                          prefixText: 'R\$ ',
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
               if (_fleet.isEmpty)
@@ -1163,6 +1206,16 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                             style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
                         ),
+                      if (fleetIds.isEmpty)
+                        TextField(
+                          controller: capacity,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Vagas por dia',
+                            helperText:
+                                'Informe a capacidade quando o passeio não usar transporte.',
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -1213,6 +1266,13 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
       'offer_type': type.text.trim(),
       'description': description.text.trim(),
       'price': double.tryParse(price.text.replaceAll(',', '.')) ?? 0,
+      'provider_type': providerType.value,
+      'provider_name': providerName.text.trim().isEmpty
+          ? null
+          : providerName.text.trim(),
+      'agency_commission_per_person': providerType.value == 'partner'
+          ? double.tryParse(agencyCommission.text.replaceAll(',', '.'))
+          : null,
       'capacity_per_day': fleetIds.isEmpty
           ? (int.tryParse(capacity.text) ?? 1)
           : null,

@@ -63,6 +63,7 @@ DEFAULT_OPERATOR_PERMISSIONS = [
     "checkin.own",
     "checkout.own",
     "payments.receive",
+    "tourism.reservations.edit_amount",
 ]
 SEED_VEHICLE_ID = "00000000-0000-0000-0000-000000000001"
 
@@ -702,6 +703,8 @@ async def seed_homologation_valenca():
         )
         tourism_crossing_offer = TourismOffer(
             unit_id=tourism_unit.id, name="Travessia para a ilha", price=95,
+            provider_type="partner", provider_name="Barcos Parceiros Tinharé",
+            agency_commission_per_person=15,
             offer_type="passagem de barco",
             description="Passagem com embarque no Porto Central e QR Code para conferência.",
             capacity_per_day=42, duration_minutes=90, fleet_id=tourism_boat.id,

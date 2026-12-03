@@ -1847,7 +1847,12 @@ confirmar o pagamento de modo autenticado, sem alterar o contrato da tela.
   `duration_minutes`, `capacity_per_day`, `photos`, `questionnaire` e a
   política opcional `reservation_fee_mode`/`reservation_fee_value`. Quando a
   oferta usa `none`, vale a política da unidade; `none` em ambos deixa a taxa
-  livre para o operador informar no atendimento.
+  livre para o operador informar no atendimento. O transporte é opcional:
+  `fleet_ids` vazio exige `capacity_per_day` explícita; com transportes, a
+  capacidade é calculada pela soma de passageiros de cada item. `provider_type`
+  é `own` ou `partner`; ofertas parceiras exigem `provider_name` e
+  `agency_commission_per_person`. O saldo por pessoa é repassado ao parceiro
+  e a comissão da agência é copiada para cada reserva.
 - `POST /tourism/reservations` recebe `offer_id`, `scheduled_date`,
   `party_size`, `answers`, `passengers` e `booking_mode` (`agent`, `reservation`, `pay`,
   `pre_reservation` ou `waitlist`). Operadores/gestores também podem informar
@@ -1877,6 +1882,13 @@ confirmar o pagamento de modo autenticado, sem alterar o contrato da tela.
 - CPFs são normalizados para a busca e não podem ser repetidos dentro da mesma
   reserva. O endpoint `GET /tourism/customers/lookup?cpf=` retorna apenas a
   projeção mínima do cliente para o formulário da equipe.
+- Operadores autorizados podem usar `PATCH /tourism/reservations/{id}/amount`
+  para ajustar o preço. O valor não pode ficar abaixo do piso de desconto
+  configurado; acréscimos são permitidos e ficam na agência. A resposta inclui
+  `provider_payout_amount` e `agency_commission_amount`.
+- `GET /tourism/commissions/report` retorna também `provider_total` e, em cada
+  item, `provider_payout`/`agency_commission`, além das comissões de operador e
+  afiliado.
 
 ## Departamento pessoal (RH)
 
