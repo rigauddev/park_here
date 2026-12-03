@@ -28,6 +28,13 @@ class RentalReservation(BaseModel):
     approval_mode_snapshot = Column(String(24), nullable=False, default="automatic")
     payment_status = Column(String(32), nullable=False, default="pending")
     payment_method = Column(String(30), nullable=True)
+    # Amount actually received at the terminal/cashier.  It may differ from
+    # the reservation total when the operator adds a card-machine surcharge.
+    payment_surcharge_percent = Column(Float, nullable=False, default=0)
+    payment_surcharge_amount = Column(Float, nullable=False, default=0)
+    payment_installments = Column(Integer, nullable=False, default=1)
+    payment_installment_amount = Column(Float, nullable=False, default=0)
+    payment_total_amount = Column(Float, nullable=False, default=0)
     extras = Column(Text, nullable=True)
     km_start = Column(Integer, nullable=True)
     km_end = Column(Integer, nullable=True)
