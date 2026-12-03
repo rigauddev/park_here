@@ -12,9 +12,12 @@ class AppLocalizations {
 
   bool get isEnglish => locale.languageCode == 'en';
   String get appName => 'ServiceHub';
+  // Short brand line used by the approved ServiceHub login composition.
+  // Keep it independent from the selected account mode so the customer and
+  // partner flows share the same visual identity.
   String get loginTagline => isEnglish
-      ? 'Parking, mobility and services in one place'
-      : 'Mobilidade, vagas e serviços em um só lugar';
+      ? 'Your hub of services'
+      : 'Seu hub de serviços';
   String get email => isEnglish ? 'Email' : 'E-mail';
   String get password => isEnglish ? 'Password' : 'Senha';
   String get customer => isEnglish ? 'Customer' : 'Cliente';
