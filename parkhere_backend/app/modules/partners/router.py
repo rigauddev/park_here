@@ -2193,11 +2193,11 @@ async def get_partner_financial_summary(
         rental_query = rental_query.where(RentalReservation.created_at <= end_time)
     include_rental = service_type in (None, "all", "vehicle_rental")
     rental_reservations = (await db.scalars(rental_query)).all() if include_rental else []
-    rental_paid = [r for r in rental_reservations if r.payment_status == "paid"]
+    rental_paid = [r for r in rental_reservations if r.payment_status in {"paid", "reservation_fee_paid"}]
     rental_refunded = [r for r in rental_reservations if r.payment_status in ("refunded", "refunded_pending")]
     rental_cancelled = [r for r in rental_reservations if r.status == "cancelled"]
-    rental_revenue = sum(float(r.final_total or r.total_price or 0) for r in rental_paid)
-    rental_refunds = sum(float(r.final_total or r.total_price or 0) for r in rental_refunded)
+    rental_revenue = sum(float(r.payment_total_amount or r.final_total or r.total_price or 0) for r in rental_paid)
+    rental_refunds = sum(float(r.payment_total_amount or r.final_total or r.total_price or 0) for r in rental_refunded)
     rental_fees = sum(float(r.platform_fee_amount or 0) for r in rental_paid)
     rental_affiliate = sum(float(r.affiliate_commission_amount or 0) for r in rental_paid)
     rental_operator = sum(float(r.operator_commission_amount or 0) for r in rental_paid)

@@ -386,7 +386,7 @@ async def admin_financial_report(
                         Parking.tenant_id == partner_tenant_id,
                     )
                 )).all()
-                paid = [row for row in reservations if row.payment_status == "paid"]
+                paid = [row for row in reservations if row.payment_status in {"paid", "reservation_fee_paid"}]
                 pending = [row for row in reservations if row.status not in {"cancelled", "expired"} and row.payment_status != "paid"]
                 rows.append(_admin_financial_line(
                     tenant_id=partner_tenant_id, partner_name=partner_name, service_type="parking",
@@ -405,8 +405,8 @@ async def admin_financial_report(
                 pending = [row for row in reservations if row.status not in {"cancelled", "expired"} and row.payment_status != "paid"]
                 rows.append(_admin_financial_line(
                     tenant_id=partner_tenant_id, partner_name=partner_name, service_type="vehicle_rental",
-                    paid_amount=sum(float(row.final_total or row.total_price or 0) for row in paid),
-                    pending_amount=sum(float(row.final_total or row.total_price or 0) for row in pending),
+                    paid_amount=sum(float(row.payment_total_amount or row.final_total or row.total_price or 0) for row in paid),
+                    pending_amount=sum(float(row.payment_total_amount or row.final_total or row.total_price or 0) for row in pending),
                     platform_fees=sum(float(row.platform_fee_amount or 0) for row in paid),
                     operations_paid=len(paid), operations_pending=len(pending),
                 ))

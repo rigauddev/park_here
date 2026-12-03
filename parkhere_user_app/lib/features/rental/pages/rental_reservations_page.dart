@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:image_picker/image_picker.dart';
@@ -7,6 +8,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import '../../../core/services/local_storage_service.dart';
+import '../../../core/widgets/form_input_formatters.dart';
 import '../services/rental_service.dart';
 
 /// Lista operacional das reservas da locadora, separada da gestão da frota.
@@ -201,6 +203,9 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     String mode = (reservation['reservation_fee_amount'] as num? ?? 0) > 0
         ? 'reservation_fee'
         : 'full';
+    var installments = 1;
+    var surchargeMode = 'none';
+    final surchargeValue = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
@@ -231,9 +236,57 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                   ),
                   DropdownMenuItem(value: 'cash', child: Text('Dinheiro')),
                 ],
-                onChanged: (value) =>
-                    setDialogState(() => method = value ?? 'pix'),
+                onChanged: (value) => setDialogState(() {
+                  method = value ?? 'pix';
+                  if (method != 'credit_card') installments = 1;
+                }),
               ),
+              if (method == 'credit_card') ...[
+                const SizedBox(height: 12),
+                DropdownButtonFormField<int>(
+                  value: installments,
+                  decoration: const InputDecoration(labelText: 'Parcelas'),
+                  items: [
+                    for (var value = 1; value <= 12; value++)
+                      DropdownMenuItem(
+                        value: value,
+                        child: Text('$value vez${value == 1 ? '' : 'es'}'),
+                      ),
+                  ],
+                  onChanged: (value) =>
+                      setDialogState(() => installments = value ?? 1),
+                ),
+              ],
+              const SizedBox(height: 12),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'none', label: Text('Sem acréscimo')),
+                  ButtonSegment(value: 'percent', label: Text('%')),
+                  ButtonSegment(value: 'amount', label: Text('Valor')),
+                ],
+                selected: {surchargeMode},
+                onSelectionChanged: (value) => setDialogState(() {
+                  surchargeMode = value.first;
+                  surchargeValue.clear();
+                }),
+              ),
+              if (surchargeMode != 'none') ...[
+                const SizedBox(height: 8),
+                TextField(
+                  controller: surchargeValue,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: surchargeMode == 'percent'
+                        ? 'Acréscimo (%)'
+                        : 'Acréscimo (R\$)',
+                    hintText: surchargeMode == 'percent'
+                        ? 'Ex.: 3'
+                        : 'Ex.: 6,00',
+                  ),
+                ),
+              ],
               if ((reservation['reservation_fee_amount'] as num? ?? 0) > 0) ...[
                 const SizedBox(height: 12),
                 SegmentedButton<String>(
@@ -273,6 +326,13 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
         token: token,
         method: method,
         paymentMode: mode,
+        installments: installments,
+        surchargePercent: surchargeMode == 'percent'
+            ? (double.tryParse(surchargeValue.text.replaceAll(',', '.')) ?? 0)
+            : 0,
+        surchargeAmount: surchargeMode == 'amount'
+            ? (double.tryParse(surchargeValue.text.replaceAll(',', '.')) ?? 0)
+            : 0,
       );
       if (!mounted) return false;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1420,6 +1480,17 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ],
+                  if (activeStep == 5 && createdReservation != null) ...[
+                    const SizedBox(height: 12),
+                    _reservationStepCard(
+                      context,
+                      title: '5. Registrar pagamento',
+                      icon: Icons.payments_outlined,
+                      child: const Text(
+                        'Selecione a modalidade recebida, informe parcelas e eventual acréscimo da maquininha para concluir a reserva.',
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -1457,6 +1528,14 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                 if (activeStep == 3) {
                   if (vehicleId == null) return;
                   setDialogState(() => activeStep = 4);
+                  return;
+                }
+                if (activeStep == 5) {
+                  if (createdReservation == null) return;
+                  final paid = await _showPaymentDialog(createdReservation!);
+                  if (paid && dialogContext.mounted) {
+                    Navigator.pop(dialogContext, true);
+                  }
                   return;
                 }
                 if (!hasPeriod ||
@@ -1497,7 +1576,13 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                   );
                   createdReservationId = createdReservation?['id']?.toString();
                   if (dialogContext.mounted) {
-                    Navigator.pop(dialogContext, true);
+                    setDialogState(() => activeStep = 5);
+                    final paymentRecorded = await _showPaymentDialog(
+                      createdReservation!,
+                    );
+                    if (paymentRecorded && dialogContext.mounted) {
+                      Navigator.pop(dialogContext, true);
+                    }
                   }
                 } catch (error) {
                   if (context.mounted) {
@@ -1515,6 +1600,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                 1 => 'Próximo: cliente e CNH',
                 2 => 'Próximo: veículo',
                 3 => 'Ver resumo',
+                5 => 'Registrar pagamento',
                 _ =>
                   bookingKind == 'pre_reservation'
                       ? 'Salvar pré-reserva'
@@ -1632,13 +1718,10 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                           : 'Informe um e-mail válido',
                     ),
                     const SizedBox(height: 10),
-                    TextFormField(
+                    CountryPhoneField(
                       controller: phone,
-                      keyboardType: TextInputType.phone,
-                      decoration: const InputDecoration(
-                        labelText: 'Telefone / WhatsApp',
-                        hintText: '+55 (00) 99999-9999',
-                      ),
+                      labelText: 'Telefone / WhatsApp',
+                      required: true,
                       validator: (value) =>
                           (value?.replaceAll(RegExp(r'\D'), '').length ?? 0) >=
                               10
@@ -1676,54 +1759,146 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                             }),
                     ),
                     const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      onPressed: saving
-                          ? null
-                          : () async {
-                              final file = cnhAsPdf
-                                  ? await _pickCnhPdf()
-                                  : await _pickCnhImage('frente');
-                              if (file != null && context.mounted) {
-                                setDialogState(() => cnhFront = file);
-                              }
-                            },
-                      icon: Icon(
-                        cnhFront == null
-                            ? Icons.upload_file_outlined
-                            : Icons.check_circle,
-                      ),
-                      label: Text(
-                        cnhFront == null
-                            ? (cnhAsPdf
-                                  ? 'Anexar CNH completa em PDF'
-                                  : 'Capturar ou anexar frente da CNH')
-                            : 'Frente selecionada: ${cnhFront!.name}',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (!cnhAsPdf) ...[
-                      const SizedBox(height: 8),
+                    if (cnhAsPdf || kIsWeb)
                       OutlinedButton.icon(
                         onPressed: saving
                             ? null
                             : () async {
-                                final file = await _pickCnhImage('verso');
+                                final file = cnhAsPdf
+                                    ? await _pickCnhPdf()
+                                    : await _pickCnhImageFromSource(
+                                        'frente',
+                                        null,
+                                      );
                                 if (file != null && context.mounted) {
-                                  setDialogState(() => cnhBack = file);
+                                  setDialogState(() => cnhFront = file);
                                 }
                               },
                         icon: Icon(
-                          cnhBack == null
+                          cnhFront == null
                               ? Icons.upload_file_outlined
                               : Icons.check_circle,
                         ),
                         label: Text(
-                          cnhBack == null
-                              ? 'Capturar ou anexar verso da CNH'
-                              : 'Verso selecionado: ${cnhBack!.name}',
+                          cnhFront == null
+                              ? (cnhAsPdf
+                                    ? 'Anexar CNH completa em PDF'
+                                    : 'Anexar frente da CNH')
+                              : 'CNH selecionada: ${cnhFront!.name}',
                           overflow: TextOverflow.ellipsis,
                         ),
+                      )
+                    else
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: saving
+                                  ? null
+                                  : () async {
+                                      final file =
+                                          await _pickCnhImageFromSource(
+                                            'frente',
+                                            ImageSource.camera,
+                                          );
+                                      if (file != null && context.mounted)
+                                        setDialogState(() => cnhFront = file);
+                                    },
+                              icon: const Icon(Icons.camera_alt_outlined),
+                              label: const Text('Câmera'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: saving
+                                  ? null
+                                  : () async {
+                                      final file =
+                                          await _pickCnhImageFromSource(
+                                            'frente',
+                                            ImageSource.gallery,
+                                          );
+                                      if (file != null && context.mounted)
+                                        setDialogState(() => cnhFront = file);
+                                    },
+                              icon: const Icon(Icons.photo_library_outlined),
+                              label: const Text('Galeria'),
+                            ),
+                          ),
+                        ],
                       ),
+                    if (!cnhAsPdf && !kIsWeb && cnhFront != null)
+                      Text(
+                        'Frente: ${cnhFront!.name}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    if (!cnhAsPdf) ...[
+                      const SizedBox(height: 8),
+                      if (kIsWeb)
+                        OutlinedButton.icon(
+                          onPressed: saving
+                              ? null
+                              : () async {
+                                  final file = await _pickCnhImageFromSource(
+                                    'verso',
+                                    null,
+                                  );
+                                  if (file != null && context.mounted)
+                                    setDialogState(() => cnhBack = file);
+                                },
+                          icon: Icon(
+                            cnhBack == null
+                                ? Icons.upload_file_outlined
+                                : Icons.check_circle,
+                          ),
+                          label: Text(
+                            cnhBack == null
+                                ? 'Anexar verso da CNH'
+                                : 'Verso: ${cnhBack!.name}',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        )
+                      else
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: saving
+                                    ? null
+                                    : () async {
+                                        final file =
+                                            await _pickCnhImageFromSource(
+                                              'verso',
+                                              ImageSource.camera,
+                                            );
+                                        if (file != null && context.mounted)
+                                          setDialogState(() => cnhBack = file);
+                                      },
+                                icon: const Icon(Icons.camera_alt_outlined),
+                                label: const Text('Câmera'),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: saving
+                                    ? null
+                                    : () async {
+                                        final file =
+                                            await _pickCnhImageFromSource(
+                                              'verso',
+                                              ImageSource.gallery,
+                                            );
+                                        if (file != null && context.mounted)
+                                          setDialogState(() => cnhBack = file);
+                                      },
+                                icon: const Icon(Icons.photo_library_outlined),
+                                label: const Text('Galeria'),
+                              ),
+                            ),
+                          ],
+                        ),
                     ],
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
@@ -1986,6 +2161,13 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
   }
 
   Future<PlatformFile?> _pickCnhImage(String side) async {
+    if (kIsWeb) {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.image,
+        withData: true,
+      );
+      return result?.files.isNotEmpty == true ? result!.files.first : null;
+    }
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
       builder: (sheetContext) => SafeArea(
@@ -2010,6 +2192,27 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
       ),
     );
     if (source == null) return null;
+    final image = await ImagePicker().pickImage(
+      source: source,
+      imageQuality: 82,
+      maxWidth: 1800,
+    );
+    if (image == null) return null;
+    final bytes = await image.readAsBytes();
+    return PlatformFile(name: image.name, size: bytes.length, bytes: bytes);
+  }
+
+  Future<PlatformFile?> _pickCnhImageFromSource(
+    String side,
+    ImageSource? source,
+  ) async {
+    if (source == null) {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.image,
+        withData: true,
+      );
+      return result?.files.isNotEmpty == true ? result!.files.first : null;
+    }
     final image = await ImagePicker().pickImage(
       source: source,
       imageQuality: 82,

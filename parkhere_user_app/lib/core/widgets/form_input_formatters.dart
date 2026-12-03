@@ -44,6 +44,7 @@ class CountryPhoneField extends StatefulWidget {
   final bool required;
   final String? errorText;
   final String? helperText;
+  final String? Function(String?)? validator;
   final String initialCountryCode;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onCountryCodeChanged;
@@ -54,6 +55,7 @@ class CountryPhoneField extends StatefulWidget {
     this.required = false,
     this.errorText,
     this.helperText,
+    this.validator,
     this.initialCountryCode = '+55',
     this.onCountryCodeChanged,
     this.onChanged,
@@ -90,6 +92,14 @@ class _CountryPhoneFieldState extends State<CountryPhoneField> {
           ? BrazilianInputFormatters.phoneBr
           : FilteringTextInputFormatter.digitsOnly,
     ],
+    validator: (value) {
+      final digits = (value ?? '').replaceAll(RegExp(r'\D'), '');
+      if (widget.required && digits.isEmpty) return 'Informe um telefone';
+      if (digits.isNotEmpty && (digits.length < 8 || digits.length > 13)) {
+        return 'Informe um telefone válido';
+      }
+      return widget.validator?.call(value);
+    },
     decoration: InputDecoration(
       labelText: widget.labelText,
       errorText: widget.errorText,
@@ -118,14 +128,6 @@ class _CountryPhoneFieldState extends State<CountryPhoneField> {
         ),
       ),
     ),
-    validator: (value) {
-      final digits = (value ?? '').replaceAll(RegExp(r'\D'), '');
-      if (widget.required && digits.isEmpty) return 'Informe um telefone';
-      if (digits.isNotEmpty && (digits.length < 8 || digits.length > 13)) {
-        return 'Informe um telefone válido';
-      }
-      return null;
-    },
     onChanged: widget.onChanged,
   );
 }

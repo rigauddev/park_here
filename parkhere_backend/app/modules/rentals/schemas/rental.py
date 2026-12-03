@@ -297,6 +297,11 @@ class ReservationOut(BaseModel):
     approval_mode_snapshot: str = "automatic"
     payment_status: str = "pending"
     payment_method: str | None = None
+    payment_surcharge_percent: float = 0
+    payment_surcharge_amount: float = 0
+    payment_installments: int = 1
+    payment_installment_amount: float = 0
+    payment_total_amount: float = 0
     extras: dict[str, Any] | None = None
     km_start: int | None = None
     km_end: int | None = None
@@ -342,6 +347,17 @@ class ReservationOut(BaseModel):
 class RentalPaymentInput(BaseModel):
     method: str = Field(default="pix", pattern=r"^(pix|credit_card|debit_card|cash)$")
     payment_mode: str | None = Field(default=None, pattern=r"^(full|reservation_fee)$")
+    installments: int = Field(default=1, ge=1, le=24)
+    surcharge_percent: float = Field(default=0, ge=0, le=100)
+    surcharge_amount: float = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def validate_surcharge(self):
+        if self.surcharge_percent > 0 and self.surcharge_amount > 0:
+            raise ValueError("Informe o acréscimo em percentual ou em valor, não os dois")
+        if self.method != "credit_card" and self.installments != 1:
+            raise ValueError("Parcelamento só está disponível para cartão de crédito")
+        return self
 
 
 class RentalManualPaymentConfirmation(RentalPaymentInput):

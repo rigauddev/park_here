@@ -1798,6 +1798,10 @@ de cada modalidade, gestor, operador e escala para testes manuais.
   locadora configura as proteções em `protection_options`, com preço diário e
   descrição. O valor da proteção é multiplicado pelas diárias e compõe o
   total da reserva.
+- Quando a chamada é feita por operador/gestor da unidade, a reserva já nasce
+  com a decisão da locadora (`approval_status=approved`); não há etapa de
+  aceite da própria locadora. A etapa seguinte é o registro manual do
+  pagamento e depois contrato/check-in.
 - `POST /rentals/reservations/{id}/pay` mantém o nome por compatibilidade, mas
   nesta fase apenas registra a forma/modalidade escolhida e devolve
   `payment_status=method_registered`. Não há pagamento de homologação, link,
@@ -1809,6 +1813,17 @@ de cada modalidade, gestor, operador e escala para testes manuais.
   de estorno/análise;
 - `POST /rentals/reservations/{id}/confirm` permite ao operador confirmar uma
   reserva cuja taxa de reserva foi paga, antes do check-in;
+- `POST /rentals/reservations/{id}/payment-confirmation` é o registro manual
+  usado pelo operador/gestor no atendimento assistido. Ele não exige aceite
+  adicional do parceiro: recebe `method`, `payment_mode`, `installments` (1–24
+  para cartão de crédito), e opcionalmente `surcharge_percent` ou
+  `surcharge_amount` (nunca os dois). O valor efetivamente recebido e o valor
+  de cada parcela são gravados no snapshot financeiro da reserva.
+- A resposta da reserva inclui `payment_total_amount`,
+  `payment_surcharge_percent`, `payment_surcharge_amount`,
+  `payment_installments` e `payment_installment_amount`. Para reservas sem
+  confirmação manual, `payment_total_amount` permanece zero e o total
+  comercial continua em `final_total`.
 - `POST /rentals/checkin` só aceita reservas `confirmed` com pagamento integral
   ou taxa de reserva paga; ao confirmar a retirada, o valor retido é liberado
   para o parceiro (`payment_hold_status=released`);

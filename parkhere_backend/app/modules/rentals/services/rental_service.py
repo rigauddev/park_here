@@ -1485,7 +1485,10 @@ class RentalService:
         contract = await db.scalar(
             select(RentalContract).where(RentalContract.reservation_id == reservation.id)
         )
-        if contract is None or contract.customer_accepted_at is None:
+        # Customer self-service payments still require their own contract
+        # acceptance. Staff-assisted bookings are already authorized by the
+        # operator and are confirmed through the manual-payment endpoint.
+        if current_user.role == UserRoleEnum.CUSTOMER and (contract is None or contract.customer_accepted_at is None):
             raise HTTPException(
                 status_code=409,
                 detail="Aceite o contrato de locação antes de realizar o pagamento",
@@ -1524,6 +1527,18 @@ class RentalService:
         mode = data.payment_mode or reservation.payment_mode or "full"
         reservation.payment_method = data.method
         reservation.payment_mode = mode
+        base_due = float(
+            reservation.reservation_fee_amount if mode == "reservation_fee" else reservation.final_total
+        )
+        surcharge_amount = float(data.surcharge_amount or 0)
+        if data.surcharge_percent:
+            surcharge_amount = round(base_due * float(data.surcharge_percent) / 100, 2)
+        charged_total = round(base_due + surcharge_amount, 2)
+        reservation.payment_surcharge_percent = float(data.surcharge_percent or 0)
+        reservation.payment_surcharge_amount = surcharge_amount
+        reservation.payment_installments = int(data.installments or 1)
+        reservation.payment_total_amount = charged_total
+        reservation.payment_installment_amount = round(charged_total / reservation.payment_installments, 2)
         if mode == "reservation_fee":
             if reservation.reservation_fee_amount <= 0:
                 raise HTTPException(status_code=422, detail="Esta locadora não configurou taxa de reserva")

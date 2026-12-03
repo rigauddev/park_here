@@ -569,9 +569,18 @@ class RentalService {
     required String token,
     required String method,
     required String paymentMode,
+    int installments = 1,
+    double surchargePercent = 0,
+    double surchargeAmount = 0,
   }) => _api.postAuthorized(
     '/rentals/reservations/$reservationId/payment-confirmation',
-    {'method': method, 'payment_mode': paymentMode},
+    {
+      'method': method,
+      'payment_mode': paymentMode,
+      'installments': installments,
+      'surcharge_percent': surchargePercent,
+      'surcharge_amount': surchargeAmount,
+    },
     token,
   );
 
