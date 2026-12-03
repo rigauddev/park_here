@@ -169,7 +169,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
                       // Reserve a real column for the brand panel.  The old
                       // unconstrained padding allowed the hero to paint
                       // underneath the form at desktop widths.
-                      width: constraints.maxWidth * 0.47,
+                      width: constraints.maxWidth * 0.44,
                       child: Padding(
                         padding: const EdgeInsets.only(left: 34, right: 18),
                         child: FittedBox(
@@ -190,8 +190,12 @@ class _LoginPageState extends ConsumerState<LoginPage>
                   // The login card is centered in the usable content area,
                   // leaving the brand panel visible without pinning the card
                   // to the browser edge.
+                  // Keep the card in the center of the desktop composition,
+                  // with the brand panel occupying the left half.  A positive
+                  // alignment here pushed the form too far right and made the
+                  // hero appear underneath it on wide screens.
                   alignment: isWide
-                      ? const Alignment(0.16, 0)
+                      ? const Alignment(0.02, 0)
                       : Alignment.center,
                   child: Padding(
                     padding: EdgeInsets.zero,
