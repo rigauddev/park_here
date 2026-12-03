@@ -165,9 +165,19 @@ class _LoginPageState extends ConsumerState<LoginPage>
                   }
                   return Align(
                     alignment: Alignment.centerLeft,
-                    child: Padding(
-                      padding: const EdgeInsets.only(left: 48, right: 500),
-                      child: _ServiceHubHero(isPortuguese: isPortuguese),
+                    child: SizedBox(
+                      // Reserve a real column for the brand panel.  The old
+                      // unconstrained padding allowed the hero to paint
+                      // underneath the form at desktop widths.
+                      width: constraints.maxWidth * 0.47,
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 34, right: 18),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: _ServiceHubHero(isPortuguese: isPortuguese),
+                        ),
+                      ),
                     ),
                   );
                 },
@@ -181,7 +191,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
                   // leaving the brand panel visible without pinning the card
                   // to the browser edge.
                   alignment: isWide
-                      ? const Alignment(0.30, 0)
+                      ? const Alignment(0.16, 0)
                       : Alignment.center,
                   child: Padding(
                     padding: EdgeInsets.zero,
@@ -603,8 +613,13 @@ class _ServiceHubHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final labels = isPortuguese
-        ? const ['Estacionamento', 'Locação de veículos', 'Guia turístico']
-        : const ['Parking', 'Car rental', 'Tour guide'];
+        ? const [
+            'Estacionamento',
+            'Locação de veículos',
+            'Turismo',
+            'Campos e quadras',
+          ]
+        : const ['Parking', 'Car rental', 'Tourism', 'Fields and courts'];
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -621,14 +636,15 @@ class _ServiceHubHero extends StatelessWidget {
                 Container(
                   height: 42,
                   width: 1,
-                  margin: const EdgeInsets.symmetric(horizontal: 18),
+                  margin: const EdgeInsets.symmetric(horizontal: 10),
                   color: Colors.white.withValues(alpha: 0.35),
                 ),
               _ServiceFeature(
                 icon: switch (i) {
                   0 => Icons.local_parking_outlined,
                   1 => Icons.directions_car_outlined,
-                  _ => Icons.tour_outlined,
+                  2 => Icons.tour_outlined,
+                  _ => Icons.sports_soccer_outlined,
                 },
                 label: labels[i],
               ),
@@ -648,7 +664,7 @@ class _ServiceFeature extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    width: 110,
+    width: 96,
     child: Column(
       children: [
         Icon(icon, color: Colors.white, size: 28),
