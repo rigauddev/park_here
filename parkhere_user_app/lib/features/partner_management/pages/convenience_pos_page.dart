@@ -372,7 +372,7 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
 
       await showDialog<void>(
         context: context,
-        builder: (_) => AlertDialog(
+        builder: (dialogContext) => AlertDialog(
           title: const Row(
             children: [
               Icon(Icons.check_circle, color: Colors.green),
@@ -408,7 +408,10 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context),
+              // Pop the confirmation dialog only. Using the page context here
+              // pops the POS route itself and leaves the operator on a blank
+              // screen after a successful sale.
+              onPressed: () => Navigator.pop(dialogContext),
               child: const Text('OK'),
             ),
           ],
@@ -418,7 +421,7 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
       if (_paymentMethod == 'pix' && mounted) {
         await showDialog<void>(
           context: context,
-          builder: (_) => AlertDialog(
+          builder: (dialogContext) => AlertDialog(
             title: const Text('Pix simulado'),
             content: Column(
               mainAxisSize: MainAxisSize.min,
@@ -434,7 +437,7 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
             ),
             actions: [
               TextButton(
-                onPressed: () => Navigator.pop(context),
+                onPressed: () => Navigator.pop(dialogContext),
                 child: const Text('Fechar'),
               ),
             ],
