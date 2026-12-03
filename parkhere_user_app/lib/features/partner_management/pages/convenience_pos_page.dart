@@ -3,6 +3,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
+import '../../../core/widgets/form_input_formatters.dart';
 import 'barcode_scanner_page.dart';
 import '../services/convenience_offline_queue.dart';
 
@@ -1367,14 +1368,10 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
             ),
           ),
           const SizedBox(height: 8),
-          TextField(
+          CountryPhoneField(
             controller: _customerPhone,
-            keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(
-              labelText: 'Telefone do cliente (opcional)',
-              isDense: true,
-              border: OutlineInputBorder(),
-            ),
+            labelText: 'Telefone do cliente (opcional)',
+            isDense: true,
           ),
           const SizedBox(height: 8),
           DropdownButtonFormField<String>(

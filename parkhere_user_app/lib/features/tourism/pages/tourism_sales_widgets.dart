@@ -194,62 +194,104 @@ class _PassengerSaleState extends State<_PassengerSale> {
                 ])
                   SizedBox(
                     width: width,
-                    child: TextFormField(
-                      enabled: !busy,
-                      controller: _controller(index, field, p[field] ?? ''),
-                      decoration: InputDecoration(
-                        labelText: label,
-                        suffixIcon:
-                            field == 'cpf' && widget.lookupCustomer != null
-                            ? IconButton(
-                                tooltip: 'Buscar cliente pelo CPF',
-                                onPressed: busy ? null : () => _lookup(index),
-                                icon: const Icon(Icons.search),
-                              )
-                            : null,
-                      ),
-                      readOnly: field == 'birth_date',
-                      onTap: field == 'birth_date'
-                          ? () => _pickBirthDate(index)
-                          : null,
-                      onSaved: (v) => p[field] = v!.trim(),
-                      validator: (v) {
-                        final text = v?.trim() ?? '';
-                        if (text.isEmpty &&
-                            field != 'phone' &&
-                            field != 'email')
-                          return 'Obrigatório';
-                        if (field == 'phone' && index == 0 && text.isEmpty) {
-                          return 'Contato obrigatório';
-                        }
-                        if (field == 'name' &&
-                            (!RegExp(
-                                  r"^[A-Za-zÀ-ÖØ-öø-ÿ' -]{3,160}$",
-                                ).hasMatch(text) ||
-                                text.split(RegExp(r'\s+')).length < 2)) {
-                          return 'Informe o nome completo';
-                        }
-                        if (field == 'cpf' && !_isValidCpf(text)) {
-                          return 'CPF inválido';
-                        }
-                        if (field == 'birth_date' &&
-                            !RegExp(r'^\d{2}/\d{2}/\d{4}$').hasMatch(text))
-                          return 'Use dd/mm/aaaa';
-                        if (field == 'phone' && text.isNotEmpty) {
-                          final digits = text.replaceAll(RegExp(r'\D'), '');
-                          if (digits.length < 10 || digits.length > 13)
-                            return 'Telefone inválido';
-                        }
-                        if (field == 'email' &&
-                            text.isNotEmpty &&
-                            !RegExp(
-                              r'^[^\s@]+@[^\s@]+\.[^\s@]+$',
-                            ).hasMatch(text)) {
-                          return 'E-mail inválido';
-                        }
-                        return null;
-                      },
-                    ),
+                    child: field == 'phone'
+                        ? CountryPhoneField(
+                            enabled: !busy,
+                            controller: _controller(
+                              index,
+                              field,
+                              p[field] ?? '',
+                            ),
+                            labelText: label,
+                            required: index == 0,
+                            onChanged: (value) => p[field] = value.trim(),
+                            validator: (v) {
+                              final text = v?.trim() ?? '';
+                              if (index == 0 && text.isEmpty) {
+                                return 'Contato obrigatório';
+                              }
+                              if (text.isNotEmpty) {
+                                final digits = text.replaceAll(
+                                  RegExp(r'\D'),
+                                  '',
+                                );
+                                if (digits.length < 10 || digits.length > 13) {
+                                  return 'Telefone inválido';
+                                }
+                              }
+                              return null;
+                            },
+                          )
+                        : TextFormField(
+                            enabled: !busy,
+                            controller: _controller(
+                              index,
+                              field,
+                              p[field] ?? '',
+                            ),
+                            decoration: InputDecoration(
+                              labelText: label,
+                              suffixIcon:
+                                  field == 'cpf' &&
+                                      widget.lookupCustomer != null
+                                  ? IconButton(
+                                      tooltip: 'Buscar cliente pelo CPF',
+                                      onPressed: busy
+                                          ? null
+                                          : () => _lookup(index),
+                                      icon: const Icon(Icons.search),
+                                    )
+                                  : null,
+                            ),
+                            readOnly: field == 'birth_date',
+                            onTap: field == 'birth_date'
+                                ? () => _pickBirthDate(index)
+                                : null,
+                            onSaved: (v) => p[field] = v!.trim(),
+                            validator: (v) {
+                              final text = v?.trim() ?? '';
+                              if (text.isEmpty &&
+                                  field != 'phone' &&
+                                  field != 'email')
+                                return 'Obrigatório';
+                              if (field == 'phone' &&
+                                  index == 0 &&
+                                  text.isEmpty) {
+                                return 'Contato obrigatório';
+                              }
+                              if (field == 'name' &&
+                                  (!RegExp(
+                                        r"^[A-Za-zÀ-ÖØ-öø-ÿ' -]{3,160}$",
+                                      ).hasMatch(text) ||
+                                      text.split(RegExp(r'\s+')).length < 2)) {
+                                return 'Informe o nome completo';
+                              }
+                              if (field == 'cpf' && !_isValidCpf(text)) {
+                                return 'CPF inválido';
+                              }
+                              if (field == 'birth_date' &&
+                                  !RegExp(
+                                    r'^\d{2}/\d{2}/\d{4}$',
+                                  ).hasMatch(text))
+                                return 'Use dd/mm/aaaa';
+                              if (field == 'phone' && text.isNotEmpty) {
+                                final digits = text.replaceAll(
+                                  RegExp(r'\D'),
+                                  '',
+                                );
+                                if (digits.length < 10 || digits.length > 13)
+                                  return 'Telefone inválido';
+                              }
+                              if (field == 'email' &&
+                                  text.isNotEmpty &&
+                                  !RegExp(
+                                    r'^[^\s@]+@[^\s@]+\.[^\s@]+$',
+                                  ).hasMatch(text)) {
+                                return 'E-mail inválido';
+                              }
+                              return null;
+                            },
+                          ),
                   ),
               ],
             ),

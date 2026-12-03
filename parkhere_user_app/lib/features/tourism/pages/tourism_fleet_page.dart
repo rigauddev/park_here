@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
+import '../../../core/widgets/form_input_formatters.dart';
 
 class TourismFleetPage extends StatefulWidget {
   const TourismFleetPage({super.key});
@@ -300,12 +301,9 @@ class _TourismFleetPageState extends State<TourismFleetPage> {
               ),
             ),
             const SizedBox(height: 10),
-            TextField(
+            CountryPhoneField(
               controller: partnerContact,
-              keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(
-                labelText: 'Contato do parceiro',
-              ),
+              labelText: 'Contato do parceiro',
             ),
           ],
           const SizedBox(height: 16),

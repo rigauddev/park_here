@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
 import '../../../core/services/location_service.dart';
+import '../../../core/widgets/form_input_formatters.dart';
 import '../../partner_management/pages/barcode_scanner_page.dart';
 
 class TourismOperationsPage extends StatefulWidget {
@@ -1161,11 +1162,24 @@ class _TourismDepartureOperationPageState
                   ),
                   TextField(
                     controller: birthDate,
-                    keyboardType: TextInputType.datetime,
+                    readOnly: true,
                     decoration: const InputDecoration(
                       labelText: 'Data de nascimento (opcional)',
                       hintText: 'dd/mm/aaaa',
                     ),
+                    onTap: () async {
+                      final picked = await showDatePicker(
+                        context: context,
+                        firstDate: DateTime(1900),
+                        lastDate: DateTime.now(),
+                        initialDate: DateTime(1990),
+                      );
+                      if (picked != null) {
+                        birthDate.text =
+                            '${picked.day.toString().padLeft(2, '0')}/${picked.month.toString().padLeft(2, '0')}/${picked.year}';
+                        setDialogState(() {});
+                      }
+                    },
                   ),
                   TextField(
                     controller: cpf,
@@ -1174,12 +1188,9 @@ class _TourismDepartureOperationPageState
                       labelText: 'CPF (opcional)',
                     ),
                   ),
-                  TextField(
+                  CountryPhoneField(
                     controller: phone,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(
-                      labelText: 'Contato (opcional)',
-                    ),
+                    labelText: 'Contato (opcional)',
                   ),
                 ],
               ),
