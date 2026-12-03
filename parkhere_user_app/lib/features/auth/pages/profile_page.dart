@@ -15,6 +15,7 @@ import '../models/auth_state.dart';
 import '../providers/auth_provider.dart';
 import 'login_page.dart';
 import '../../partner_management/pages/partner_shifts_page.dart';
+import '../../../core/widgets/form_input_formatters.dart';
 
 enum _MfaPreference { email, phone, authenticator }
 
@@ -341,13 +342,11 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  TextField(
+                  CountryPhoneField(
                     controller: controller,
                     enabled: !codeSent,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(
-                      labelText: 'Novo telefone',
-                    ),
+                    labelText: 'Novo telefone',
+                    required: true,
                   ),
                   if (codeSent) ...[
                     const SizedBox(height: 12),

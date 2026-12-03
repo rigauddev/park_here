@@ -45,6 +45,8 @@ class CountryPhoneField extends StatefulWidget {
   final String? errorText;
   final String? helperText;
   final String? Function(String?)? validator;
+  final bool isDense;
+  final bool enabled;
   final String initialCountryCode;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onCountryCodeChanged;
@@ -56,6 +58,8 @@ class CountryPhoneField extends StatefulWidget {
     this.errorText,
     this.helperText,
     this.validator,
+    this.isDense = false,
+    this.enabled = true,
     this.initialCountryCode = '+55',
     this.onCountryCodeChanged,
     this.onChanged,
@@ -85,6 +89,7 @@ class _CountryPhoneFieldState extends State<CountryPhoneField> {
 
   @override
   Widget build(BuildContext context) => TextFormField(
+    enabled: widget.enabled,
     controller: widget.controller,
     keyboardType: TextInputType.phone,
     inputFormatters: [
@@ -104,6 +109,7 @@ class _CountryPhoneFieldState extends State<CountryPhoneField> {
       labelText: widget.labelText,
       errorText: widget.errorText,
       helperText: widget.helperText,
+      isDense: widget.isDense,
       prefixIconConstraints: const BoxConstraints(minWidth: 94),
       prefixIcon: DropdownButtonHideUnderline(
         child: DropdownButton<({String name, String code, String flag})>(

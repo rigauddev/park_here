@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
 import '../../../core/widgets/api_feedback.dart';
+import '../../../core/widgets/form_input_formatters.dart';
 import 'tourism_operations_page.dart';
 import 'tourism_fleet_page.dart';
 import 'tourism_reservation_page.dart';
@@ -538,10 +539,22 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                             ),
                             TextField(
                               controller: fields[1],
+                              readOnly: true,
                               decoration: const InputDecoration(
                                 labelText: 'Data de nascimento',
                               ),
-                              keyboardType: TextInputType.datetime,
+                              onTap: () async {
+                                final picked = await showDatePicker(
+                                  context: context,
+                                  firstDate: DateTime(1900),
+                                  lastDate: DateTime.now(),
+                                  initialDate: DateTime(1990),
+                                );
+                                if (picked != null) {
+                                  fields[1].text =
+                                      '${picked.day.toString().padLeft(2, '0')}/${picked.month.toString().padLeft(2, '0')}/${picked.year}';
+                                }
+                              },
                             ),
                             TextField(
                               controller: fields[2],
@@ -550,14 +563,12 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                               ),
                               keyboardType: TextInputType.number,
                             ),
-                            TextField(
+                            CountryPhoneField(
                               controller: fields[3],
-                              keyboardType: TextInputType.phone,
-                              decoration: InputDecoration(
-                                labelText: index == 0
-                                    ? 'Contato do titular *'
-                                    : 'Contato (opcional)',
-                              ),
+                              labelText: index == 0
+                                  ? 'Contato do titular *'
+                                  : 'Contato (opcional)',
+                              required: index == 0,
                             ),
                           ],
                         ),

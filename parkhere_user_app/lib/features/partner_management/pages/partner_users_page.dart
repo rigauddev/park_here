@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/validators/form_validators.dart';
 import '../../../core/widgets/api_feedback.dart';
+import '../../../core/widgets/form_input_formatters.dart';
 import '../../../core/services/api_service.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../models/partner_operator_model.dart';
@@ -968,10 +969,10 @@ class _CreateOperatorDialogState extends ConsumerState<_CreateOperatorDialog> {
                   validator: FormValidators.email,
                 ),
                 const SizedBox(height: 10),
-                TextFormField(
+                CountryPhoneField(
                   controller: phoneController,
-                  decoration: const InputDecoration(labelText: 'Telefone'),
-                  keyboardType: TextInputType.phone,
+                  labelText: 'Telefone',
+                  required: true,
                   validator: FormValidators.phoneBr,
                 ),
                 const SizedBox(height: 10),

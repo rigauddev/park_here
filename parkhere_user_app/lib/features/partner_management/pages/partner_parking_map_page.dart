@@ -13,6 +13,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/i18n/app_localizations.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/widgets/api_feedback.dart';
+import '../../../core/widgets/form_input_formatters.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../models/partner_operational_models.dart';
 import '../providers/partner_operations_provider.dart';
@@ -957,7 +958,9 @@ class _FreeSlotReservationDialogState
 
   int get dailyDays {
     if (selectedDateRange == null) return 1;
-    final diff = selectedDateRange!.end.difference(selectedDateRange!.start).inDays;
+    final diff = selectedDateRange!.end
+        .difference(selectedDateRange!.start)
+        .inDays;
     return diff > 0 ? diff : 1;
   }
 
@@ -1002,7 +1005,8 @@ class _FreeSlotReservationDialogState
   Future<void> _selectDailyPeriod() async {
     final now = DateTime.now();
     final initialStart = selectedDateRange?.start ?? now;
-    final initialEnd = selectedDateRange?.end ?? now.add(const Duration(days: 1));
+    final initialEnd =
+        selectedDateRange?.end ?? now.add(const Duration(days: 1));
     final picked = await showDateRangePicker(
       context: context,
       useRootNavigator: true,
@@ -1073,8 +1077,8 @@ class _FreeSlotReservationDialogState
                           ),
                         )
                       : (foundCustomer != null
-                          ? const Icon(Icons.verified, color: Colors.green)
-                          : null),
+                            ? const Icon(Icons.verified, color: Colors.green)
+                            : null),
                 ),
               ),
               if (foundCustomer != null)
@@ -1102,7 +1106,9 @@ class _FreeSlotReservationDialogState
                               ),
                             ),
                             if (foundCustomer!['vehicle_model'] != null &&
-                                foundCustomer!['vehicle_model'].toString().isNotEmpty)
+                                foundCustomer!['vehicle_model']
+                                    .toString()
+                                    .isNotEmpty)
                               Text(
                                 'Veículo: ${foundCustomer!['vehicle_model']}',
                                 style: const TextStyle(fontSize: 12),
@@ -1113,14 +1119,11 @@ class _FreeSlotReservationDialogState
                     ],
                   ),
                 ),
-              TextField(
+              CountryPhoneField(
                 controller: ownerPhoneController,
+                labelText: 'Telefone do proprietário com DDD',
                 enabled: !isSubmitting && createdReservationId == null,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(
-                  labelText: 'Telefone do proprietário com DDD',
-                  prefixIcon: Icon(Icons.phone),
-                ),
+                required: true,
               ),
               Align(
                 alignment: Alignment.centerRight,
@@ -1147,7 +1150,9 @@ class _FreeSlotReservationDialogState
                     await launchUrl(uri, mode: LaunchMode.externalApplication);
                   },
                   icon: const Icon(Icons.share),
-                  label: const Text('Enviar comprovante e links das lojas via WhatsApp'),
+                  label: const Text(
+                    'Enviar comprovante e links das lojas via WhatsApp',
+                  ),
                 ),
               ),
               SwitchListTile(
@@ -1263,22 +1268,34 @@ class _FreeSlotReservationDialogState
                   ),
                   const SizedBox(height: 8),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
                     decoration: BoxDecoration(
                       color: AppTheme.softCyan.withValues(alpha: 0.25),
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppTheme.primary.withValues(alpha: 0.3)),
+                      border: Border.all(
+                        color: AppTheme.primary.withValues(alpha: 0.3),
+                      ),
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.calendar_today, size: 18, color: AppTheme.primary),
+                        const Icon(
+                          Icons.calendar_today,
+                          size: 18,
+                          color: AppTheme.primary,
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             selectedDateRange == null
                                 ? 'Período padrão: 1 diária selecionada'
                                 : '${DateFormat("dd/MM/yyyy").format(selectedDateRange!.start)} até ${DateFormat("dd/MM/yyyy").format(selectedDateRange!.end)} ($dailyDays ${dailyDays == 1 ? "dia" : "dias"} selecionados)',
-                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
                           ),
                         ),
                       ],
@@ -1289,7 +1306,9 @@ class _FreeSlotReservationDialogState
                 _OperationalPricePreview(
                   plan: pricingPlan,
                   pricing: widget.pricing,
-                  days: pricingPlan == _OperationalPricingPlan.daily ? dailyDays : 1,
+                  days: pricingPlan == _OperationalPricingPlan.daily
+                      ? dailyDays
+                      : 1,
                 ),
                 const SizedBox(height: 12),
                 SegmentedButton<_OperationalPayTiming>(
@@ -1395,22 +1414,34 @@ class _FreeSlotReservationDialogState
                   ),
                   const SizedBox(height: 8),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
                     decoration: BoxDecoration(
                       color: AppTheme.softCyan.withValues(alpha: 0.25),
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppTheme.primary.withValues(alpha: 0.3)),
+                      border: Border.all(
+                        color: AppTheme.primary.withValues(alpha: 0.3),
+                      ),
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.calendar_today, size: 18, color: AppTheme.primary),
+                        const Icon(
+                          Icons.calendar_today,
+                          size: 18,
+                          color: AppTheme.primary,
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             selectedDateRange == null
                                 ? 'Período padrão: 1 diária selecionada'
                                 : '${DateFormat("dd/MM/yyyy").format(selectedDateRange!.start)} até ${DateFormat("dd/MM/yyyy").format(selectedDateRange!.end)} ($dailyDays ${dailyDays == 1 ? "dia" : "dias"} selecionados)',
-                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
                           ),
                         ),
                       ],
@@ -1421,7 +1452,9 @@ class _FreeSlotReservationDialogState
                 _OperationalPricePreview(
                   plan: pricingPlan,
                   pricing: widget.pricing,
-                  days: pricingPlan == _OperationalPricingPlan.daily ? dailyDays : 1,
+                  days: pricingPlan == _OperationalPricingPlan.daily
+                      ? dailyDays
+                      : 1,
                 ),
               ],
               if (mode == _OperationalReservationMode.paidReservation &&
@@ -1630,7 +1663,9 @@ class _FreeSlotReservationDialogState
               durationHours: pricingPlan == _OperationalPricingPlan.daily
                   ? dailyDays * 24
                   : 1,
-              arrivalEstimateAt: (pricingPlan == _OperationalPricingPlan.daily && selectedDateRange != null)
+              arrivalEstimateAt:
+                  (pricingPlan == _OperationalPricingPlan.daily &&
+                      selectedDateRange != null)
                   ? selectedDateRange!.start
                   : (arrivalNow ? DateTime.now() : _arrivalDateTime()),
               arrivalNow: arrivalNow,
@@ -1740,7 +1775,8 @@ class _OperationalPricePreview extends StatelessWidget {
       text = 'Não configurado para este tipo de vaga';
     } else if (plan == _OperationalPricingPlan.daily && days > 1) {
       final total = value * days;
-      text = 'R\$ ${total.toStringAsFixed(2)} ($days diárias x R\$ ${value.toStringAsFixed(2)})';
+      text =
+          'R\$ ${total.toStringAsFixed(2)} ($days diárias x R\$ ${value.toStringAsFixed(2)})';
     } else {
       text = 'R\$ ${value.toStringAsFixed(2)}';
     }
