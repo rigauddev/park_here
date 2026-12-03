@@ -40,3 +40,17 @@ necessário gerar `flutter build web --release`, copiar `build/web` para o
 container web/Caddy e recriar o serviço. Para APK, gerar `flutter build apk
 --release` usando as mesmas variáveis de API da homologação. Validar a tela em
 desktop e em uma largura de telefone antes do deploy.
+
+## Referências aprovadas
+
+- Layout responsivo: `docs/branding/servicehub-login-preview.png` e a
+  referência desktop/mobile `exec-d94881bf-55eb-4ac7-99a4-5b0c14d4a131.png`.
+- Identidade oficial: `assets/branding/servicehub_icon_transparent.svg`.
+- O redesign é exclusivamente visual: autenticação, validações, recuperação de
+  senha, criação de conta, estados de carregamento, erros e navegação devem ser
+  preservados.
+- O seletor Cliente/Parceiro permanece dentro do cartão; não criar rotas de
+  autenticação duplicadas.
+- O template visual reutilizável foi registrado como
+  `$artifact-template-servicehub-login-responsive` para futuras variações sem
+  perder a composição aprovada.
