@@ -66,6 +66,7 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
   final mapController = MapController();
   final parkingSearchController = TextEditingController();
   LatLng? userLocation;
+  bool _mapReady = false;
 
   @override
   void initState() {
@@ -111,7 +112,7 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
       // O mapa abre sempre na posição real do usuário, sem centralização
       // implícita em Valença ou em outra cidade do seed.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) mapController.move(userLocation!, 14);
+        if (mounted && _mapReady) mapController.move(userLocation!, 14);
       });
     } catch (_) {
       // Sem localização, não invente a cidade de Valença: o usuário pode
@@ -1269,6 +1270,13 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
                 options: MapOptions(
                   initialCenter: userLocation ?? _brazilCenter,
                   initialZoom: 14,
+                  onMapReady: () {
+                    _mapReady = true;
+                    final position = userLocation;
+                    if (position != null) {
+                      mapController.move(position, 14);
+                    }
+                  },
                   interactionOptions: const InteractionOptions(
                     flags: InteractiveFlag.all,
                   ),

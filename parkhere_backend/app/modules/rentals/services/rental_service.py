@@ -1676,6 +1676,14 @@ class RentalService:
     async def checkout(db, data, current_user):
         if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN}:
             raise HTTPException(status_code=403, detail="O checkout da locação deve ser realizado pela equipe da locadora")
+        if len(data.photos) != 5:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "A vistoria de devolução exige cinco fotos do veículo: "
+                    "laterais, frente, fundo e painel interno"
+                ),
+            )
         reservation = await RentalService.get_reservation(db, data.reservation_id, current_user)
         if reservation.status != "checked_in": raise HTTPException(status_code=409, detail="Check-in da locação ainda não foi realizado")
         row = RentalCheckout(reservation_id=reservation.id, timestamp=datetime.now(timezone.utc), km=data.km, photos=data.photos, items=data.items, notes=data.notes, damage_fine=data.damage_fine)

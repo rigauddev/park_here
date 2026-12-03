@@ -205,6 +205,16 @@ async def seed_homologation_valenca():
         db.add(tourism_tenant)
         await db.flush()
 
+        tourism_demo_tenant = Tenant(
+            name="Morro Experience Turismo",
+            cnpj="88999000000129",
+            email="gestor.turismo2@servicehub.test",
+            plan=PlanEnum.PRO,
+            status=TenantStatusEnum.ACTIVE,
+        )
+        db.add(tourism_demo_tenant)
+        await db.flush()
+
         # O lava-jato é um parceiro próprio do hub. A lavagem opcional do
         # estacionamento continua existindo como serviço adicional, mas não
         # substitui a unidade e a equipe independentes deste módulo.
@@ -333,6 +343,18 @@ async def seed_homologation_valenca():
             phone="75999990401", phone_verified=True, email_verified=True,
             role=UserRoleEnum.OPERATOR, permissions=json.dumps(DEFAULT_OPERATOR_PERMISSIONS),
         )
+        tourism_demo_manager = User(
+            tenant_id=tourism_demo_tenant.id, name="Gestor Morro Experience", firt_name="Gestor",
+            email="gestor.turismo2@servicehub.test", password_hash=hash_password("123456"),
+            phone="75999990410", phone_verified=True, email_verified=True,
+            role=UserRoleEnum.PARTNER_MANAGER,
+        )
+        tourism_demo_operator = User(
+            tenant_id=tourism_demo_tenant.id, name="Operador Morro Experience", firt_name="Operador",
+            email="operador.turismo2@servicehub.test", password_hash=hash_password("123456"),
+            phone="75999990411", phone_verified=True, email_verified=True,
+            role=UserRoleEnum.OPERATOR, permissions=json.dumps(DEFAULT_OPERATOR_PERMISSIONS),
+        )
         car_wash_manager = User(
             tenant_id=car_wash_tenant.id, name="Gestor ServiceHub Lava-Jato", firt_name="Gestor",
             email="gestor.lavajato@servicehub.test", password_hash=hash_password("123456"),
@@ -352,7 +374,8 @@ async def seed_homologation_valenca():
                     hybrid_manager, *hybrid_operators, cotia_manager, cotia_operator, cotia_operator_2,
                     sports_manager, sports_operator, sports_operator_2, tourism_manager,
                     tourism_owner,
-                    tourism_operator, car_wash_manager, *car_wash_operators, *customers])
+                    tourism_operator, tourism_demo_manager, tourism_demo_operator,
+                    car_wash_manager, *car_wash_operators, *customers])
         await db.flush()
 
         parking = Parking(
@@ -590,6 +613,14 @@ async def seed_homologation_valenca():
             approval_status="approved",
         ))
         db.add(PartnerProfile(
+            tenant_id=tourism_demo_tenant.id, service_type="tourism_company",
+            company_name="Morro Experience Turismo", cnpj=tourism_demo_tenant.cnpj,
+            document_type="cnpj", document_number=tourism_demo_tenant.cnpj,
+            registration_status="active", responsible_name=tourism_demo_manager.name,
+            city="Valença", latitude=-13.361100, longitude=-39.065700,
+            approval_status="approved",
+        ))
+        db.add(PartnerProfile(
             tenant_id=car_wash_tenant.id, service_type="car_wash",
             company_name="ServiceHub Lava-Jato Valença", cnpj=car_wash_tenant.cnpj,
             document_type="cnpj", document_number=car_wash_tenant.cnpj,
@@ -616,6 +647,25 @@ async def seed_homologation_valenca():
             operator_id=tourism_operator.id,
             service_type="tourism_company",
             service_unit_id=tourism_unit.id,
+        ))
+        tourism_demo_unit = TourismUnit(
+            tenant_id=tourism_demo_tenant.id, name="Morro Experience Turismo",
+            unit_kind="matrix", responsible_name=tourism_demo_manager.name,
+            document_type="cnpj", document_number=tourism_demo_tenant.cnpj,
+            address="R. Des. Amâncio de Souza, 709 - Valença - BA, 45400-000",
+            street="R. Des. Amâncio de Souza", number="709", neighborhood="Centro",
+            postal_code="45400-000", city="Valença", latitude=-13.361100,
+            longitude=-39.065700, description="Agência de turismo e experiências.",
+            whatsapp_phone="557599990410", accepts_affiliates=True,
+            affiliate_commission_type="percentage", affiliate_commission_value=10,
+            operator_commission_type="percentage", operator_commission_value=5,
+        )
+        db.add(tourism_demo_unit)
+        await db.flush()
+        db.add(OperatorServiceAssignment(
+            operator_id=tourism_demo_operator.id,
+            service_type="tourism_company",
+            service_unit_id=tourism_demo_unit.id,
         ))
         tourism_boat = TourismFleetItem(
             tenant_id=tourism_tenant.id, unit_id=tourism_unit.id,
@@ -1410,7 +1460,8 @@ async def seed_homologation_valenca():
         # módulos pagos liberados, para que o QA consiga percorrer o fluxo
         # inteiro sem depender de aprovação manual de entitlement.
         homologation_tenants = [
-            tenant.id, rental_tenant.id, hybrid_tenant.id, cotia_tenant.id, sports_tenant.id, tourism_tenant.id, car_wash_tenant.id,
+            tenant.id, rental_tenant.id, hybrid_tenant.id, cotia_tenant.id, sports_tenant.id,
+            tourism_tenant.id, tourism_demo_tenant.id, car_wash_tenant.id,
             *(guide_tenant.id for guide_tenant in guide_tenants),
             *(affiliate_tenant.id for affiliate_tenant in affiliate_tenants),
         ]

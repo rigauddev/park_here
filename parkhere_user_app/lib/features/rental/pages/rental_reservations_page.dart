@@ -360,6 +360,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     required bool staffCapture,
   }) async {
     XFile? face;
+    var useFrontCamera = true;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
@@ -403,6 +404,9 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                 onPressed: () async {
                   final captured = await ImagePicker().pickImage(
                     source: ImageSource.camera,
+                    preferredCameraDevice: useFrontCamera
+                        ? CameraDevice.front
+                        : CameraDevice.rear,
                     imageQuality: 85,
                     maxWidth: 1280,
                   );
@@ -412,6 +416,21 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                 },
                 icon: const Icon(Icons.camera_alt_outlined),
                 label: Text(face == null ? 'Abrir câmera' : 'Refazer foto'),
+              ),
+              TextButton.icon(
+                onPressed: () => setDialogState(
+                  () => useFrontCamera = !useFrontCamera,
+                ),
+                icon: Icon(
+                  useFrontCamera
+                      ? Icons.camera_rear_outlined
+                      : Icons.camera_front_outlined,
+                ),
+                label: Text(
+                  useFrontCamera
+                      ? 'Usar câmera traseira'
+                      : 'Usar câmera frontal',
+                ),
               ),
             ],
           ),
@@ -509,56 +528,57 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(labelText: 'Quilometragem'),
                 ),
-                if (!checkout) ...[
-                  const SizedBox(height: 14),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'Etapa 1 · vistoria do veículo (5 fotos obrigatórias)',
-                      style: Theme.of(context).textTheme.titleSmall,
+                const SizedBox(height: 14),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    checkout
+                        ? 'Vistoria de devolução · 5 fotos obrigatórias'
+                        : 'Etapa 1 · vistoria de retirada (5 fotos obrigatórias)',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                for (var index = 0; index < photoLabels.length; index++)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: photos[index] != null
+                        ? ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: Image.memory(
+                              _previewBytes[photos[index]!.path] ??
+                                  Uint8List(0),
+                              width: 48,
+                              height: 38,
+                              fit: BoxFit.cover,
+                            ),
+                          )
+                        : CircleAvatar(
+                            radius: 18,
+                            child: Text('${index + 1}'),
+                          ),
+                    title: Text(photoLabels[index]),
+                    trailing: IconButton(
+                      icon: Icon(
+                        photos[index] != null
+                            ? Icons.check_circle
+                            : Icons.camera_alt_outlined,
+                      ),
+                      onPressed: () async {
+                        final file = await ImagePicker().pickImage(
+                          source: ImageSource.camera,
+                          preferredCameraDevice: CameraDevice.rear,
+                          imageQuality: 70,
+                          maxWidth: 1280,
+                        );
+                        if (file == null) return;
+                        photos[index] = file;
+                        _previewBytes[file.path] = await file.readAsBytes();
+                        setDialogState(() {});
+                      },
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  for (var index = 0; index < photoLabels.length; index++)
-                    ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: photos[index] != null
-                          ? ClipRRect(
-                              borderRadius: BorderRadius.circular(6),
-                              child: Image.memory(
-                                _previewBytes[photos[index]!.path] ??
-                                    Uint8List(0),
-                                width: 48,
-                                height: 38,
-                                fit: BoxFit.cover,
-                              ),
-                            )
-                          : CircleAvatar(
-                              radius: 18,
-                              child: Text('${index + 1}'),
-                            ),
-                      title: Text(photoLabels[index]),
-                      trailing: IconButton(
-                        icon: Icon(
-                          photos[index] != null
-                              ? Icons.check_circle
-                              : Icons.camera_alt_outlined,
-                        ),
-                        onPressed: () async {
-                          final file = await ImagePicker().pickImage(
-                            source: ImageSource.camera,
-                            imageQuality: 70,
-                            maxWidth: 1280,
-                          );
-                          if (file == null) return;
-                          photos[index] = file;
-                          _previewBytes[file.path] = await file.readAsBytes();
-                          setDialogState(() {});
-                        },
-                      ),
-                    ),
-                ],
                 TextField(
                   controller: notes,
                   maxLines: 3,

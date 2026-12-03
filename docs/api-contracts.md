@@ -281,7 +281,10 @@ estornar; o app nunca libera uma reserva apenas porque retornou da maquininha.
   nesses módulos; a rota legada de estacionamento não é chamada para eles.
 - `POST /rentals/checkin` é exclusivo da equipe da locadora e exige quilometragem
   e exatamente cinco fotos de vistoria (lateral esquerda, lateral direita,
-  frente, fundo e painel interno). O checkout também é restrito à equipe.
+  frente, fundo e painel interno). O checkout também é restrito à equipe e
+  exige as mesmas cinco fotos, sem selfie; a selfie do condutor continua
+  exclusiva da retirada. Após o checkout a API coloca o veículo em
+  `inspection`, exigindo a conferência/limpeza antes de voltar a `available`.
 - Manutenções de veículos com custo geram automaticamente uma saída no livro
   financeiro com `service_type=vehicle_rental` e `service_unit_id` da locadora;
   o registro detalhado da manutenção continua sendo a fonte de peças, revisão
