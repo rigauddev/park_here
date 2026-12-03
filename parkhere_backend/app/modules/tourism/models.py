@@ -45,6 +45,12 @@ class TourismOffer(BaseModel):
     offer_type = Column(String(40), nullable=False, default="passeio")
     description = Column(Text, nullable=True)
     price = Column(Float, nullable=False, default=0)
+    # Oferta própria é executada pela agência; oferta parceira é vendida pela
+    # agência e executada por um terceiro. Os valores são copiados para cada
+    # reserva para que alterações futuras não reescrevam o histórico.
+    provider_type = Column(String(20), nullable=False, default="own")
+    provider_name = Column(String(160), nullable=True)
+    agency_commission_per_person = Column(Float, nullable=False, default=0)
     duration_minutes = Column(Integer, nullable=True)
     capacity_per_day = Column(Integer, nullable=False, default=1)
     photos = Column(Text, nullable=True)
@@ -114,6 +120,8 @@ class TourismReservation(BaseModel):
     affiliate_code = Column(String(40), nullable=True, index=True)
     affiliate_commission_amount = Column(Float, nullable=False, default=0)
     operator_commission_amount = Column(Float, nullable=False, default=0)
+    provider_payout_amount = Column(Float, nullable=False, default=0)
+    agency_commission_amount = Column(Float, nullable=False, default=0)
 
     @property
     def answers_dict(self):

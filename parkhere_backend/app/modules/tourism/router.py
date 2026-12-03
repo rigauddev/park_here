@@ -73,6 +73,9 @@ class OfferCreate(BaseModel):
     offer_type: str = Field(default="passeio", min_length=2, max_length=40)
     description: str | None = None
     price: float = Field(default=0, ge=0)
+    provider_type: str = Field(default="own", pattern=r"^(own|partner)$")
+    provider_name: str | None = Field(default=None, max_length=160)
+    agency_commission_per_person: float | None = Field(default=None, ge=0)
     duration_minutes: int | None = Field(default=None, ge=1)
     # When transports are selected, capacity is derived from their passenger
     # capacities. The field remains optional for walking/self-guided offers.
@@ -287,6 +290,8 @@ def _offer_payload(row: TourismOffer) -> dict:
         fleet_ids = [row.fleet_id]
     return {"id": row.id, "unit_id": row.unit_id, "name": row.name, "offer_type": row.offer_type,
             "description": row.description, "price": row.price,
+            "provider_type": row.provider_type or "own", "provider_name": row.provider_name,
+            "agency_commission_per_person": row.agency_commission_per_person or 0,
             "duration_minutes": row.duration_minutes,
             "capacity_per_day": row.capacity_per_day, "photos": photos,
             "questionnaire": questionnaire, "itinerary": itinerary,
@@ -489,6 +494,8 @@ def _reservation_payload(
             "affiliate_code": row.affiliate_code,
             "affiliate_commission_amount": row.affiliate_commission_amount,
             "operator_commission_amount": row.operator_commission_amount,
+            "provider_payout_amount": row.provider_payout_amount,
+            "agency_commission_amount": row.agency_commission_amount,
             "passengers": passengers,
             "checkin_at": row.checkin_at.isoformat() if row.checkin_at else None,
             "customer_name": customer.name if customer else None,
@@ -873,6 +880,14 @@ async def create_offer(data: OfferCreate, db: AsyncSession = Depends(get_db), cu
         raise HTTPException(status_code=403, detail="Somente o gestor pode cadastrar passeios")
     if data.reservation_fee_mode == "percentage" and data.reservation_fee_value > 100:
         raise HTTPException(status_code=422, detail="A taxa percentual não pode exceder 100%")
+    provider_name = (data.provider_name or "").strip() or None
+    if data.provider_type == "partner" and not provider_name:
+        raise HTTPException(status_code=422, detail="Informe o parceiro que executará o passeio")
+    if data.provider_type == "partner" and data.agency_commission_per_person is None:
+        raise HTTPException(status_code=422, detail="Informe a comissão da agência por pessoa")
+    agency_commission = data.price if data.provider_type == "own" else (data.agency_commission_per_person or 0)
+    if agency_commission > data.price:
+        raise HTTPException(status_code=422, detail="A comissão da agência não pode superar o preço do passeio")
     fleet_ids = list(dict.fromkeys([*data.fleet_ids, *([data.fleet_id] if data.fleet_id else [])]))
     if fleet_ids:
         matching_rows = list((await db.scalars(select(TourismFleetItem).where(
@@ -885,7 +900,9 @@ async def create_offer(data: OfferCreate, db: AsyncSession = Depends(get_db), cu
         # manually typed capacity from exceeding the actual fleet allocation.
         derived_capacity = sum(max(0, int(item.passenger_capacity or 0)) for item in matching_rows)
     else:
-        derived_capacity = data.capacity_per_day or 1
+        if data.capacity_per_day is None:
+            raise HTTPException(status_code=422, detail="Informe a quantidade de vagas quando não houver transporte")
+        derived_capacity = data.capacity_per_day
     itinerary = []
     for index, item in enumerate(data.itinerary, start=1):
         label = str(item.get("label") or "").strip() if isinstance(item, dict) else ""
@@ -896,7 +913,9 @@ async def create_offer(data: OfferCreate, db: AsyncSession = Depends(get_db), cu
             "estimated_minutes": max(0, int(item.get("estimated_minutes") or 0)),
         })
     row = TourismOffer(unit_id=unit.id, name=data.name.strip(), offer_type=data.offer_type.strip(), description=data.description,
-                       price=data.price, duration_minutes=data.duration_minutes,
+                       price=data.price, provider_type=data.provider_type, provider_name=provider_name,
+                       agency_commission_per_person=agency_commission,
+                       duration_minutes=data.duration_minutes,
                        capacity_per_day=max(1, derived_capacity), photos=json.dumps(data.photos),
                        questionnaire=json.dumps(data.questionnaire), itinerary=json.dumps(itinerary),
                        boarding_instructions=(data.boarding_instructions or "").strip() or None,
@@ -946,6 +965,9 @@ async def clone_offer(
         offer_type=source.offer_type,
         description=source.description,
         price=source.price,
+        provider_type=source.provider_type,
+        provider_name=source.provider_name,
+        agency_commission_per_person=source.agency_commission_per_person,
         duration_minutes=source.duration_minutes,
         capacity_per_day=max(1, capacity),
         photos=source.photos,
@@ -1502,6 +1524,8 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
     operator_value = unit.operator_commission_value
     affiliate_amount = affiliate_value if unit.affiliate_commission_type == "fixed" else commission_base * affiliate_value / 100
     operator_amount = operator_value if unit.operator_commission_type == "fixed" else commission_base * operator_value / 100
+    agency_amount = round((offer.agency_commission_per_person or 0) * data.party_size, 2)
+    provider_amount = round(max(0, agreed_amount - agency_amount), 2)
     row = TourismReservation(tenant_id=unit.tenant_id, unit_id=unit.id, offer_id=offer.id,
         customer_user_id=customer_id, seller_id=current_user.id if is_staff else None, scheduled_date=scheduled_date, departure_id=departure.id if departure else None, party_size=data.party_size,
         answers=json.dumps(answers), status=initial_status,
@@ -1512,6 +1536,8 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
         fleet_id=departure.fleet_id if departure else offer.fleet_id,
         affiliate_code=data.affiliate_code, affiliate_commission_amount=affiliate_amount if data.affiliate_code else 0,
         operator_commission_amount=operator_amount if is_staff else 0)
+    row.provider_payout_amount = provider_amount
+    row.agency_commission_amount = agency_amount
     db.add(row)
     await db.flush()
     participant_rows = [TourismReservationParticipant(
@@ -1753,14 +1779,24 @@ async def update_reservation_amount(
         raise HTTPException(status_code=404, detail="Passeio não encontrado")
     list_price = round((offer.price or 0) * reservation.party_size, 2)
     floor = round(list_price * (1 - (offer.max_discount_percent or 0) / 100), 2)
-    if current_user.role != UserRoleEnum.SUPER_ADMIN and not (floor <= data.amount <= list_price):
+    if current_user.role != UserRoleEnum.SUPER_ADMIN and data.amount < floor:
         raise HTTPException(
             status_code=422,
-            detail=f"O valor deve ficar entre R$ {floor:.2f} e R$ {list_price:.2f} para este passeio",
+            detail=f"O valor não pode ficar abaixo de R$ {floor:.2f} para este passeio",
         )
     reservation.agreed_amount = round(data.amount, 2)
+    # Recalcula a divisão mantendo a comissão por pessoa configurada no
+    # passeio. A tarifa do parceiro não muda quando o operador concede um
+    # acréscimo; o excedente permanece com a agência.
+    agency_per_person = offer.agency_commission_per_person or 0
+    provider_per_person = 0 if (offer.provider_type or "own") == "own" else max(0, (offer.price or 0) - agency_per_person)
+    reservation.provider_payout_amount = round(min(reservation.agreed_amount, provider_per_person * reservation.party_size), 2)
+    reservation.agency_commission_amount = round(max(0, reservation.agreed_amount - reservation.provider_payout_amount), 2)
     await db.commit(); await db.refresh(reservation)
-    return {"reservation_number": reservation.reservation_number, "agreed_amount": reservation.agreed_amount, "max_discount_percent": offer.max_discount_percent}
+    return {"reservation_number": reservation.reservation_number, "agreed_amount": reservation.agreed_amount,
+            "provider_payout_amount": reservation.provider_payout_amount,
+            "agency_commission_amount": reservation.agency_commission_amount,
+            "max_discount_percent": offer.max_discount_percent}
 
 
 @router.post("/reservations/{reservation_id}/payment-intents", status_code=201)
@@ -1948,13 +1984,16 @@ async def commissions_report(
     rows = (await db.scalars(stmt.order_by(TourismReservation.scheduled_date.desc()))).all()
     return {
         "total_reservations": len(rows),
-        "company_total": sum(max(0, (row.agreed_amount or 0) - (row.affiliate_commission_amount or 0) - (row.operator_commission_amount or 0)) for row in rows),
+        "company_total": sum(max(0, (row.agency_commission_amount or 0) - (row.affiliate_commission_amount or 0) - (row.operator_commission_amount or 0)) for row in rows),
+        "provider_total": sum(row.provider_payout_amount or 0 for row in rows),
         "affiliate_total": sum(row.affiliate_commission_amount or 0 for row in rows),
         "operator_total": sum(row.operator_commission_amount or 0 for row in rows),
         "items": [{"seller_name": sellers.get(row.seller_id), "reservation_number": row.reservation_number, "scheduled_date": row.scheduled_date.isoformat(),
                    "amount": row.agreed_amount, "affiliate_code": row.affiliate_code,
                    "affiliate_commission": row.affiliate_commission_amount,
-                   "operator_commission": row.operator_commission_amount} for row in rows],
+                   "operator_commission": row.operator_commission_amount,
+                   "provider_payout": row.provider_payout_amount,
+                   "agency_commission": row.agency_commission_amount} for row in rows],
     }
 
 
