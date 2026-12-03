@@ -609,8 +609,10 @@ class _ServiceHubHero extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _ServiceHubBrand(scale: 2.15),
-        const SizedBox(height: 26),
+        // Keep the brand panel compact enough to coexist with the login card
+        // on the smallest desktop breakpoint (around 980–1200 px).
+        _ServiceHubBrand(scale: 1.45),
+        const SizedBox(height: 18),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
