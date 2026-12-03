@@ -83,6 +83,7 @@ flutter:
     - .env
     - assets/branding/logo_rigaud_tech.png
     - assets/branding/logo_rigaud_tech_clean.png
+    - assets/branding/background_login.jpeg
     - assets/branding/servicehub_logo_concept.svg
     - assets/branding/servicehub_logo_service_blue.svg
     - assets/branding/servicehub_logo_service_white.svg

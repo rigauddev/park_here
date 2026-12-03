@@ -8,7 +8,6 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models/auth_state.dart';
 import '../providers/auth_provider.dart';
 import '../../../core/i18n/app_language.dart';
-import '../../../core/i18n/app_localizations.dart';
 import 'forgot_password_page.dart';
 import 'register_page.dart';
 import 'admin_login_page.dart';
@@ -16,6 +15,54 @@ import 'admin_login_page.dart';
 enum LoginLanguage { ptBr, en }
 
 enum LoginMode { customer, partner }
+
+const _loginMapBackgroundAsset = 'assets/branding/background_login.jpeg';
+const _loginMapBackgroundOpacity = 0.55;
+
+class _LoginMapAnchors {
+  const _LoginMapAnchors({
+    required this.isMobile,
+    required this.hub,
+    required this.parking,
+    required this.vehicle,
+    required this.tourism,
+    required this.courts,
+  });
+
+  final bool isMobile;
+  final Offset hub;
+  final Offset parking;
+  final Offset vehicle;
+  final Offset tourism;
+  final Offset courts;
+
+  factory _LoginMapAnchors.fromSize(Size size) {
+    final isMobile = size.width < 980;
+    return _LoginMapAnchors(
+      isMobile: isMobile,
+      hub: Offset(
+        size.width * (isMobile ? 0.50 : 0.77),
+        size.height * (isMobile ? 0.18 : 0.52),
+      ),
+      parking: Offset(
+        size.width * (isMobile ? 0.12 : 0.10),
+        size.height * (isMobile ? 0.16 : 0.29),
+      ),
+      vehicle: Offset(
+        size.width * (isMobile ? 0.88 : 0.90),
+        size.height * (isMobile ? 0.16 : 0.34),
+      ),
+      tourism: Offset(
+        size.width * (isMobile ? 0.12 : 0.10),
+        size.height * (isMobile ? 0.86 : 0.79),
+      ),
+      courts: Offset(
+        size.width * (isMobile ? 0.88 : 0.90),
+        size.height * (isMobile ? 0.86 : 0.79),
+      ),
+    );
+  }
+}
 
 /// Entrada administrativa exposta apenas em builds internos/homologação.
 const _showAdminEntry = bool.fromEnvironment(
@@ -43,10 +90,16 @@ class _LoginPageState extends ConsumerState<LoginPage>
   String? loginError;
   late final AnimationController _backgroundAnimation = AnimationController(
     vsync: this,
-    duration: const Duration(seconds: 8),
-  )..repeat();
+    duration: const Duration(milliseconds: 560),
+  );
 
   bool get isPortuguese => language == LoginLanguage.ptBr;
+
+  @override
+  void initState() {
+    super.initState();
+    _backgroundAnimation.value = 1;
+  }
 
   @override
   void dispose() {
@@ -73,41 +126,72 @@ class _LoginPageState extends ConsumerState<LoginPage>
 
     return Scaffold(
       resizeToAvoidBottomInset: false,
-      body: AnimatedContainer(
-        duration: const Duration(milliseconds: 450),
-        curve: Curves.easeOutCubic,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: loginMode == LoginMode.customer
-                ? const [
-                    Color(0xFF061A3C),
-                    Color(0xFF0B2D61),
-                    Color(0xFF1677FF),
-                  ]
-                : const [
-                    Color(0xFF071633),
-                    Color(0xFF123A70),
-                    Color(0xFF19AFC8),
-                  ],
-          ),
-        ),
+      body: Container(
         child: Stack(
           children: [
             Positioned.fill(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 450),
-                child: AnimatedBuilder(
-                  animation: _backgroundAnimation,
-                  builder: (context, _) => CustomPaint(
-                    key: ValueKey(loginMode),
-                    painter: _LoginBackgroundPainter(
-                      loginMode,
-                      progress: _backgroundAnimation.value,
+              child: DecoratedBox(
+                decoration: const BoxDecoration(
+                  gradient: RadialGradient(
+                    center: Alignment(0.18, 0.22),
+                    radius: 1.15,
+                    colors: [
+                      Color(0xFF0B355A),
+                      Color(0xFF04162D),
+                      Color(0xFF031126),
+                    ],
+                    stops: [0, 0.55, 1],
+                  ),
+                ),
+              ),
+            ),
+            Positioned.fill(
+              child: Opacity(
+                opacity: _loginMapBackgroundOpacity,
+                child: Image.asset(_loginMapBackgroundAsset, fit: BoxFit.cover),
+              ),
+            ),
+            const Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [
+                        Color(0x99020D1B),
+                        Color(0x55020D1B),
+                        Color(0x12020D1B),
+                      ],
+                      stops: [0, 0.55, 1],
                     ),
                   ),
                 ),
+              ),
+            ),
+            Positioned.fill(
+              child: SizedBox.expand(
+                child: CustomPaint(painter: _LoginBackgroundPainter(loginMode)),
+              ),
+            ),
+            Positioned.fill(
+              child: IgnorePointer(
+                child: AnimatedBuilder(
+                  animation: _backgroundAnimation,
+                  builder: (context, _) => SizedBox.expand(
+                    child: CustomPaint(
+                      painter: _ModeGlowPainter(
+                        loginMode,
+                        progress: _backgroundAnimation.value,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const Positioned.fill(
+              child: IgnorePointer(
+                child: CustomPaint(painter: _BrandHaloPainter()),
               ),
             ),
             SafeArea(
@@ -165,9 +249,19 @@ class _LoginPageState extends ConsumerState<LoginPage>
                   }
                   return Align(
                     alignment: Alignment.centerLeft,
-                    child: Padding(
-                      padding: const EdgeInsets.only(left: 48, right: 500),
-                      child: _ServiceHubHero(isPortuguese: isPortuguese),
+                    child: SizedBox(
+                      // Reserve a real column for the brand panel.  The old
+                      // unconstrained padding allowed the hero to paint
+                      // underneath the form at desktop widths.
+                      width: constraints.maxWidth * 0.30,
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 34, right: 12),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: _ServiceHubHero(isPortuguese: isPortuguese),
+                        ),
+                      ),
                     ),
                   );
                 },
@@ -176,291 +270,354 @@ class _LoginPageState extends ConsumerState<LoginPage>
             LayoutBuilder(
               builder: (context, constraints) {
                 final isWide = constraints.maxWidth >= 980;
-                return Align(
-                  // The login card is centered in the usable content area,
-                  // leaving the brand panel visible without pinning the card
-                  // to the browser edge.
-                  alignment: isWide
-                      ? const Alignment(0.30, 0)
-                      : Alignment.center,
-                  child: Padding(
-                    padding: EdgeInsets.zero,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 390),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.95),
-                            borderRadius: BorderRadius.circular(24),
-                            boxShadow: const [
-                              BoxShadow(
-                                blurRadius: 28,
-                                offset: Offset(0, 14),
-                                color: Color(0x33000000),
-                              ),
-                            ],
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(22, 18, 22, 16),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const _ServiceHubBrand(onLight: true),
-                                const SizedBox(height: 4),
-                                Text(
-                                  context.strings.loginTagline,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    color: Color(0xFF55708F),
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                                if (!isMfaStep) ...[
-                                  const SizedBox(height: 10),
-                                  _AccessModeSelector(
-                                    loginMode: displayedLoginMode,
-                                    isPortuguese: isPortuguese,
-                                    enabled: true,
-                                    onChanged: (mode) {
-                                      ref
-                                          .read(authProvider.notifier)
-                                          .resetLoginFlow();
-                                      setState(() {
-                                        loginMode = mode;
-                                        loginError = null;
-                                        mfaController.clear();
-                                      });
-                                    },
-                                  ),
-                                  const SizedBox(height: 12),
-                                  _textField(
-                                    controller: emailController,
-                                    label: isPortuguese ? "E-mail" : "Email",
-                                    icon: Icons.mail_outline,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  _textField(
-                                    controller: passwordController,
-                                    label: isPortuguese ? "Senha" : "Password",
-                                    icon: Icons.lock_outline,
-                                    obscureText: !showPassword,
-                                    suffixIcon: IconButton(
-                                      tooltip: showPassword
-                                          ? (isPortuguese
-                                                ? 'Ocultar senha'
-                                                : 'Hide password')
-                                          : (isPortuguese
-                                                ? 'Mostrar senha'
-                                                : 'Show password'),
-                                      onPressed: () => setState(
-                                        () => showPassword = !showPassword,
-                                      ),
-                                      icon: Icon(
-                                        showPassword
-                                            ? Icons.visibility_off_outlined
-                                            : Icons.visibility_outlined,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 16),
-                                  SizedBox(
-                                    width: double.infinity,
-                                    height: 50,
-                                    child: FilledButton(
-                                      style: FilledButton.styleFrom(
-                                        backgroundColor: const Color(
-                                          0xFF102657,
-                                        ),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            16,
-                                          ),
-                                        ),
-                                      ),
-                                      onPressed: isLoading
-                                          ? null
-                                          : _submitLogin,
-                                      child: isLoading
-                                          ? const _LoginLoadingLabel()
-                                          : Text(
-                                              _loginButtonLabel(isPortuguese),
-                                              style: const TextStyle(
-                                                color: Colors.white,
-                                                fontWeight: FontWeight.bold,
-                                                fontSize: 15,
-                                              ),
-                                            ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  TextButton(
-                                    onPressed: () {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) =>
-                                              const ForgotPasswordPage(),
-                                        ),
-                                      );
-                                    },
-                                    child: Text(
-                                      isPortuguese
-                                          ? "Esqueci minha senha"
-                                          : "Forgot password",
-                                      style: const TextStyle(
-                                        color: Color(0xFF55708F),
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                  TextButton(
-                                    onPressed: () {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => RegisterPage(
-                                            initialType:
-                                                loginMode == LoginMode.customer
-                                                ? RegisterAccountType.customer
-                                                : RegisterAccountType.partner,
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                    child: Text(
-                                      loginMode == LoginMode.customer
-                                          ? (isPortuguese
-                                                ? "Criar conta"
-                                                : "Create account")
-                                          : (isPortuguese
-                                                ? "Cadastrar estabelecimento parceiro"
-                                                : "Register partner business"),
-                                      style: const TextStyle(
-                                        color: Color(0xFF169FC4),
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  _DownloadLinks(isPortuguese: isPortuguese),
-                                ] else ...[
-                                  // MFA STEP: Apenas os elementos de MFA são exibidos
-                                  const SizedBox(height: 8),
-                                  const CircleAvatar(
-                                    radius: 28,
-                                    backgroundColor: Color(0xFFE8F6FA),
-                                    foregroundColor: Color(0xFF169FC4),
-                                    child: Icon(
-                                      Icons.shield_outlined,
-                                      size: 30,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    isPortuguese
-                                        ? "Verificação em Duas Etapas (MFA)"
-                                        : "Two-Factor Authentication",
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 16,
-                                      color: Color(0xFF102657),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    isPortuguese
-                                        ? "Digite o código gerado pelo seu aplicativo autenticador para continuar."
-                                        : "Enter the code generated by your authenticator app to proceed.",
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      color: Color(0xFF55708F),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 16),
-                                  _textField(
-                                    controller: mfaController,
-                                    label: isPortuguese
-                                        ? "Código de verificação"
-                                        : "Verification code",
-                                    icon: Icons.verified_user_outlined,
-                                  ),
-                                  const SizedBox(height: 18),
-                                  SizedBox(
-                                    width: double.infinity,
-                                    height: 50,
-                                    child: FilledButton(
-                                      style: FilledButton.styleFrom(
-                                        backgroundColor: const Color(
-                                          0xFF169FC4,
-                                        ),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            16,
-                                          ),
-                                        ),
-                                      ),
-                                      onPressed: isLoading
-                                          ? null
-                                          : _submitLogin,
-                                      child: isLoading
-                                          ? const _LoginLoadingLabel()
-                                          : Text(
-                                              isPortuguese
-                                                  ? "Verificar código"
-                                                  : "Verify code",
-                                              style: const TextStyle(
-                                                color: Colors.white,
-                                                fontWeight: FontWeight.bold,
-                                                fontSize: 15,
-                                              ),
-                                            ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 10),
-                                  SizedBox(
-                                    width: double.infinity,
-                                    child: OutlinedButton.icon(
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor: const Color(
-                                          0xFF55708F,
-                                        ),
-                                        side: const BorderSide(
-                                          color: Color(0xFFD9E8F0),
-                                        ),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            16,
-                                          ),
-                                        ),
-                                      ),
-                                      onPressed: isLoading
-                                          ? null
-                                          : () {
-                                              emailController.clear();
-                                              passwordController.clear();
-                                              mfaController.clear();
-                                              ref
-                                                  .read(authProvider.notifier)
-                                                  .resetLoginFlow();
-                                            },
-                                      icon: const Icon(
-                                        Icons.arrow_back,
-                                        size: 18,
-                                      ),
-                                      label: Text(
-                                        isPortuguese
-                                            ? 'Cancelar acesso e voltar'
-                                            : 'Cancel access and return',
-                                      ),
-                                    ),
+                final cardMaxWidth = math
+                    .max(
+                      280.0,
+                      math.min(
+                        320.0,
+                        math.min(
+                          constraints.maxWidth * 0.92,
+                          constraints.maxHeight * 0.62,
+                        ),
+                      ),
+                    )
+                    .toDouble();
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 72, 20, 54),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: math
+                          .max(0, constraints.maxHeight - 126)
+                          .toDouble(),
+                    ),
+                    child: Align(
+                      alignment: isWide
+                          ? const Alignment(0.03, 0)
+                          : Alignment.center,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ConstrainedBox(
+                            constraints: BoxConstraints(maxWidth: cardMaxWidth),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFCFDFE),
+                                borderRadius: BorderRadius.circular(22),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    blurRadius: 36,
+                                    offset: Offset(0, 18),
+                                    color: Color(0x66020D1B),
                                   ),
                                 ],
-                              ],
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  10,
+                                  16,
+                                  8,
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const _ServiceHubBrand(
+                                      onLight: true,
+                                      scale: 0.78,
+                                    ),
+                                    if (!isMfaStep) ...[
+                                      const SizedBox(height: 4),
+                                      _AccessModeSelector(
+                                        loginMode: displayedLoginMode,
+                                        isPortuguese: isPortuguese,
+                                        enabled: true,
+                                        onChanged: (mode) {
+                                          if (mode == loginMode) return;
+                                          ref
+                                              .read(authProvider.notifier)
+                                              .resetLoginFlow();
+                                          setState(() {
+                                            loginMode = mode;
+                                            loginError = null;
+                                            mfaController.clear();
+                                          });
+                                          _backgroundAnimation.forward(from: 0);
+                                        },
+                                      ),
+                                      const SizedBox(height: 7),
+                                      _textField(
+                                        controller: emailController,
+                                        label: isPortuguese
+                                            ? "E-mail ou usuário"
+                                            : "Email or username",
+                                        icon: Icons.mail_outline,
+                                      ),
+                                      const SizedBox(height: 7),
+                                      _textField(
+                                        controller: passwordController,
+                                        label: isPortuguese
+                                            ? "Senha"
+                                            : "Password",
+                                        icon: Icons.lock_outline,
+                                        obscureText: !showPassword,
+                                        suffixIcon: IconButton(
+                                          tooltip: showPassword
+                                              ? (isPortuguese
+                                                    ? 'Ocultar senha'
+                                                    : 'Hide password')
+                                              : (isPortuguese
+                                                    ? 'Mostrar senha'
+                                                    : 'Show password'),
+                                          onPressed: () => setState(
+                                            () => showPassword = !showPassword,
+                                          ),
+                                          icon: Icon(
+                                            showPassword
+                                                ? Icons.visibility_off_outlined
+                                                : Icons.visibility_outlined,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 9),
+                                      SizedBox(
+                                        width: double.infinity,
+                                        height: 44,
+                                        child: FilledButton(
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor: const Color(
+                                              0xFF0864F7,
+                                            ),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(11),
+                                            ),
+                                          ),
+                                          onPressed: isLoading
+                                              ? null
+                                              : _submitLogin,
+                                          child: isLoading
+                                              ? const _LoginLoadingLabel()
+                                              : Text(
+                                                  _loginButtonLabel(
+                                                    isPortuguese,
+                                                  ),
+                                                  style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontWeight: FontWeight.bold,
+                                                    fontSize: 15,
+                                                  ),
+                                                ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      SizedBox(
+                                        width: double.infinity,
+                                        height: 40,
+                                        child: OutlinedButton(
+                                          style: OutlinedButton.styleFrom(
+                                            foregroundColor: const Color(
+                                              0xFF0864F7,
+                                            ),
+                                            side: const BorderSide(
+                                              color: Color(0xFF0864F7),
+                                              width: 1.4,
+                                            ),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(11),
+                                            ),
+                                          ),
+                                          onPressed: () {
+                                            Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                builder: (_) => RegisterPage(
+                                                  initialType:
+                                                      loginMode ==
+                                                          LoginMode.customer
+                                                      ? RegisterAccountType
+                                                            .customer
+                                                      : RegisterAccountType
+                                                            .partner,
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                          child: Text(
+                                            isPortuguese
+                                                ? "Criar conta"
+                                                : "Create account",
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      SizedBox(
+                                        height: 30,
+                                        child: TextButton(
+                                          onPressed: () {
+                                            Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                builder: (_) =>
+                                                    const ForgotPasswordPage(),
+                                              ),
+                                            );
+                                          },
+                                          style: TextButton.styleFrom(
+                                            foregroundColor: const Color(
+                                              0xFF0864F7,
+                                            ),
+                                            padding: EdgeInsets.zero,
+                                          ),
+                                          child: Text(
+                                            isPortuguese
+                                                ? "Esqueci minha senha"
+                                                : "Forgot password",
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                              fontSize: 13,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 7),
+                                      const Divider(
+                                        height: 1,
+                                        color: Color(0xFFDCE5EF),
+                                      ),
+                                      const SizedBox(height: 7),
+                                      _ServiceCategoryStrip(
+                                        isPortuguese: isPortuguese,
+                                      ),
+                                      const SizedBox(height: 6),
+                                      _DownloadLinks(
+                                        isPortuguese: isPortuguese,
+                                      ),
+                                      const SizedBox(height: 3),
+                                      _RigaudTechFooter(
+                                        isPortuguese: isPortuguese,
+                                      ),
+                                    ] else ...[
+                                      // MFA STEP: Apenas os elementos de MFA são exibidos
+                                      const SizedBox(height: 8),
+                                      const CircleAvatar(
+                                        radius: 28,
+                                        backgroundColor: Color(0xFFE8F6FA),
+                                        foregroundColor: Color(0xFF169FC4),
+                                        child: Icon(
+                                          Icons.shield_outlined,
+                                          size: 30,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 12),
+                                      Text(
+                                        isPortuguese
+                                            ? "Verificação em Duas Etapas (MFA)"
+                                            : "Two-Factor Authentication",
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 16,
+                                          color: Color(0xFF102657),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        isPortuguese
+                                            ? "Digite o código gerado pelo seu aplicativo autenticador para continuar."
+                                            : "Enter the code generated by your authenticator app to proceed.",
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          color: Color(0xFF55708F),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 16),
+                                      _textField(
+                                        controller: mfaController,
+                                        label: isPortuguese
+                                            ? "Código de verificação"
+                                            : "Verification code",
+                                        icon: Icons.verified_user_outlined,
+                                      ),
+                                      const SizedBox(height: 18),
+                                      SizedBox(
+                                        width: double.infinity,
+                                        height: 50,
+                                        child: FilledButton(
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor: const Color(
+                                              0xFF169FC4,
+                                            ),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(16),
+                                            ),
+                                          ),
+                                          onPressed: isLoading
+                                              ? null
+                                              : _submitLogin,
+                                          child: isLoading
+                                              ? const _LoginLoadingLabel()
+                                              : Text(
+                                                  isPortuguese
+                                                      ? "Verificar código"
+                                                      : "Verify code",
+                                                  style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontWeight: FontWeight.bold,
+                                                    fontSize: 15,
+                                                  ),
+                                                ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 10),
+                                      SizedBox(
+                                        width: double.infinity,
+                                        child: OutlinedButton.icon(
+                                          style: OutlinedButton.styleFrom(
+                                            foregroundColor: const Color(
+                                              0xFF55708F,
+                                            ),
+                                            side: const BorderSide(
+                                              color: Color(0xFFD9E8F0),
+                                            ),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(16),
+                                            ),
+                                          ),
+                                          onPressed: isLoading
+                                              ? null
+                                              : () {
+                                                  emailController.clear();
+                                                  passwordController.clear();
+                                                  mfaController.clear();
+                                                  ref
+                                                      .read(
+                                                        authProvider.notifier,
+                                                      )
+                                                      .resetLoginFlow();
+                                                },
+                                          icon: const Icon(
+                                            Icons.arrow_back,
+                                            size: 18,
+                                          ),
+                                          label: Text(
+                                            isPortuguese
+                                                ? 'Cancelar acesso e voltar'
+                                                : 'Cancel access and return',
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
-                        ),
+                        ],
                       ),
                     ),
                   ),
@@ -473,17 +630,6 @@ class _LoginPageState extends ConsumerState<LoginPage>
                   child: Center(child: _LoginErrorBanner(message: loginError!)),
                 ),
               ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 12,
-              child: SafeArea(
-                top: false,
-                child: Center(
-                  child: _RigaudTechFooter(isPortuguese: isPortuguese),
-                ),
-              ),
-            ),
           ],
         ),
       ),
@@ -504,15 +650,25 @@ class _LoginPageState extends ConsumerState<LoginPage>
         labelText: label,
         prefixIcon: Icon(icon, color: const Color(0xFF169FC4)),
         suffixIcon: suffixIcon,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        prefixIconConstraints: const BoxConstraints(
+          minWidth: 42,
+          minHeight: 42,
+        ),
         filled: true,
-        fillColor: const Color(0xFFF7FBFD),
+        fillColor: const Color(0xFFFFFFFF),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(10),
           borderSide: const BorderSide(color: Color(0xFFD9E8F0)),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(10),
           borderSide: const BorderSide(color: Color(0xFFD9E8F0)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: const BorderSide(color: Color(0xFF1677FF), width: 1.5),
         ),
       ),
     );
@@ -587,11 +743,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
   }
 
   String _loginButtonLabel(bool isPortuguese) {
-    if (loginMode == LoginMode.partner) {
-      return isPortuguese ? "Entrar como parceiro" : "Sign in as partner";
-    }
-
-    return isPortuguese ? "Entrar como cliente" : "Sign in as customer";
+    return isPortuguese ? "Entrar" : "Sign in";
   }
 }
 
@@ -603,31 +755,27 @@ class _ServiceHubHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final labels = isPortuguese
-        ? const ['Estacionamento', 'Locação de veículos', 'Guia turístico']
-        : const ['Parking', 'Car rental', 'Tour guide'];
+        ? const [
+            'Estacionamento',
+            'Locação de veículos',
+            'Turismo',
+            'Campos e quadras',
+          ]
+        : const ['Parking', 'Car rental', 'Tourism', 'Fields and courts'];
 
     return Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        _ServiceHubBrand(scale: 2.15),
-        const SizedBox(height: 26),
+        const _ServiceHubBrand(scale: 1.35),
+        const SizedBox(height: 18),
         Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
           children: [
             for (var i = 0; i < labels.length; i++) ...[
-              if (i > 0)
-                Container(
-                  height: 42,
-                  width: 1,
-                  margin: const EdgeInsets.symmetric(horizontal: 18),
-                  color: Colors.white.withValues(alpha: 0.35),
-                ),
+              if (i > 0) const SizedBox(width: 8),
               _ServiceFeature(
-                icon: switch (i) {
-                  0 => Icons.local_parking_outlined,
-                  1 => Icons.directions_car_outlined,
-                  _ => Icons.tour_outlined,
-                },
+                category: _ServiceCategory.values[i],
                 label: labels[i],
               ),
             ],
@@ -639,18 +787,19 @@ class _ServiceHubHero extends StatelessWidget {
 }
 
 class _ServiceFeature extends StatelessWidget {
-  final IconData icon;
+  final _ServiceCategory category;
   final String label;
 
-  const _ServiceFeature({required this.icon, required this.label});
+  const _ServiceFeature({required this.category, required this.label});
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    width: 110,
+    width: 78,
     child: Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, color: Colors.white, size: 28),
-        const SizedBox(height: 6),
+        _ServiceIconBadge(category: category, size: 30),
+        const SizedBox(height: 7),
         Text(
           label,
           textAlign: TextAlign.center,
@@ -658,13 +807,251 @@ class _ServiceFeature extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(
             color: Colors.white,
-            fontSize: 12,
+            fontSize: 10,
+            height: 1.15,
             fontWeight: FontWeight.w600,
           ),
         ),
       ],
     ),
   );
+}
+
+enum _ServiceCategory { parking, vehicles, tourism, courts }
+
+enum _RouteAgent { car, motorcycle, pedestrian }
+
+class _ServiceCategoryStrip extends StatelessWidget {
+  final bool isPortuguese;
+
+  const _ServiceCategoryStrip({required this.isPortuguese});
+
+  @override
+  Widget build(BuildContext context) {
+    final labels = isPortuguese
+        ? const [
+            'Estacionamento',
+            'Locação de veículos',
+            'Turismo',
+            'Campos e quadras',
+          ]
+        : const ['Parking', 'Car rental', 'Tourism', 'Fields and courts'];
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var index = 0; index < labels.length; index++) ...[
+          if (index > 0)
+            Container(
+              width: 1,
+              height: 36,
+              margin: const EdgeInsets.only(top: 2),
+              color: const Color(0xFFDCE5EF),
+            ),
+          Expanded(
+            child: Column(
+              children: [
+                _ServiceIconBadge(
+                  category: _ServiceCategory.values[index],
+                  size: 20,
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  labels[index],
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xFF253B55),
+                    fontSize: 8.5,
+                    height: 1.1,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _ServiceIconBadge extends StatelessWidget {
+  final _ServiceCategory category;
+  final double size;
+
+  const _ServiceIconBadge({required this.category, required this.size});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = switch (category) {
+      _ServiceCategory.parking => const Color(0xFF0875F5),
+      _ServiceCategory.vehicles => const Color(0xFF08AEBE),
+      _ServiceCategory.tourism => const Color(0xFF0BA983),
+      _ServiceCategory.courts => const Color(0xFF17A847),
+    };
+    final radius = size < 28 ? 4.0 : 7.0;
+
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(radius),
+        boxShadow: [
+          BoxShadow(
+            color: color.withValues(alpha: 0.28),
+            blurRadius: size * 0.35,
+          ),
+        ],
+      ),
+      child: CustomPaint(
+        painter: _ServiceGlyphPainter(category: category, color: Colors.white),
+      ),
+    );
+  }
+}
+
+class _ServiceGlyphPainter extends CustomPainter {
+  final _ServiceCategory category;
+  final Color color;
+
+  const _ServiceGlyphPainter({required this.category, required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = (size.shortestSide * 0.09).clamp(1.4, 2.6).toDouble()
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final center = Offset(size.width / 2, size.height / 2);
+
+    switch (category) {
+      case _ServiceCategory.parking:
+        final painter = TextPainter(
+          text: TextSpan(
+            text: 'P',
+            style: TextStyle(
+              color: color,
+              fontSize: size.shortestSide * 0.73,
+              fontWeight: FontWeight.w800,
+              height: 1,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        painter.paint(
+          canvas,
+          center - Offset(painter.width / 2, painter.height / 2),
+        );
+      case _ServiceCategory.vehicles:
+        final car = Path()
+          ..moveTo(size.width * 0.20, size.height * 0.60)
+          ..lineTo(size.width * 0.27, size.height * 0.43)
+          ..quadraticBezierTo(
+            size.width * 0.31,
+            size.height * 0.34,
+            size.width * 0.43,
+            size.height * 0.34,
+          )
+          ..lineTo(size.width * 0.68, size.height * 0.34)
+          ..quadraticBezierTo(
+            size.width * 0.74,
+            size.height * 0.34,
+            size.width * 0.79,
+            size.height * 0.47,
+          )
+          ..lineTo(size.width * 0.84, size.height * 0.60)
+          ..lineTo(size.width * 0.84, size.height * 0.72)
+          ..lineTo(size.width * 0.17, size.height * 0.72)
+          ..close();
+        canvas.drawPath(car, stroke);
+        canvas.drawLine(
+          Offset(size.width * 0.30, size.height * 0.55),
+          Offset(size.width * 0.74, size.height * 0.55),
+          stroke,
+        );
+        canvas.drawCircle(
+          Offset(size.width * 0.31, size.height * 0.74),
+          size.width * 0.07,
+          Paint()..color = color,
+        );
+        canvas.drawCircle(
+          Offset(size.width * 0.70, size.height * 0.74),
+          size.width * 0.07,
+          Paint()..color = color,
+        );
+      case _ServiceCategory.tourism:
+        canvas.drawCircle(
+          Offset(center.dx, size.height * 0.25),
+          size.width * 0.10,
+          stroke,
+        );
+        canvas.drawLine(
+          Offset(center.dx, size.height * 0.36),
+          Offset(center.dx, size.height * 0.68),
+          stroke,
+        );
+        canvas.drawLine(
+          Offset(size.width * 0.31, size.height * 0.51),
+          Offset(size.width * 0.69, size.height * 0.51),
+          stroke,
+        );
+        canvas.drawLine(
+          Offset(center.dx, size.height * 0.68),
+          Offset(size.width * 0.35, size.height * 0.85),
+          stroke,
+        );
+        canvas.drawLine(
+          Offset(center.dx, size.height * 0.68),
+          Offset(size.width * 0.65, size.height * 0.85),
+          stroke,
+        );
+        canvas.drawLine(
+          Offset(size.width * 0.76, size.height * 0.14),
+          Offset(size.width * 0.76, size.height * 0.49),
+          stroke,
+        );
+        final flag = Path()
+          ..moveTo(size.width * 0.76, size.height * 0.16)
+          ..lineTo(size.width * 0.94, size.height * 0.20)
+          ..lineTo(size.width * 0.76, size.height * 0.28);
+        canvas.drawPath(flag, stroke);
+      case _ServiceCategory.courts:
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(
+              size.width * 0.16,
+              size.height * 0.23,
+              size.width * 0.68,
+              size.height * 0.54,
+            ),
+            Radius.circular(size.width * 0.04),
+          ),
+          stroke,
+        );
+        canvas.drawLine(
+          Offset(center.dx, size.height * 0.24),
+          Offset(center.dx, size.height * 0.76),
+          stroke,
+        );
+        canvas.drawCircle(
+          center,
+          size.width * 0.10,
+          Paint()
+            ..color = color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = stroke.strokeWidth,
+        );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ServiceGlyphPainter oldDelegate) =>
+      oldDelegate.category != category || oldDelegate.color != color;
 }
 
 class _ServiceHubBrand extends StatelessWidget {
@@ -674,45 +1061,14 @@ class _ServiceHubBrand extends StatelessWidget {
   const _ServiceHubBrand({this.scale = 1, this.onLight = false});
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 76 * scale,
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SvgPicture.asset(
-          'assets/branding/servicehub_icon_transparent.svg',
-          width: 68 * scale,
-          height: 68 * scale,
-          fit: BoxFit.contain,
-        ),
-        SizedBox(width: 10 * scale),
-        Flexible(
-          child: RichText(
-            text: TextSpan(
-              style: TextStyle(
-                fontSize: 38 * scale,
-                height: 1,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -1.5 * scale,
-                fontFamily: 'Inter',
-              ),
-              children: [
-                TextSpan(
-                  text: 'Service',
-                  style: TextStyle(
-                    color: onLight ? const Color(0xFF102657) : Colors.white,
-                  ),
-                ),
-                const TextSpan(
-                  text: 'Hub',
-                  style: TextStyle(color: Color(0xFF19C7D9)),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    ),
+  Widget build(BuildContext context) => SvgPicture.asset(
+    onLight
+        ? 'assets/branding/servicehub_logo_service_blue.svg'
+        : 'assets/branding/servicehub_logo_service_white.svg',
+    width: 270 * scale,
+    height: 78 * scale,
+    fit: BoxFit.contain,
+    semanticsLabel: 'ServiceHub - Seu hub de serviços',
   );
 }
 
@@ -922,25 +1278,39 @@ class _DownloadLinks extends StatelessWidget {
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: 6,
       children: [
-        TextButton.icon(
+        OutlinedButton.icon(
           onPressed: _openAndroidDownload,
           icon: const Icon(Icons.android, size: 16),
           label: Text(isPortuguese ? 'Download Android' : 'Android download'),
-          style: TextButton.styleFrom(
+          style: OutlinedButton.styleFrom(
             foregroundColor: const Color(0xFF168A55),
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            backgroundColor: const Color(0xFFEAF8F1),
+            side: const BorderSide(color: Color(0xFFA8DCC0)),
+            minimumSize: const Size(0, 36),
+            padding: const EdgeInsets.symmetric(horizontal: 9),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(9),
+            ),
             textStyle: const TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w700,
             ),
           ),
         ),
-        TextButton.icon(
+        OutlinedButton.icon(
           onPressed: null,
           icon: const Icon(Icons.apple, size: 16),
-          label: Text(isPortuguese ? 'Apple em breve' : 'Apple soon'),
-          style: TextButton.styleFrom(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          label: Text(isPortuguese ? 'App Store em breve' : 'App Store soon'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: const Color(0xFF526477),
+            disabledForegroundColor: const Color(0xFF526477),
+            backgroundColor: const Color(0xFFF0F4F8),
+            side: const BorderSide(color: Color(0xFFD1DCE7)),
+            minimumSize: const Size(0, 36),
+            padding: const EdgeInsets.symmetric(horizontal: 9),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(9),
+            ),
             textStyle: const TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w600,
@@ -1037,28 +1407,45 @@ class _AccessModeButton extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(14),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-          child: Column(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(
                 icon,
                 color: selected
                     ? const Color(0xFF169FC4)
                     : const Color(0xFF55708F),
+                size: 19,
               ),
-              const SizedBox(height: 6),
-              Text(
-                title,
-                style: const TextStyle(
-                  color: Color(0xFF102657),
-                  fontWeight: FontWeight.bold,
+              const SizedBox(width: 6),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF102657),
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF55708F),
+                        fontSize: 10,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Color(0xFF55708F), fontSize: 11),
               ),
             ],
           ),
@@ -1068,281 +1455,572 @@ class _AccessModeButton extends StatelessWidget {
   }
 }
 
-class _LoginBackgroundPainter extends CustomPainter {
-  final LoginMode mode;
-  final double progress;
+class _BrandHaloPainter extends CustomPainter {
+  const _BrandHaloPainter();
 
-  const _LoginBackgroundPainter(this.mode, {this.progress = 0});
+  // Adjust corner fade and halo opacity here (0.0 transparent, 1.0 opaque).
+  static const double leftFadeOpacity = 0.48;
+  static const double midFadeOpacity = 0.20;
+  static const double haloCoreOpacity = 0.42;
+  static const double haloMidOpacity = 0.18;
+  static const double haloGlowOpacity = 0.38;
+  static const double haloRingOpacity = 0.88;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final mapOverlay = Paint()..color = const Color(0xB8051730);
-    canvas.drawRect(Offset.zero & size, mapOverlay);
-
-    final routePaint = Paint()
-      ..color = const Color(0xFF44C8FF).withValues(alpha: 0.52)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.8;
-    final accentPaint = Paint()
-      ..color = const Color(0xFF00D8FF).withValues(alpha: 0.62)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.2;
-
-    if (mode == LoginMode.partner) {
-      // Silhuetas discretas de painel: reforçam a operação sem competir com o login.
-      final panelPaint = Paint()
-        ..color = const Color(0xFFFFC66B).withValues(alpha: 0.13)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2;
-      for (var i = 0; i < 3; i++) {
-        final rect = Rect.fromLTWH(
-          size.width * (0.06 + i * 0.34),
-          size.height * (0.72 - i * 0.06),
-          size.width * 0.24,
-          size.height * 0.12,
-        );
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(rect, const Radius.circular(12)),
-          panelPaint,
-        );
-        canvas.drawLine(
-          Offset(rect.left + 12, rect.bottom - 12),
-          Offset(rect.right - 12, rect.bottom - 12),
-          panelPaint,
-        );
-        final barHeight =
-            size.height *
-            (0.025 + 0.035 * math.sin(progress * math.pi * 2 + i));
-        canvas.drawRect(
-          Rect.fromLTWH(
-            rect.left + 14,
-            rect.top + 14,
-            size.width * 0.035,
-            rect.height * 0.55 + barHeight,
-          ),
-          Paint()..color = const Color(0xFFFFC66B).withValues(alpha: 0.26),
-        );
-      }
-      final partnerGridPaint = Paint()
-        ..color = const Color(0xFF8FC8F5).withValues(alpha: 0.09)
-        ..strokeWidth = 1;
-      for (var i = 1; i < 7; i++) {
-        canvas.drawLine(
-          Offset(size.width * i / 7, 0),
-          Offset(size.width * i / 7, size.height),
-          partnerGridPaint,
-        );
-        canvas.drawLine(
-          Offset(0, size.height * i / 7),
-          Offset(size.width, size.height * i / 7),
-          partnerGridPaint,
-        );
-      }
-    } else {
-      // Grade leve de ruas para o modo cliente.
-      final gridPaint = Paint()
-        ..color = const Color(0xFF8FC8F5).withValues(alpha: 0.11)
-        ..strokeWidth = 1;
-      for (var i = 1; i < 7; i++) {
-        canvas.drawLine(
-          Offset(size.width * i / 7, 0),
-          Offset(size.width * i / 7, size.height),
-          gridPaint,
-        );
-        canvas.drawLine(
-          Offset(0, size.height * i / 7),
-          Offset(size.width, size.height * i / 7),
-          gridPaint,
-        );
-      }
-
-      // Quadras sutis para aproximar a textura de mapa da referência.
-      final blockPaint = Paint()
-        ..color = const Color(0xFF8FC8F5).withValues(alpha: 0.045)
-        ..style = PaintingStyle.fill;
-      for (var row = 0; row < 4; row++) {
-        for (var column = 0; column < 6; column++) {
-          final rect = Rect.fromLTWH(
-            size.width * (column * 0.19 + 0.015),
-            size.height * (row * 0.24 + 0.04),
-            size.width * 0.15,
-            size.height * 0.16,
-          );
-          canvas.drawRRect(
-            RRect.fromRectAndRadius(rect, const Radius.circular(5)),
-            blockPaint,
-          );
-        }
-      }
-    }
-
-    final path = Path()
-      ..moveTo(-size.width * 0.04, size.height * 0.72)
-      ..cubicTo(
-        size.width * 0.16,
-        size.height * 0.50,
-        size.width * 0.30,
-        size.height * 0.86,
-        size.width * 0.48,
-        size.height * 0.62,
-      )
-      ..cubicTo(
-        size.width * 0.66,
-        size.height * 0.38,
-        size.width * 0.76,
-        size.height * 0.74,
-        size.width * 1.04,
-        size.height * 0.42,
-      );
-    // Rota principal com brilho, semelhante ao mapa da referência.
-    final routeGlow = Paint()
-      ..color = const Color(0xFF08B7FF).withValues(alpha: 0.22)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 12
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10);
-    canvas.drawPath(path, routeGlow);
-    canvas.drawPath(path, routePaint);
-
-    final lowerPath = Path()
-      ..moveTo(-20, size.height * 0.26)
-      ..cubicTo(
-        size.width * 0.20,
-        size.height * 0.12,
-        size.width * 0.36,
-        size.height * 0.44,
-        size.width * 0.58,
-        size.height * 0.24,
-      )
-      ..cubicTo(
-        size.width * 0.74,
-        size.height * 0.10,
-        size.width * 0.90,
-        size.height * 0.36,
-        size.width + 20,
-        size.height * 0.18,
-      );
-    canvas.drawPath(lowerPath, accentPaint);
-
-    // A origem e o destino permanecem discretos; o único elemento em
-    // movimento é o veículo da rota, evitando poluir o card de autenticação.
-    _drawPin(canvas, Offset(size.width * 0.10, size.height * 0.72), 14);
-    _drawPin(canvas, Offset(size.width * 0.88, size.height * 0.42), 14);
-    _drawPin(canvas, Offset(size.width * 0.56, size.height * 0.24), 11);
-
-    // Os veículos ficam acima das rotas e dos pins para manter a leitura da
-    // animação mesmo quando o card de login ocupa parte da tela.
-    final pulse = (math.sin(progress * math.pi * 2) + 1) / 2;
-    final movingPoint = _routePoint(size, progress);
-    canvas.drawCircle(
-      movingPoint,
-      14 + pulse * 8,
-      Paint()..color = const Color(0xFF28D8FF).withValues(alpha: 0.14),
+    final fadeBounds = Rect.fromLTWH(0, 0, size.width * 0.72, size.height);
+    final themeBlue = const Color(0xFF087ECB);
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [
+            themeBlue.withValues(alpha: leftFadeOpacity),
+            themeBlue.withValues(alpha: midFadeOpacity),
+            themeBlue.withValues(alpha: 0),
+          ],
+          stops: const [0, 0.52, 1],
+        ).createShader(fadeBounds),
     );
-    canvas.drawCircle(movingPoint, 6, Paint()..color = const Color(0xFFE9FCFF));
-    _drawMovingVehicle(
-      canvas,
-      movingPoint,
-      mode == LoginMode.customer ? Icons.directions_car : Icons.storefront,
-      mode == LoginMode.customer ? 28 : 25,
-    );
+    if (size.width < 980) return;
 
-    final secondProgress = (progress + 0.52) % 1;
-    _drawMovingVehicle(
-      canvas,
-      _routePoint(size, secondProgress),
-      mode == LoginMode.customer ? Icons.two_wheeler : Icons.analytics_outlined,
-      mode == LoginMode.customer ? 23 : 21,
-    );
-
-    // A third, slower route represents walking access to nearby services.
-    // It remains subtle so the animated map does not compete with the form.
-    final walkingProgress = (progress * 0.72 + 0.18) % 1;
-    _drawMovingVehicle(
-      canvas,
-      _lowerRoutePoint(size, walkingProgress),
-      Icons.directions_walk,
-      19,
-    );
-  }
-
-  Offset _routePoint(Size size, double t) {
-    final start = Offset(-size.width * 0.04, size.height * 0.72);
-    final controlOne = Offset(size.width * 0.16, size.height * 0.50);
-    final controlTwo = Offset(size.width * 0.76, size.height * 0.74);
-    final end = Offset(size.width * 1.04, size.height * 0.42);
-    final u = 1 - t;
-    return Offset(
-      u * u * u * start.dx +
-          3 * u * u * t * controlOne.dx +
-          3 * u * t * t * controlTwo.dx +
-          t * t * t * end.dx,
-      u * u * u * start.dy +
-          3 * u * u * t * controlOne.dy +
-          3 * u * t * t * controlTwo.dy +
-          t * t * t * end.dy,
-    );
-  }
-
-  Offset _lowerRoutePoint(Size size, double t) {
-    final start = Offset(size.width * 0.08, size.height * 0.96);
-    final controlOne = Offset(size.width * 0.28, size.height * 0.80);
-    final controlTwo = Offset(size.width * 0.70, size.height * 0.98);
-    final end = Offset(size.width * 0.98, size.height * 0.76);
-    final u = 1 - t;
-    return Offset(
-      u * u * u * start.dx +
-          3 * u * u * t * controlOne.dx +
-          3 * u * t * t * controlTwo.dx +
-          t * t * t * end.dx,
-      u * u * u * start.dy +
-          3 * u * u * t * controlOne.dy +
-          3 * u * t * t * controlTwo.dy +
-          t * t * t * end.dy,
-    );
-  }
-
-  void _drawPin(Canvas canvas, Offset center, double size) {
-    final paint = Paint()..color = Colors.white.withValues(alpha: 0.25);
-    final path = Path()
-      ..addOval(Rect.fromCircle(center: center, radius: size * 0.48))
-      ..moveTo(center.dx, center.dy + size * 0.84)
-      ..lineTo(center.dx - size * 0.30, center.dy + size * 0.25)
-      ..lineTo(center.dx + size * 0.30, center.dy + size * 0.25)
-      ..close();
-    canvas.drawPath(path, paint);
-  }
-
-  void _drawMovingVehicle(
-    Canvas canvas,
-    Offset center,
-    IconData icon,
-    double size,
-  ) {
+    final center = Offset(size.width * 0.02, size.height * 0.52);
+    final radius = math.min(size.width * 0.32, size.height * 0.56).toDouble();
+    final bounds = Rect.fromCircle(center: center, radius: radius);
     canvas.drawCircle(
       center,
-      size * 0.82,
-      Paint()..color = const Color(0xFF071A3A).withValues(alpha: 0.88),
+      radius,
+      Paint()
+        ..shader = RadialGradient(
+          center: Alignment(0.18, 0),
+          colors: [
+            const Color.fromARGB(
+              251,
+              7,
+              76,
+              130,
+            ).withValues(alpha: haloCoreOpacity),
+            const Color.fromARGB(
+              251,
+              7,
+              76,
+              130,
+            ).withValues(alpha: haloMidOpacity),
+            const Color.fromARGB(255, 1, 79, 139).withValues(alpha: 0),
+          ],
+          stops: [0, 0.68, 1],
+        ).createShader(bounds),
     );
-    final painter = TextPainter(
-      text: TextSpan(
-        text: String.fromCharCode(icon.codePoint),
-        style: TextStyle(
-          fontSize: size,
-          fontFamily: icon.fontFamily,
-          package: icon.fontPackage,
-          color: const Color(0xFF9AF3FF),
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    painter.paint(
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..color = themeBlue.withValues(alpha: haloGlowOpacity)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 9
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10),
+    );
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..color = const Color.fromARGB(
+          255,
+          6,
+          72,
+          158,
+        ).withValues(alpha: haloRingOpacity)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _BrandHaloPainter oldDelegate) => false;
+}
+
+class _LoginBackgroundPainter extends CustomPainter {
+  final LoginMode mode;
+
+  const _LoginBackgroundPainter(this.mode);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+
+    final anchors = _LoginMapAnchors.fromSize(size);
+
+    final parkingRoute = _routeBetween(anchors.hub, anchors.parking, 0.16);
+    _drawNavigationRoute(
       canvas,
-      center - Offset(painter.width / 2, painter.height / 2),
+      parkingRoute,
+      const Color(0xFF318BFF),
+      opacity: 0.58,
+    );
+
+    final route = _routeBetween(anchors.hub, anchors.vehicle, -0.15);
+    final routeColor = mode == LoginMode.customer
+        ? const Color(0xFF05D9F2)
+        : const Color(0xFF27DDAA);
+    _drawNavigationRoute(canvas, route, routeColor, opacity: 0.9);
+
+    final motorcycleRoute = _routeBetween(anchors.hub, anchors.tourism, 0.14);
+    _drawNavigationRoute(
+      canvas,
+      motorcycleRoute,
+      const Color(0xFF34A9FF),
+      opacity: 0.55,
+    );
+
+    final pedestrianRoute = _routeBetween(anchors.hub, anchors.courts, -0.12);
+    _drawNavigationRoute(
+      canvas,
+      pedestrianRoute,
+      const Color(0xFF5BCBFF),
+      opacity: 0.48,
+    );
+
+    _drawMapPin(
+      canvas,
+      anchors.parking,
+      size.shortestSide * (anchors.isMobile ? 0.074 : 0.086),
+      _ServiceCategory.parking,
+      const Color(0xFF358BFF),
+    );
+    _drawMapPin(
+      canvas,
+      anchors.vehicle,
+      size.shortestSide * (anchors.isMobile ? 0.074 : 0.086),
+      _ServiceCategory.vehicles,
+      const Color(0xFF39C6FF),
+    );
+    _drawMapPin(
+      canvas,
+      anchors.tourism,
+      size.shortestSide * (anchors.isMobile ? 0.074 : 0.086),
+      _ServiceCategory.tourism,
+      const Color(0xFF269DFF),
+    );
+    _drawMapPin(
+      canvas,
+      anchors.courts,
+      size.shortestSide * (anchors.isMobile ? 0.074 : 0.086),
+      _ServiceCategory.courts,
+      const Color(0xFF55D4FF),
+    );
+
+    _drawRouteAgent(canvas, _pointOnPath(route, 0.56), _RouteAgent.car);
+    _drawRouteAgent(
+      canvas,
+      _pointOnPath(motorcycleRoute, 0.42),
+      _RouteAgent.motorcycle,
+    );
+    _drawRouteAgent(
+      canvas,
+      _pointOnPath(pedestrianRoute, 0.62),
+      _RouteAgent.pedestrian,
+    );
+    _drawHubMarker(
+      canvas,
+      anchors.hub,
+      size.shortestSide * (anchors.isMobile ? 0.12 : 0.15),
+      routeColor,
+    );
+    canvas.restore();
+  }
+
+  Path _routeBetween(Offset start, Offset end, double bend) {
+    final delta = end - start;
+    final normal = Offset(-delta.dy, delta.dx) * bend;
+    return Path()
+      ..moveTo(start.dx, start.dy)
+      ..cubicTo(
+        start.dx + delta.dx * 0.32 + normal.dx,
+        start.dy + delta.dy * 0.32 + normal.dy,
+        start.dx + delta.dx * 0.68 + normal.dx,
+        start.dy + delta.dy * 0.68 + normal.dy,
+        end.dx,
+        end.dy,
+      );
+  }
+
+  void _drawNavigationRoute(
+    Canvas canvas,
+    Path path,
+    Color color, {
+    double opacity = 1,
+  }) {
+    final strokePaint = Paint()
+      ..color = color.withValues(alpha: 0.58 * opacity)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.round;
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color.withValues(alpha: 0.20 * opacity)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 8
+        ..strokeCap = StrokeCap.round
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+    );
+    canvas.drawPath(path, strokePaint);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = const Color(0xFFE1FAFF).withValues(alpha: 0.34 * opacity)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.7
+        ..strokeCap = StrokeCap.round,
+    );
+    final dashPaint = Paint()
+      ..color = const Color(0xFFE9FCFF).withValues(alpha: 0.78 * opacity)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.35
+      ..strokeCap = StrokeCap.round;
+    for (final metric in path.computeMetrics()) {
+      for (var distance = 0.0; distance < metric.length; distance += 14) {
+        final end = math.min(distance + 4.5, metric.length).toDouble();
+        canvas.drawPath(metric.extractPath(distance, end), dashPaint);
+      }
+    }
+  }
+
+  Offset _pointOnPath(Path path, double progress) {
+    final metrics = path.computeMetrics();
+    if (metrics.isEmpty) return Offset.zero;
+    final metric = metrics.first;
+    final distance = metric.length * progress.clamp(0, 1);
+    return metric.getTangentForOffset(distance)?.position ?? Offset.zero;
+  }
+
+  void _drawMapPin(
+    Canvas canvas,
+    Offset anchor,
+    double size,
+    _ServiceCategory category,
+    Color color,
+  ) {
+    final center = Offset(anchor.dx, anchor.dy - size * 0.42);
+    canvas.drawCircle(
+      Offset(anchor.dx, anchor.dy + 2),
+      size * 0.19,
+      Paint()
+        ..color = color.withValues(alpha: 0.42)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, size * 0.13),
+    );
+    final pin = Path()
+      ..moveTo(center.dx - size * 0.43, center.dy - size * 0.05)
+      ..cubicTo(
+        center.dx - size * 0.43,
+        center.dy - size * 0.64,
+        center.dx + size * 0.43,
+        center.dy - size * 0.64,
+        center.dx + size * 0.43,
+        center.dy - size * 0.05,
+      )
+      ..cubicTo(
+        center.dx + size * 0.43,
+        center.dy + size * 0.32,
+        center.dx,
+        anchor.dy,
+        center.dx,
+        anchor.dy,
+      )
+      ..cubicTo(
+        center.dx,
+        anchor.dy,
+        center.dx - size * 0.43,
+        center.dy + size * 0.32,
+        center.dx - size * 0.43,
+        center.dy - size * 0.05,
+      )
+      ..close();
+    final pinBounds = Rect.fromLTRB(
+      anchor.dx - size * 0.44,
+      anchor.dy - size * 1.08,
+      anchor.dx + size * 0.44,
+      anchor.dy + size * 0.06,
+    );
+    canvas.drawPath(
+      pin,
+      Paint()
+        ..color = color.withValues(alpha: 0.32)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = size * 0.13
+        ..strokeCap = StrokeCap.round
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, size * 0.12),
+    );
+    canvas.drawPath(
+      pin,
+      Paint()..color = const Color(0xFF07162A).withValues(alpha: 0.84),
+    );
+    canvas.drawPath(
+      pin,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [color, const Color(0xFF42E8FF)],
+        ).createShader(pinBounds)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = size * 0.045
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+
+    canvas.drawCircle(
+      center,
+      size * 0.26,
+      Paint()..color = const Color(0xFF06152B).withValues(alpha: 0.96),
+    );
+    canvas.drawCircle(
+      center,
+      size * 0.26,
+      Paint()
+        ..color = color.withValues(alpha: 0.82)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = size * 0.025,
+    );
+    canvas.save();
+    canvas.translate(center.dx - size * 0.17, center.dy - size * 0.17);
+    canvas.scale(size * 0.34 / 24);
+    _ServiceGlyphPainter(
+      category: category,
+      color: const Color(0xFFEAF9FF),
+    ).paint(canvas, const Size(24, 24));
+    canvas.restore();
+  }
+
+  void _drawHubMarker(Canvas canvas, Offset anchor, double size, Color color) {
+    final center = Offset(anchor.dx, anchor.dy - size * 0.28);
+    final pin = Path()
+      ..moveTo(anchor.dx, anchor.dy + size * 0.52)
+      ..cubicTo(
+        anchor.dx + size * 0.13,
+        anchor.dy + size * 0.24,
+        anchor.dx + size * 0.49,
+        anchor.dy - size * 0.06,
+        anchor.dx + size * 0.49,
+        anchor.dy - size * 0.24,
+      )
+      ..cubicTo(
+        anchor.dx + size * 0.49,
+        anchor.dy - size * 0.83,
+        anchor.dx - size * 0.49,
+        anchor.dy - size * 0.83,
+        anchor.dx - size * 0.49,
+        anchor.dy - size * 0.24,
+      )
+      ..cubicTo(
+        anchor.dx - size * 0.49,
+        anchor.dy - size * 0.06,
+        anchor.dx - size * 0.13,
+        anchor.dy + size * 0.24,
+        anchor.dx,
+        anchor.dy + size * 0.52,
+      )
+      ..close();
+    final bounds = Rect.fromLTRB(
+      anchor.dx - size * 0.5,
+      anchor.dy - size * 1.12,
+      anchor.dx + size * 0.5,
+      anchor.dy + size * 0.58,
+    );
+    canvas.drawPath(
+      pin,
+      Paint()
+        ..color = color.withValues(alpha: 0.40)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = size * 0.14
+        ..strokeCap = StrokeCap.round
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, size * 0.14),
+    );
+    canvas.drawPath(
+      pin,
+      Paint()..color = const Color(0xFF06152B).withValues(alpha: 0.30),
+    );
+    canvas.drawPath(
+      pin,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [color, const Color(0xFF54E9FF)],
+        ).createShader(bounds)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = size * 0.045
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+
+    canvas.drawCircle(
+      center,
+      size * 0.30,
+      Paint()
+        ..color = color.withValues(alpha: 0.84)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = size * 0.035,
+    );
+    final iconPaint = Paint()
+      ..color = const Color(0xFFEAF9FF)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = size * 0.032
+      ..strokeCap = StrokeCap.round;
+    final nodes = [
+      Offset(center.dx, center.dy - size * 0.13),
+      Offset(center.dx - size * 0.14, center.dy + size * 0.09),
+      Offset(center.dx + size * 0.14, center.dy + size * 0.09),
+    ];
+    canvas.drawLine(nodes[0], nodes[1], iconPaint);
+    canvas.drawLine(nodes[0], nodes[2], iconPaint);
+    canvas.drawLine(nodes[1], nodes[2], iconPaint);
+    for (final node in nodes) {
+      canvas.drawCircle(
+        node,
+        size * 0.042,
+        Paint()..color = const Color(0xFFEAF9FF),
+      );
+    }
+  }
+
+  void _drawRouteAgent(Canvas canvas, Offset center, _RouteAgent agent) {
+    const size = 23.0;
+    canvas.drawCircle(
+      center,
+      size * 0.66,
+      Paint()..color = const Color(0xFF041A34).withValues(alpha: 0.94),
+    );
+    final glyphColor = switch (agent) {
+      _RouteAgent.car => const Color(0xFFE8FCFF),
+      _RouteAgent.motorcycle => const Color(0xFFB7FFF0),
+      _RouteAgent.pedestrian => const Color(0xFFFFFFFF),
+    };
+    if (agent == _RouteAgent.car) {
+      canvas.save();
+      canvas.translate(center.dx - 8, center.dy - 8);
+      canvas.scale(16 / 24);
+      _ServiceGlyphPainter(
+        category: _ServiceCategory.vehicles,
+        color: glyphColor,
+      ).paint(canvas, const Size(24, 24));
+      canvas.restore();
+      return;
+    }
+
+    final paint = Paint()
+      ..color = glyphColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    if (agent == _RouteAgent.motorcycle) {
+      canvas.drawCircle(Offset(center.dx - 6, center.dy + 4), 3, paint);
+      canvas.drawCircle(Offset(center.dx + 6, center.dy + 4), 3, paint);
+      final bike = Path()
+        ..moveTo(center.dx - 6, center.dy + 4)
+        ..lineTo(center.dx - 1, center.dy - 2)
+        ..lineTo(center.dx + 2, center.dy + 4)
+        ..lineTo(center.dx + 6, center.dy + 4)
+        ..lineTo(center.dx + 2, center.dy - 2)
+        ..lineTo(center.dx - 1, center.dy - 2);
+      canvas.drawPath(bike, paint);
+      canvas.drawCircle(
+        Offset(center.dx + 2, center.dy - 5),
+        2,
+        Paint()..color = glyphColor,
+      );
+      return;
+    }
+
+    canvas.drawCircle(
+      Offset(center.dx, center.dy - 6),
+      2.3,
+      Paint()..color = glyphColor,
+    );
+    canvas.drawLine(
+      Offset(center.dx, center.dy - 3),
+      Offset(center.dx, center.dy + 3),
+      paint,
+    );
+    canvas.drawLine(
+      Offset(center.dx, center.dy - 1),
+      Offset(center.dx - 4, center.dy + 1),
+      paint,
+    );
+    canvas.drawLine(
+      Offset(center.dx, center.dy - 1),
+      Offset(center.dx + 4, center.dy + 1),
+      paint,
+    );
+    canvas.drawLine(
+      Offset(center.dx, center.dy + 3),
+      Offset(center.dx - 3, center.dy + 7),
+      paint,
+    );
+    canvas.drawLine(
+      Offset(center.dx, center.dy + 3),
+      Offset(center.dx + 3, center.dy + 7),
+      paint,
     );
   }
 
   @override
   bool shouldRepaint(covariant _LoginBackgroundPainter oldDelegate) {
+    return oldDelegate.mode != mode;
+  }
+}
+
+class _ModeGlowPainter extends CustomPainter {
+  const _ModeGlowPainter(this.mode, {required this.progress});
+
+  final LoginMode mode;
+  final double progress;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final anchors = _LoginMapAnchors.fromSize(size);
+    final points = [
+      anchors.hub,
+      anchors.parking,
+      anchors.vehicle,
+      anchors.tourism,
+      anchors.courts,
+    ];
+    final color = mode == LoginMode.customer
+        ? const Color(0xFF39DFFF)
+        : const Color(0xFF3CE8B2);
+    final easedProgress = Curves.easeOutCubic.transform(
+      progress.clamp(0, 1).toDouble(),
+    );
+
+    for (var index = 0; index < points.length; index++) {
+      final start = index * 0.08;
+      final phase = (easedProgress - start) / 0.42;
+      if (phase <= 0 || phase >= 1) continue;
+
+      final intensity = math.sin(phase * math.pi);
+      final point = points[index];
+      final radius = size.shortestSide * (0.006 + intensity * 0.014);
+      canvas.drawCircle(
+        point,
+        radius,
+        Paint()
+          ..color = color.withValues(alpha: 0.28 * intensity)
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, radius * 0.75),
+      );
+      canvas.drawCircle(
+        point,
+        size.shortestSide * (0.003 + intensity * 0.003),
+        Paint()..color = const Color(0xFFE7FCFF).withValues(alpha: intensity),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ModeGlowPainter oldDelegate) {
     return oldDelegate.mode != mode || oldDelegate.progress != progress;
   }
 }
