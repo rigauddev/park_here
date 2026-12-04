@@ -82,6 +82,9 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
   bool _loading = true;
   int _section = 0;
   int _feeTab = 0;
+  String _financialPartnerFilter = 'all';
+  String _financialModuleFilter = 'all';
+  String _financialStatusFilter = 'all';
   final _partnerSearch = TextEditingController();
   final _customerSearch = TextEditingController();
 
@@ -753,12 +756,39 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
     final rows =
         (_financialReport['partners'] as List?)?.cast<Map<String, dynamic>>() ??
         const [];
-    final transactions =
+    final allTransactions =
         (_financialReport['transactions'] as List?)
             ?.whereType<Map>()
             .map((item) => Map<String, dynamic>.from(item))
             .toList() ??
         const <Map<String, dynamic>>[];
+    final partnerOptions =
+        allTransactions
+            .map((item) => item['partner_name']?.toString())
+            .whereType<String>()
+            .where((value) => value.isNotEmpty)
+            .toSet()
+            .toList()
+          ..sort();
+    final moduleOptions =
+        allTransactions
+            .map((item) => item['service_type']?.toString())
+            .whereType<String>()
+            .where((value) => value.isNotEmpty)
+            .toSet()
+            .toList()
+          ..sort();
+    final transactions = allTransactions.where((item) {
+      final payment = item['payment_status']?.toString() ?? 'pending';
+      final paid = payment == 'paid' || item['status'] == 'completed';
+      return (_financialPartnerFilter == 'all' ||
+              item['partner_name'] == _financialPartnerFilter) &&
+          (_financialModuleFilter == 'all' ||
+              item['service_type'] == _financialModuleFilter) &&
+          (_financialStatusFilter == 'all' ||
+              (_financialStatusFilter == 'received' && paid) ||
+              (_financialStatusFilter == 'pending' && !paid));
+    }).toList();
     final payoutPolicy =
         (_financialReport['payout_policy'] as Map?)?.cast<String, dynamic>() ??
         const <String, dynamic>{};
@@ -855,51 +885,171 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
       ),
       const SizedBox(height: 8),
       Card(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: LayoutBuilder(
+            builder: (context, constraints) => Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                SizedBox(
+                  width: constraints.maxWidth > 700
+                      ? 220
+                      : constraints.maxWidth,
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _financialPartnerFilter,
+                    decoration: const InputDecoration(
+                      labelText: 'Parceiro',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: 'all',
+                        child: Text('Todos os parceiros'),
+                      ),
+                      ...partnerOptions.map(
+                        (value) => DropdownMenuItem(
+                          value: value,
+                          child: Text(value, overflow: TextOverflow.ellipsis),
+                        ),
+                      ),
+                    ],
+                    onChanged: (value) => setState(
+                      () => _financialPartnerFilter = value ?? 'all',
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  width: constraints.maxWidth > 700
+                      ? 220
+                      : constraints.maxWidth,
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _financialModuleFilter,
+                    decoration: const InputDecoration(
+                      labelText: 'Módulo de serviço',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: 'all',
+                        child: Text('Todos os módulos'),
+                      ),
+                      ...moduleOptions.map(
+                        (value) => DropdownMenuItem(
+                          value: value,
+                          child: Text(
+                            _categoryLabel(value),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
+                    onChanged: (value) =>
+                        setState(() => _financialModuleFilter = value ?? 'all'),
+                  ),
+                ),
+                SizedBox(
+                  width: constraints.maxWidth > 700
+                      ? 180
+                      : constraints.maxWidth,
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _financialStatusFilter,
+                    decoration: const InputDecoration(
+                      labelText: 'Pagamento',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'all',
+                        child: Text('Todos os status'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'received',
+                        child: Text('Recebido'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'pending',
+                        child: Text('A receber'),
+                      ),
+                    ],
+                    onChanged: (value) =>
+                        setState(() => _financialStatusFilter = value ?? 'all'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(height: 8),
+      Card(
         clipBehavior: Clip.antiAlias,
         child: transactions.isEmpty
             ? const Padding(
                 padding: EdgeInsets.all(24),
                 child: Text('Nenhuma reserva ou venda no período.'),
               )
-            : SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: DataTable(
-                  columns: const [
-                    DataColumn(label: Text('Parceiro')),
-                    DataColumn(label: Text('Reserva / venda')),
-                    DataColumn(label: Text('Valor')),
-                    DataColumn(label: Text('Taxa administrativa')),
-                    DataColumn(label: Text('Afiliado')),
-                    DataColumn(label: Text('Guia / operador')),
-                    DataColumn(label: Text('Status')),
-                    DataColumn(label: Text('Detalhes')),
-                  ],
-                  rows: [
-                    for (final item in transactions)
-                      DataRow(
-                        cells: [
-                          DataCell(
-                            Text(item['partner_name']?.toString() ?? '—'),
-                          ),
-                          DataCell(
-                            Text(item['reservation_number']?.toString() ?? '—'),
-                          ),
-                          DataCell(Text(money(item['value']))),
-                          DataCell(Text(money(item['administrative_fee']))),
-                          DataCell(Text(money(item['affiliate_fee']))),
-                          DataCell(Text(money(item['guide_fee']))),
-                          DataCell(_financialStatusChip(item)),
-                          DataCell(
-                            IconButton(
-                              tooltip: 'Ver detalhes da transação',
-                              icon: const Icon(Icons.open_in_new_outlined),
-                              onPressed: () => _showFinancialTransaction(item),
-                            ),
-                          ),
+            : LayoutBuilder(
+                builder: (context, constraints) => constraints.maxWidth < 760
+                    ? Column(
+                        children: [
+                          for (final item in transactions)
+                            _financialTransactionCard(item, money),
                         ],
+                      )
+                    : SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: DataTable(
+                          columns: const [
+                            DataColumn(label: Text('Parceiro')),
+                            DataColumn(label: Text('Reserva / venda')),
+                            DataColumn(label: Text('Valor')),
+                            DataColumn(label: Text('Taxa administrativa')),
+                            DataColumn(label: Text('Afiliado')),
+                            DataColumn(label: Text('Guia / operador')),
+                            DataColumn(label: Text('Status')),
+                            DataColumn(label: Text('Detalhes')),
+                          ],
+                          rows: [
+                            for (final item in transactions)
+                              DataRow(
+                                cells: [
+                                  DataCell(
+                                    Text(
+                                      item['partner_name']?.toString() ?? '—',
+                                    ),
+                                  ),
+                                  DataCell(
+                                    Text(
+                                      item['reservation_number']?.toString() ??
+                                          '—',
+                                    ),
+                                  ),
+                                  DataCell(Text(money(item['value']))),
+                                  DataCell(
+                                    Text(money(item['administrative_fee'])),
+                                  ),
+                                  DataCell(Text(money(item['affiliate_fee']))),
+                                  DataCell(Text(money(item['guide_fee']))),
+                                  DataCell(_financialStatusChip(item)),
+                                  DataCell(
+                                    IconButton(
+                                      tooltip: 'Ver detalhes da transação',
+                                      icon: const Icon(
+                                        Icons.open_in_new_outlined,
+                                      ),
+                                      onPressed: () =>
+                                          _showFinancialTransaction(item),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                          ],
+                        ),
                       ),
-                  ],
-                ),
               ),
       ),
       if (payoutPolicy.isNotEmpty) ...[
@@ -910,6 +1060,56 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
         ),
       ],
     ];
+  }
+
+  Widget _financialTransactionCard(
+    Map<String, dynamic> item,
+    String Function(dynamic) money,
+  ) {
+    return InkWell(
+      onTap: () => _showFinancialTransaction(item),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    item['reservation_number']?.toString() ?? '—',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                _financialStatusChip(item),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(item['partner_name']?.toString() ?? 'Parceiro'),
+            Text(
+              _categoryLabel(item['service_type']?.toString() ?? ''),
+              style: const TextStyle(color: Color(0xFF64748B)),
+            ),
+            const Divider(height: 18),
+            _financialDetail('Valor', money(item['value'])),
+            _financialDetail(
+              'Taxa administrativa',
+              money(item['administrative_fee']),
+            ),
+            _financialDetail('Afiliado', money(item['affiliate_fee'])),
+            _financialDetail('Guia / operador', money(item['guide_fee'])),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: () => _showFinancialTransaction(item),
+                icon: const Icon(Icons.visibility_outlined, size: 18),
+                label: const Text('Ver detalhes'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _financialStatusChip(Map<String, dynamic> item) {
