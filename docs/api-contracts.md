@@ -1,5 +1,15 @@
 # Contratos De API
 
+## Relatório financeiro turístico
+
+`GET /tourism/commissions/report` retorna o resumo já separado para as abas
+financeiras: `gross_sales_total` (venda ao cliente), `provider_payout_total`
+(repasse ao parceiro executor), `agency_margin_total`, `company_net_total`,
+`operator_total` e `affiliate_total`. Cada item em `items` expõe os mesmos
+valores em `gross_sale`, `provider_payout`, `agency_margin` e `company_net`.
+As chaves legadas `company_total` e `provider_total` continuam presentes para
+compatibilidade com versões anteriores do Flutter.
+
 Reservas turísticas retornam `passengers` com CPF e `payment_status` (`paid`,
 `partial` ou `pending`). O pagamento em `POST /tourism/reservations/{id}/pay`
 aceita `{ "payment_mode": "full" | "partial" }`; o estado também é refletido

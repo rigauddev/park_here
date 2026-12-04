@@ -2097,18 +2097,36 @@ async def commissions_report(
         stmt = stmt.where(TourismReservation.scheduled_date <= end)
     sellers = dict((await db.execute(select(User.id, User.name).where(User.tenant_id == current_user.tenant_id))).all())
     rows = (await db.scalars(stmt.order_by(TourismReservation.scheduled_date.desc()))).all()
+    # Keep the report explicit: the amount charged to the customer is not the
+    # agency's revenue when an external partner executes the offer.  This
+    # makes the same endpoint useful for the financial tabs (sales, payouts,
+    # margin and commissions) without requiring the client to reimplement the
+    # split rules.
+    gross_sales = sum(row.agreed_amount or 0 for row in rows)
+    provider_total = sum(row.provider_payout_amount or 0 for row in rows)
+    agency_margin_total = sum(row.agency_commission_amount or 0 for row in rows)
+    affiliate_total = sum(row.affiliate_commission_amount or 0 for row in rows)
+    operator_total = sum(row.operator_commission_amount or 0 for row in rows)
+    company_total = sum(max(0, (row.agency_commission_amount or 0) - (row.affiliate_commission_amount or 0) - (row.operator_commission_amount or 0)) for row in rows)
     return {
         "total_reservations": len(rows),
-        "company_total": sum(max(0, (row.agency_commission_amount or 0) - (row.affiliate_commission_amount or 0) - (row.operator_commission_amount or 0)) for row in rows),
-        "provider_total": sum(row.provider_payout_amount or 0 for row in rows),
-        "affiliate_total": sum(row.affiliate_commission_amount or 0 for row in rows),
-        "operator_total": sum(row.operator_commission_amount or 0 for row in rows),
+        "gross_sales_total": round(gross_sales, 2),
+        "provider_payout_total": round(provider_total, 2),
+        "agency_margin_total": round(agency_margin_total, 2),
+        "company_net_total": round(company_total, 2),
+        "affiliate_total": round(affiliate_total, 2),
+        "operator_total": round(operator_total, 2),
+        # Backward-compatible aliases consumed by the current Flutter report.
+        "company_total": round(company_total, 2),
+        "provider_total": round(provider_total, 2),
         "items": [{"seller_name": sellers.get(row.seller_id), "reservation_number": row.reservation_number, "scheduled_date": row.scheduled_date.isoformat(),
-                   "amount": row.agreed_amount, "affiliate_code": row.affiliate_code,
+                   "amount": row.agreed_amount, "gross_sale": row.agreed_amount, "affiliate_code": row.affiliate_code,
                    "affiliate_commission": row.affiliate_commission_amount,
                    "operator_commission": row.operator_commission_amount,
                    "provider_payout": row.provider_payout_amount,
                    "agency_commission": row.agency_commission_amount,
+                   "agency_margin": row.agency_commission_amount,
+                   "company_net": max(0, (row.agency_commission_amount or 0) - (row.affiliate_commission_amount or 0) - (row.operator_commission_amount or 0)),
                    "financial_received_amount": row.financial_received_amount,
                    "financial_recognition_mode": row.financial_recognition_mode} for row in rows],
     }
