@@ -499,6 +499,7 @@ async def admin_financial_report(
                         affiliate_fee: float = 0, guide_fee: float = 0,
                         status: str, payment_status: str, created_at=None,
                         reservation_number: str | None = None):
+        received = payment_status == "paid" or status == "completed"
         transactions.append({
             "tenant_id": tenant_id,
             "partner_name": partner_name,
@@ -512,7 +513,7 @@ async def admin_financial_report(
             "status": status,
             "payment_status": payment_status,
             "created_at": created_at.isoformat() if created_at else None,
-            "payout_due_business_days": 5 if (affiliate_fee or guide_fee) else None,
+            "payout_due_business_days": 5 if received and (affiliate_fee or guide_fee) else None,
         })
 
     for partner_tenant_id, profile in profile_by_tenant.items():
@@ -671,7 +672,12 @@ async def admin_financial_report(
         "platform_fees_received": round(sum(row["platform_fees_received"] for row in rows), 2),
         "partner_payable": round(sum(row["partner_payable"] for row in rows), 2),
         "affiliate_guide_payable": round(
-            sum(item["affiliate_fee"] + item["guide_fee"] for item in transactions), 2
+            sum(
+                item["affiliate_fee"] + item["guide_fee"]
+                for item in transactions
+                if item["payment_status"] == "paid" or item["status"] == "completed"
+            ),
+            2,
         ),
     }
     transactions.sort(key=lambda item: item.get("created_at") or "", reverse=True)
