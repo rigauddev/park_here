@@ -493,12 +493,20 @@ async def admin_financial_report(
 
     rows: list[dict] = []
     transactions: list[dict] = []
+    tenant_users = (await db.scalars(select(User).where(User.tenant_id.in_(eligible_tenants)))).all() if eligible_tenants else []
+    user_name_by_id = {
+        user.id: (getattr(user, "full_name", None) or getattr(user, "name", None) or user.email)
+        for user in tenant_users
+    }
 
     def add_transaction(*, tenant_id: str, partner_name: str, service_type: str,
                         reservation_id: str, value: float, admin_fee: float = 0,
                         affiliate_fee: float = 0, guide_fee: float = 0,
                         status: str, payment_status: str, created_at=None,
-                        reservation_number: str | None = None):
+                        reservation_number: str | None = None,
+                        affiliate_name: str | None = None,
+                        guide_name: str | None = None,
+                        affiliate_code: str | None = None):
         received = payment_status == "paid" or status == "completed"
         transactions.append({
             "tenant_id": tenant_id,
@@ -510,6 +518,9 @@ async def admin_financial_report(
             "administrative_fee": round(admin_fee, 2),
             "affiliate_fee": round(affiliate_fee, 2),
             "guide_fee": round(guide_fee, 2),
+            "affiliate_name": affiliate_name,
+            "guide_name": guide_name,
+            "affiliate_code": affiliate_code,
             "status": status,
             "payment_status": payment_status,
             "created_at": created_at.isoformat() if created_at else None,
@@ -644,6 +655,9 @@ async def admin_financial_report(
                         status=str(reservation.status), payment_status=str(reservation.payment_status),
                         created_at=reservation.created_at,
                         reservation_number=getattr(reservation, "reservation_number", None),
+                        affiliate_name=reservation.affiliate_code,
+                        guide_name=user_name_by_id.get(reservation.seller_id),
+                        affiliate_code=reservation.affiliate_code,
                     )
             elif active_service_type == "convenience":
                 sales = (await db.scalars(select(ParkingConvenienceSale).where(
@@ -680,6 +694,18 @@ async def admin_financial_report(
             2,
         ),
     }
+    paid_transactions = [
+        item for item in transactions
+        if item["payment_status"] == "paid" or item["status"] == "completed"
+    ]
+    # Keep the combined field for API compatibility, but expose independent
+    # balances so the administrative dashboard can schedule each payout type.
+    summary["affiliate_payable"] = round(
+        sum(item["affiliate_fee"] for item in paid_transactions), 2
+    )
+    summary["guide_payable"] = round(
+        sum(item["guide_fee"] for item in paid_transactions), 2
+    )
     transactions.sort(key=lambda item: item.get("created_at") or "", reverse=True)
     return {
         "filters": {"tenant_id": tenant_id, "service_type": service_type},

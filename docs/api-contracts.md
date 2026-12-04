@@ -174,7 +174,9 @@ O mesmo endpoint também retorna `transactions`, uma lista normalizada para o
 relatório detalhado do administrador. Cada item contém `partner_name`,
 `service_type`, `reservation_id`, `reservation_number` (identificador curto
 para exibição), `value`, `administrative_fee`, `affiliate_fee`, `guide_fee`,
-`status`, `payment_status` e `created_at`. O painel usa esses dados para
+`affiliate_name` (quando identificado), `guide_name` (quando identificado),
+`affiliate_code` (quando informado), `status`, `payment_status` e `created_at`.
+O painel usa esses dados para
 mostrar as colunas parceiro, reserva/venda, valor, taxa administrativa,
 afiliado, guia/operador, status e detalhes da transação.
 
@@ -184,7 +186,10 @@ valores recebidos ou conciliados pela plataforma para posterior repasse. A
 política retornada em `payout_policy` informa o prazo operacional de até 5
 dias úteis após a confirmação/conciliação. `summary.partner_payable` continua
 representando o valor devido aos parceiros executores, separado dessas
-comissões.
+comissões. Para o painel, `summary.affiliate_payable` e
+`summary.guide_payable` apresentam os totais separados de cada grupo; quando
+ausentes, o cliente pode usar o legado `affiliate_guide_payable` como
+compatibilidade.
 
 ### Gestão administrativa de parceiros, taxas individuais e clientes
 
