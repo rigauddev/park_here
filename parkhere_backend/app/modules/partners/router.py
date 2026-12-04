@@ -2236,11 +2236,18 @@ async def get_partner_financial_summary(
     tourism_pre = [r for r in tourism_reservations if r.status in {"pending_whatsapp", "pending_payment", "waitlist"}]
     # Finance must report money actually received. A partial payment is a
     # legitimate movement and cannot vanish simply because the balance remains.
-    tourism_revenue = sum(float(r.amount_paid or r.agreed_amount or 0) for r in tourism_paid)
-    tourism_revenue += sum(float(r.amount_paid or 0) for r in tourism_partial)
+    # The persisted snapshot is gross for manual/establishment payments and
+    # becomes the agency margin after a provider-confirmed app payment. This
+    # keeps the report compatible with the MVP while avoiding a future double
+    # count of the external provider's R$ 700,00 repasse.
+    tourism_revenue = sum(float(r.financial_received_amount or r.amount_paid or r.agreed_amount or 0) for r in tourism_paid)
+    tourism_revenue += sum(float(r.financial_received_amount or r.amount_paid or 0) for r in tourism_partial)
     tourism_affiliate = sum(float(r.affiliate_commission_amount or 0) for r in tourism_paid)
     tourism_operator = sum(float(r.operator_commission_amount or 0) for r in tourism_paid)
     tourism_net = round(tourism_revenue - tourism_affiliate - tourism_operator, 2)
+    tourism_gross_sales = sum(float(r.agreed_amount or 0) for r in tourism_paid)
+    tourism_provider_payout = sum(float(r.provider_payout_amount or 0) for r in tourism_paid)
+    tourism_agency_revenue = sum(float(r.agency_commission_amount or 0) for r in tourism_paid)
 
     # 3. Convenience sales query
     conv_query = select(ParkingConvenienceSale).where(
@@ -2358,6 +2365,9 @@ async def get_partner_financial_summary(
             "pre_reservation_count": len(tourism_pre),
             "cancelled_count": len(tourism_cancelled),
             "gross_revenue": round(tourism_revenue, 2),
+            "gross_sales": round(tourism_gross_sales, 2),
+            "provider_payout": round(tourism_provider_payout, 2),
+            "agency_revenue": round(tourism_agency_revenue, 2),
             "affiliate_commissions": round(tourism_affiliate, 2),
             "operator_commissions": round(tourism_operator, 2),
             "net_revenue": tourism_net,

@@ -371,6 +371,79 @@ def _payment_intent_payload(row: TourismPaymentIntent) -> dict:
     }
 
 
+def _reservation_split(offer: TourismOffer, amount: float, party_size: int) -> tuple[float, float]:
+    """Return ``(provider_payout, agency_margin)`` for a reservation.
+
+    ``offer.price`` is the published sale price. For a partner-executed
+    offer, the configured per-person agency commission is the agency margin;
+    the remaining published amount is the provider payout. For an own offer
+    the whole sale belongs to the agency.
+    """
+    sale_amount = round(max(0, amount), 2)
+    if (offer.provider_type or "own") == "own":
+        return 0.0, sale_amount
+    provider_per_person = max(
+        0.0, (offer.price or 0) - (offer.agency_commission_per_person or 0)
+    )
+    provider_amount = round(min(sale_amount, provider_per_person * party_size), 2)
+    return provider_amount, round(max(0, sale_amount - provider_amount), 2)
+
+
+def _commission_for_base(kind: str, value: float, base: float) -> float:
+    """Calculate a fixed or percentage commission without changing fixed fees."""
+    if kind == "fixed":
+        return round(max(0, value), 2)
+    return round(max(0, base) * max(0, value) / 100, 2)
+
+
+def _reservation_commissions(
+    offer: TourismOffer,
+    unit: TourismUnit,
+    amount: float,
+    party_size: int,
+    *,
+    seller_id: str | None,
+    affiliate_code: str | None,
+) -> tuple[float, float, float, float]:
+    """Return provider payout, agency margin, affiliate and operator values.
+
+    Percentage commissions for partner offers are based on the agency margin,
+    never on the amount that is owed to the external provider. Fixed
+    commissions remain the configured fixed amount. Own offers use the full
+    sale as the commission base.
+    """
+    provider_amount, agency_amount = _reservation_split(offer, amount, party_size)
+    commission_base = agency_amount
+    affiliate_amount = (
+        _commission_for_base(unit.affiliate_commission_type, unit.affiliate_commission_value, commission_base)
+        if affiliate_code else 0.0
+    )
+    operator_amount = (
+        _commission_for_base(unit.operator_commission_type, unit.operator_commission_value, commission_base)
+        if seller_id else 0.0
+    )
+    return provider_amount, agency_amount, affiliate_amount, operator_amount
+
+
+def _set_financial_recognition(reservation: TourismReservation, *, app_payment_confirmed: bool) -> None:
+    """Snapshot the amount that belongs in the partner financial report.
+
+    Manual/establishment payments remain gross until the app payment provider
+    is active. A provider-confirmed app payment recognizes only the agency
+    margin for partner-executed offers (or the full own-offer sale).
+    """
+    if app_payment_confirmed:
+        reservation.financial_received_amount = round(
+            reservation.agency_commission_amount if reservation.provider_payout_amount > 0
+            else reservation.agreed_amount,
+            2,
+        )
+        reservation.financial_recognition_mode = "app_margin" if reservation.provider_payout_amount > 0 else "app_own_sale"
+    else:
+        reservation.financial_received_amount = round(reservation.amount_paid or 0, 2)
+        reservation.financial_recognition_mode = "manual_gross"
+
+
 async def _create_tourism_payment_intent(
     db: AsyncSession,
     reservation: TourismReservation,
@@ -1529,13 +1602,14 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
         reservation_fee_amount = 0
     short_number = f"SH-{secrets.token_hex(4).upper()}"
     answers = {**data.answers, "booking_mode": data.booking_mode, "passengers": data.passengers}
-    commission_base = offer.price * data.party_size
-    affiliate_value = unit.affiliate_commission_value
-    operator_value = unit.operator_commission_value
-    affiliate_amount = affiliate_value if unit.affiliate_commission_type == "fixed" else commission_base * affiliate_value / 100
-    operator_amount = operator_value if unit.operator_commission_type == "fixed" else commission_base * operator_value / 100
-    agency_amount = round((offer.agency_commission_per_person or 0) * data.party_size, 2)
-    provider_amount = round(max(0, agreed_amount - agency_amount), 2)
+    provider_amount, agency_amount, affiliate_amount, operator_amount = _reservation_commissions(
+        offer,
+        unit,
+        agreed_amount,
+        data.party_size,
+        seller_id=current_user.id if is_staff else None,
+        affiliate_code=data.affiliate_code,
+    )
     row = TourismReservation(tenant_id=unit.tenant_id, unit_id=unit.id, offer_id=offer.id,
         customer_user_id=customer_id, seller_id=current_user.id if is_staff else None, scheduled_date=scheduled_date, departure_id=departure.id if departure else None, party_size=data.party_size,
         answers=json.dumps(answers), status=initial_status,
@@ -1544,8 +1618,8 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
         payment_mode="full" if data.booking_mode in {"pay", "reservation"} else None,
         reservation_number=short_number,
         fleet_id=departure.fleet_id if departure else offer.fleet_id,
-        affiliate_code=data.affiliate_code, affiliate_commission_amount=affiliate_amount if data.affiliate_code else 0,
-        operator_commission_amount=operator_amount if is_staff else 0)
+        affiliate_code=data.affiliate_code, affiliate_commission_amount=affiliate_amount,
+        operator_commission_amount=operator_amount)
     row.provider_payout_amount = provider_amount
     row.agency_commission_amount = agency_amount
     db.add(row)
@@ -1795,13 +1869,14 @@ async def update_reservation_amount(
             detail=f"O valor não pode ficar abaixo de R$ {floor:.2f} para este passeio",
         )
     reservation.agreed_amount = round(data.amount, 2)
-    # Recalcula a divisão mantendo a comissão por pessoa configurada no
-    # passeio. A tarifa do parceiro não muda quando o operador concede um
-    # acréscimo; o excedente permanece com a agência.
-    agency_per_person = offer.agency_commission_per_person or 0
-    provider_per_person = 0 if (offer.provider_type or "own") == "own" else max(0, (offer.price or 0) - agency_per_person)
-    reservation.provider_payout_amount = round(min(reservation.agreed_amount, provider_per_person * reservation.party_size), 2)
-    reservation.agency_commission_amount = round(max(0, reservation.agreed_amount - reservation.provider_payout_amount), 2)
+    reservation.provider_payout_amount, reservation.agency_commission_amount, reservation.affiliate_commission_amount, reservation.operator_commission_amount = _reservation_commissions(
+        offer,
+        await db.get(TourismUnit, reservation.unit_id),
+        reservation.agreed_amount,
+        reservation.party_size,
+        seller_id=reservation.seller_id,
+        affiliate_code=reservation.affiliate_code,
+    )
     await db.commit(); await db.refresh(reservation)
     return {"reservation_number": reservation.reservation_number, "agreed_amount": reservation.agreed_amount,
             "provider_payout_amount": reservation.provider_payout_amount,
@@ -1901,6 +1976,10 @@ async def confirm_tourism_manual_payment(
     reservation.amount_paid = round((reservation.amount_paid or 0) + data.amount, 2)
     reservation.payment_mode = "full" if reservation.amount_paid >= (reservation.agreed_amount or 0) else "partial"
     reservation.payment_status = "paid" if reservation.payment_mode == "full" else "partial"
+    # Homologação/MVP: pagamento no estabelecimento continua sendo
+    # reconhecido pelo valor efetivamente recebido. O reconhecimento pela
+    # margem da agência só ocorre no webhook autenticado do provedor do app.
+    _set_financial_recognition(reservation, app_payment_confirmed=False)
     # A configured reservation fee guarantees the spot even when the balance
     # remains open. Without a configured fee, only full payment confirms it.
     fee_paid = reservation.reservation_fee_amount > 0 and reservation.amount_paid >= reservation.reservation_fee_amount
@@ -2003,7 +2082,9 @@ async def commissions_report(
                    "affiliate_commission": row.affiliate_commission_amount,
                    "operator_commission": row.operator_commission_amount,
                    "provider_payout": row.provider_payout_amount,
-                   "agency_commission": row.agency_commission_amount} for row in rows],
+                   "agency_commission": row.agency_commission_amount,
+                   "financial_received_amount": row.financial_received_amount,
+                   "financial_recognition_mode": row.financial_recognition_mode} for row in rows],
     }
 
 
@@ -2012,11 +2093,20 @@ async def confirm_reservation(reservation_id: str, data: ReservationConfirm, db:
     if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN}: raise HTTPException(status_code=403, detail="Sem permissão para confirmar")
     row = await db.scalar(select(TourismReservation).where(TourismReservation.id == reservation_id, TourismReservation.tenant_id == current_user.tenant_id))
     if row is None: raise HTTPException(status_code=404, detail="Pré-reserva não encontrada")
-    await _unit_for_user(db, row.unit_id, current_user)
+    unit = await _unit_for_user(db, row.unit_id, current_user)
     if data.amount > 0:
         row.agreed_amount = data.amount
+        offer = await db.get(TourismOffer, row.offer_id)
+        if offer is not None:
+            row.provider_payout_amount, row.agency_commission_amount, row.affiliate_commission_amount, row.operator_commission_amount = _reservation_commissions(
+                offer,
+                unit,
+                row.agreed_amount,
+                row.party_size,
+                seller_id=row.seller_id,
+                affiliate_code=row.affiliate_code,
+            )
     row.payment_mode = data.payment_mode
-    unit = await _unit_for_user(db, row.unit_id, current_user)
     if data.amount == 0:
         if current_user.role == UserRoleEnum.OPERATOR and not unit.allow_operator_unpaid_confirmation:
             raise HTTPException(status_code=403, detail="O gestor não autorizou confirmar sem pagamento")

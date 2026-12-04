@@ -122,6 +122,12 @@ class TourismReservation(BaseModel):
     operator_commission_amount = Column(Float, nullable=False, default=0)
     provider_payout_amount = Column(Float, nullable=False, default=0)
     agency_commission_amount = Column(Float, nullable=False, default=0)
+    # Valor reconhecido no financeiro da agência. Enquanto o pagamento é
+    # manual/estabelecimento, o snapshot é o valor recebido. Quando o
+    # provedor do app confirmar o pagamento, passa a ser a margem da agência
+    # (ou a venda integral de um passeio próprio).
+    financial_received_amount = Column(Float, nullable=False, default=0)
+    financial_recognition_mode = Column(String(24), nullable=False, default="manual_gross")
 
     @property
     def answers_dict(self):

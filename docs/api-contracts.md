@@ -1911,6 +1911,18 @@ confirmar o pagamento de modo autenticado, sem alterar o contrato da tela.
 - `GET /tourism/commissions/report` retorna também `provider_total` e, em cada
   item, `provider_payout`/`agency_commission`, além das comissões de operador e
   afiliado.
+- A divisão financeira de uma oferta parceira usa o valor publicado como venda
+  (`agreed_amount`), o repasse congelado ao executor (`provider_payout_amount`)
+  e a margem da agência (`agency_commission_amount`). Comissões percentuais de
+  operador/afiliado usam a margem da agência; comissões fixas permanecem no
+  valor configurado. Em uma venda própria, a margem é o valor integral.
+- `financial_received_amount` é o snapshot usado no Financeiro Pro. Enquanto
+  o pagamento é manual no estabelecimento, ele registra o valor efetivamente
+  recebido (bruto). Quando Mercado Pago/um provedor autenticado confirmar o
+  pagamento pelo app, o snapshot passa a registrar somente a margem da agência
+  em ofertas parceiras (por exemplo, venda R$ 900, repasse R$ 700, receita
+  ServiceHub/agência R$ 200). `financial_recognition_mode` identifica
+  `manual_gross`, `app_margin` ou `app_own_sale`.
 
 ## Departamento pessoal (RH)
 

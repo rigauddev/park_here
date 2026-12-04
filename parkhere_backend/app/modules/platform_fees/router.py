@@ -306,6 +306,7 @@ def _admin_financial_line(
     platform_fees: float,
     operations_paid: int,
     operations_pending: int,
+    partner_payable: float | None = None,
 ) -> dict:
     """Normalize each module without treating its rows as parking rows."""
     paid_amount = round(paid_amount, 2)
@@ -320,7 +321,10 @@ def _admin_financial_line(
         "platform_fees_received": platform_fees,
         # A split/provider settlement may still be pending. This is the amount
         # due to the partner, not a claim that it has already been transferred.
-        "partner_payable": round(max(0, paid_amount - platform_fees), 2),
+        "partner_payable": round(
+            max(0, partner_payable if partner_payable is not None else paid_amount - platform_fees),
+            2,
+        ),
         "operations_paid": operations_paid,
         "operations_pending": operations_pending,
     }
@@ -430,12 +434,17 @@ async def admin_financial_report(
                 pending = [row for row in reservations if row.status not in {"cancelled", "expired"} and row.payment_status != "paid"]
                 # Tourism stores commissions separately; a platform fee snapshot
                 # will be added when its central payment provider is enabled.
+                recognized_amount = sum(float(row.financial_received_amount or row.amount_paid or row.agreed_amount or 0) for row in paid)
                 rows.append(_admin_financial_line(
                     tenant_id=partner_tenant_id, partner_name=partner_name, service_type="tourism_company",
-                    paid_amount=sum(float(row.amount_paid or row.agreed_amount or 0) for row in paid),
+                    paid_amount=recognized_amount,
                     pending_amount=sum(max(0, float(row.agreed_amount or 0) - float(row.amount_paid or 0)) for row in pending),
                     platform_fees=0, operations_paid=len(paid), operations_pending=len(pending),
-                ))
+                    partner_payable=sum(float(row.provider_payout_amount or 0) for row in paid),
+                ) | {
+                    "gross_sales": round(sum(float(row.agreed_amount or 0) for row in paid), 2),
+                    "agency_revenue": round(sum(float(row.agency_commission_amount or 0) for row in paid), 2),
+                })
 
     summary = {
         "received": round(sum(row["received"] for row in rows), 2),
