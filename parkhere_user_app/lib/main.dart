@@ -10,6 +10,7 @@ import 'core/i18n/app_localizations.dart';
 import 'core/widgets/api_feedback.dart';
 import 'features/auth/pages/auth_gate.dart';
 import 'features/partner_management/pages/public_convenience_menu_page.dart';
+import 'features/sports/pages/sports_field_booking_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -31,6 +32,7 @@ class ParkFinderApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final locale = ref.watch(appLanguageProvider);
     final publicMenuId = _publicMenuId();
+    final publicSportsUnitId = _publicSportsUnitId();
     return MaterialApp(
       navigatorKey: ApiFeedback.navigatorKey,
       debugShowCheckedModeBanner: false,
@@ -44,9 +46,14 @@ class ParkFinderApp extends ConsumerWidget {
         GlobalWidgetsLocalizations.delegate,
       ],
       title: appNameFor(locale),
-      home: publicMenuId == null
-          ? const AuthGate()
-          : PublicConvenienceMenuPage(parkingId: publicMenuId),
+      home: publicMenuId != null
+          ? PublicConvenienceMenuPage(parkingId: publicMenuId)
+          : publicSportsUnitId != null
+              ? SportsFieldBookingPage(
+                  unitId: publicSportsUnitId,
+                  unitName: 'Campos e quadras',
+                )
+              : const AuthGate(),
     );
   }
 
@@ -54,6 +61,17 @@ class ParkFinderApp extends ConsumerWidget {
     final segments = Uri.base.pathSegments;
     if (segments.length == 2 && segments.first == 'menu') {
       final id = segments.last.trim();
+      return id.isEmpty ? null : id;
+    }
+    return null;
+  }
+
+  String? _publicSportsUnitId() {
+    final segments = Uri.base.pathSegments;
+    if (segments.length == 3 &&
+        segments[0] == 'sports' &&
+        segments[1] == 'units') {
+      final id = segments[2].trim();
       return id.isEmpty ? null : id;
     }
     return null;
