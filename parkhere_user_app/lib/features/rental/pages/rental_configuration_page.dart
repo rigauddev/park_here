@@ -65,6 +65,10 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
     try {
       _token = (await LocalStorageService().getTokens())['access'];
       if (_token == null) throw Exception('Sessão expirada.');
+      final companyId = widget.company['id']?.toString();
+      if (companyId == null || companyId.isEmpty || companyId == 'null') {
+        throw Exception('A unidade da locadora não foi identificada.');
+      }
       // Recarrega a unidade antes de editar. A tela de gestão pode ter sido
       // aberta com um snapshot antigo, especialmente após criar a locadora.
       final companies = await _service.companies(_token!);
@@ -75,22 +79,19 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
       // O preço é definido por veículo. Planos antigos não participam mais
       // desta configuração comercial para não conflitar com a diária.
       final items = await _service
-          .items(widget.company['id'].toString(), _token!)
+          .items(companyId, _token!)
           .timeout(const Duration(seconds: 15));
-      final settings = Map<String, dynamic>.from(
-        current['settings'] as Map? ?? const {},
-      );
-      final operatingHours = Map<String, dynamic>.from(
-        current['operating_hours'] as Map? ?? const {},
-      );
-      final weekdayHours = Map<String, dynamic>.from(
-        operatingHours['monday'] as Map? ?? const {},
-      );
+      final settings = _mapValue(current['settings']);
+      final operatingHours = _mapValue(current['operating_hours']);
+      final weekdayHours = _mapValue(operatingHours['monday']);
       final protections = (settings['protection_options'] as List? ?? const [])
           .whereType<Map>()
           .map((item) => Map<String, dynamic>.from(item))
           .toList();
-      _items = items;
+      _items = items
+          .where((item) => item['id'] != null && item['name'] != null)
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
       _feeMode = settings['reservation_fee_mode'] == 'fixed'
           ? 'fixed'
           : 'percentage';
@@ -98,9 +99,18 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
           ? 'manual'
           : 'automatic';
       _fee.text = (settings['reservation_fee_value'] ?? 50).toString();
-      _refundDeadline = settings['refund_deadline_hours']?.toString() ?? '72';
+      final configuredDeadline = settings['refund_deadline_hours']?.toString();
+      _refundDeadline = const {'24', '48', '72'}.contains(configuredDeadline)
+          ? configuredDeadline!
+          : '72';
       _afterDeadline =
-          settings['after_deadline_policy']?.toString() ?? 'credit_70';
+          const {
+            'credit_70',
+            'retain_fee',
+            'no_refund',
+          }.contains(settings['after_deadline_policy']?.toString())
+          ? settings['after_deadline_policy'].toString()
+          : 'credit_70';
       _opening.text = weekdayHours['open']?.toString() ?? _opening.text;
       _closing.text = weekdayHours['close']?.toString() ?? _closing.text;
       _setProtectionPrice(_basic, protections, 'basic');
@@ -114,6 +124,11 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Map<String, dynamic> _mapValue(Object? value) {
+    if (value is Map) return Map<String, dynamic>.from(value);
+    return <String, dynamic>{};
   }
 
   void _setProtectionPrice(
@@ -614,7 +629,7 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
               (item) => Chip(
                 avatar: const Icon(Icons.extension_outlined, size: 18),
                 label: Text(
-                  '${item['name']} · R\$ ${((item['price_per_day'] as num?) ?? 0).toStringAsFixed(2)}/dia',
+                  '${item['name']?.toString() ?? 'Acessório'} · R\$ ${_itemPrice(item).toStringAsFixed(2)}/dia',
                 ),
               ),
             ),
@@ -628,6 +643,13 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
       ),
     ],
   );
+
+  double _itemPrice(Map<String, dynamic> item) {
+    final value = item['price_per_day'];
+    return value is num
+        ? value.toDouble()
+        : double.tryParse(value?.toString() ?? '') ?? 0;
+  }
 
   Widget _protectionRow(
     IconData icon,

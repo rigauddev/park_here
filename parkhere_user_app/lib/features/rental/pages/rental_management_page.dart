@@ -814,17 +814,21 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
                   ),
                   if (widget.managementMode)
                     OutlinedButton.icon(
-                      onPressed: () async {
-                        final changed = await Navigator.of(context).push<bool>(
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                RentalConfigurationPage(company: _selected!),
-                          ),
-                        );
-                        if (changed == true && mounted) {
-                          setState(() => _future = _load());
-                        }
-                      },
+                      onPressed: _selected == null
+                          ? null
+                          : () async {
+                              final changed = await Navigator.of(context)
+                                  .push<bool>(
+                                    MaterialPageRoute(
+                                      builder: (_) => RentalConfigurationPage(
+                                        company: _selected!,
+                                      ),
+                                    ),
+                                  );
+                              if (changed == true && mounted) {
+                                setState(() => _future = _load());
+                              }
+                            },
                       icon: const Icon(Icons.tune_outlined),
                       label: const Text('Configurar locadora'),
                     ),
@@ -1385,8 +1389,8 @@ class _RentalManagementPageState extends State<RentalManagementPage> {
                   vehicles[index]['status'] != 'maintenance'
               ? () => _setVehicleStatus(vehicles[index], 'maintenance')
               : null,
-          onRelease: !widget.operatorMode &&
-                  vehicles[index]['status'] == 'maintenance'
+          onRelease:
+              !widget.operatorMode && vehicles[index]['status'] == 'maintenance'
               ? () => _setVehicleStatus(vehicles[index], 'available')
               : null,
         ),
