@@ -753,6 +753,15 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
     final rows =
         (_financialReport['partners'] as List?)?.cast<Map<String, dynamic>>() ??
         const [];
+    final transactions =
+        (_financialReport['transactions'] as List?)
+            ?.whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList() ??
+        const <Map<String, dynamic>>[];
+    final payoutPolicy =
+        (_financialReport['payout_policy'] as Map?)?.cast<String, dynamic>() ??
+        const <String, dynamic>{};
     String money(dynamic value) =>
         'R\$ ${((value as num?) ?? 0).toStringAsFixed(2)}';
     return [
@@ -763,6 +772,11 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
       const SizedBox(height: 4),
       const Text(
         'Recebimentos, valores a receber, taxas e repasses por parceiro e módulo.',
+      ),
+      const SizedBox(height: 8),
+      const Text(
+        'Repasse pendente é o valor de comissão de afiliados e guias que ainda precisa ser conciliado e pago. O prazo operacional é de até 5 dias úteis após a confirmação.',
+        style: TextStyle(color: Color(0xFF64748B)),
       ),
       const SizedBox(height: 12),
       Wrap(
@@ -785,9 +799,14 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
             Icons.receipt_long_outlined,
           ),
           _overviewCard(
-            'Repasses pendentes',
+            'Repasse aos parceiros',
             money(summary['partner_payable']),
             Icons.account_balance_outlined,
+          ),
+          _overviewCard(
+            'Afiliados e guias a repassar',
+            money(summary['affiliate_guide_payable']),
+            Icons.people_alt_outlined,
           ),
         ],
       ),
@@ -819,8 +838,160 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
             ),
           ),
         ),
+      const SizedBox(height: 24),
+      Row(
+        children: [
+          const Expanded(
+            child: Text(
+              'Relatório detalhado das reservas',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+          ),
+          Text(
+            '${transactions.length} lançamento(s)',
+            style: const TextStyle(color: Color(0xFF64748B)),
+          ),
+        ],
+      ),
+      const SizedBox(height: 8),
+      Card(
+        clipBehavior: Clip.antiAlias,
+        child: transactions.isEmpty
+            ? const Padding(
+                padding: EdgeInsets.all(24),
+                child: Text('Nenhuma reserva ou venda no período.'),
+              )
+            : SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: DataTable(
+                  columns: const [
+                    DataColumn(label: Text('Parceiro')),
+                    DataColumn(label: Text('Reserva / venda')),
+                    DataColumn(label: Text('Valor')),
+                    DataColumn(label: Text('Taxa administrativa')),
+                    DataColumn(label: Text('Afiliado')),
+                    DataColumn(label: Text('Guia / operador')),
+                    DataColumn(label: Text('Status')),
+                    DataColumn(label: Text('Detalhes')),
+                  ],
+                  rows: [
+                    for (final item in transactions)
+                      DataRow(
+                        cells: [
+                          DataCell(
+                            Text(item['partner_name']?.toString() ?? '—'),
+                          ),
+                          DataCell(
+                            Text(item['reservation_number']?.toString() ?? '—'),
+                          ),
+                          DataCell(Text(money(item['value']))),
+                          DataCell(Text(money(item['administrative_fee']))),
+                          DataCell(Text(money(item['affiliate_fee']))),
+                          DataCell(Text(money(item['guide_fee']))),
+                          DataCell(_financialStatusChip(item)),
+                          DataCell(
+                            IconButton(
+                              tooltip: 'Ver detalhes da transação',
+                              icon: const Icon(Icons.open_in_new_outlined),
+                              onPressed: () => _showFinancialTransaction(item),
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+      ),
+      if (payoutPolicy.isNotEmpty) ...[
+        const SizedBox(height: 10),
+        Text(
+          payoutPolicy['description']?.toString() ?? '',
+          style: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
+        ),
+      ],
     ];
   }
+
+  Widget _financialStatusChip(Map<String, dynamic> item) {
+    final payment = item['payment_status']?.toString() ?? 'pending';
+    final paid = payment == 'paid' || item['status'] == 'completed';
+    return Chip(
+      label: Text(paid ? 'Recebido' : 'A receber'),
+      avatar: Icon(
+        paid ? Icons.check_circle_outline : Icons.schedule_outlined,
+        size: 16,
+      ),
+      backgroundColor: paid ? Colors.green.shade50 : Colors.amber.shade50,
+      side: BorderSide(
+        color: paid ? Colors.green.shade200 : Colors.amber.shade300,
+      ),
+    );
+  }
+
+  Future<void> _showFinancialTransaction(Map<String, dynamic> item) async {
+    String money(dynamic value) =>
+        'R\$ ${((value as num?) ?? 0).toStringAsFixed(2)}';
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(item['reservation_number']?.toString() ?? 'Detalhes'),
+        content: SizedBox(
+          width: 520,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                item['partner_name']?.toString() ?? 'Parceiro',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Módulo: ${_categoryLabel(item['service_type']?.toString() ?? '')}',
+              ),
+              const Divider(height: 24),
+              _financialDetail('Valor da reserva/venda', money(item['value'])),
+              _financialDetail(
+                'Taxa administrativa',
+                money(item['administrative_fee']),
+              ),
+              _financialDetail(
+                'Taxa de afiliado',
+                money(item['affiliate_fee']),
+              ),
+              _financialDetail(
+                'Taxa de guia/operador',
+                money(item['guide_fee']),
+              ),
+              _financialDetail(
+                'Pagamento',
+                item['payment_status']?.toString() ?? '—',
+              ),
+              _financialDetail('Status', item['status']?.toString() ?? '—'),
+              if (item['payout_due_business_days'] != null)
+                _financialDetail('Prazo de repasse', 'Até 5 dias úteis'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Fechar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _financialDetail(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(
+      children: [
+        Expanded(child: Text(label)),
+        Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
+      ],
+    ),
+  );
 
   List<Widget> _partnerApprovalCards() {
     final pending = _partners
@@ -976,6 +1147,9 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
   String _categoryLabel(String value) =>
       {
         'parking': 'Estacionamentos',
+        'vehicle_rental': 'Locação de veículos',
+        'sports_field': 'Campos e quadras',
+        'convenience': 'Conveniência',
         'tour_guide': 'Guias turísticos',
         'affiliate': 'Afiliados',
         'car_wash': 'Lava-jatos',

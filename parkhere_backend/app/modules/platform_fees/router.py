@@ -492,6 +492,29 @@ async def admin_financial_report(
     ))).all())
 
     rows: list[dict] = []
+    transactions: list[dict] = []
+
+    def add_transaction(*, tenant_id: str, partner_name: str, service_type: str,
+                        reservation_id: str, value: float, admin_fee: float = 0,
+                        affiliate_fee: float = 0, guide_fee: float = 0,
+                        status: str, payment_status: str, created_at=None,
+                        reservation_number: str | None = None):
+        transactions.append({
+            "tenant_id": tenant_id,
+            "partner_name": partner_name,
+            "service_type": service_type,
+            "reservation_id": reservation_id,
+            "reservation_number": reservation_number or f"#{str(reservation_id)[:8].upper()}",
+            "value": round(value, 2),
+            "administrative_fee": round(admin_fee, 2),
+            "affiliate_fee": round(affiliate_fee, 2),
+            "guide_fee": round(guide_fee, 2),
+            "status": status,
+            "payment_status": payment_status,
+            "created_at": created_at.isoformat() if created_at else None,
+            "payout_due_business_days": 5 if (affiliate_fee or guide_fee) else None,
+        })
+
     for partner_tenant_id, profile in profile_by_tenant.items():
         partner_name = profile.company_name
         for active_service_type in allowed_types:
@@ -514,6 +537,16 @@ async def admin_financial_report(
                     platform_fees=sum(float(row.platform_fee_amount or 0) for row in paid),
                     operations_paid=len(paid), operations_pending=len(pending),
                 ))
+                for reservation in reservations:
+                    add_transaction(
+                        tenant_id=partner_tenant_id, partner_name=partner_name,
+                        service_type="parking", reservation_id=reservation.id,
+                        value=float(reservation.final_total or reservation.estimated_total or 0),
+                        admin_fee=float(reservation.platform_fee_amount or 0),
+                        guide_fee=float(reservation.guide_commission_amount or 0),
+                        status=str(reservation.status), payment_status=str(reservation.payment_status),
+                        created_at=reservation.created_at,
+                    )
             elif active_service_type == "vehicle_rental":
                 reservations = (await db.scalars(
                     select(RentalReservation).join(RentalCompany, RentalCompany.id == RentalReservation.company_id).where(
@@ -529,6 +562,18 @@ async def admin_financial_report(
                     platform_fees=sum(float(row.platform_fee_amount or 0) for row in paid),
                     operations_paid=len(paid), operations_pending=len(pending),
                 ))
+                for reservation in reservations:
+                    add_transaction(
+                        tenant_id=partner_tenant_id, partner_name=partner_name,
+                        service_type="vehicle_rental", reservation_id=reservation.id,
+                        value=float(reservation.payment_total_amount or reservation.final_total or reservation.total_price or 0),
+                        admin_fee=float(reservation.platform_fee_amount or 0),
+                        affiliate_fee=float(reservation.affiliate_commission_amount or 0),
+                        guide_fee=float(reservation.operator_commission_amount or 0),
+                        status=str(reservation.status), payment_status=str(reservation.payment_status),
+                        created_at=reservation.created_at,
+                        reservation_number=getattr(reservation, "reservation_number", None),
+                    )
             elif active_service_type == "sports_field":
                 reservations = (await db.scalars(select(SportsFieldReservation).where(
                     SportsFieldReservation.tenant_id == partner_tenant_id,
@@ -541,6 +586,14 @@ async def admin_financial_report(
                     pending_amount=sum(float(row.total_amount or 0) for row in pending),
                     platform_fees=0, operations_paid=len(paid), operations_pending=len(pending),
                 ))
+                for reservation in reservations:
+                    add_transaction(
+                        tenant_id=partner_tenant_id, partner_name=partner_name,
+                        service_type="sports_field", reservation_id=reservation.id,
+                        value=float(reservation.total_amount or 0),
+                        status=str(reservation.status), payment_status=str(reservation.payment_status),
+                        created_at=reservation.created_at,
+                    )
             elif active_service_type == "tourism_company":
                 reservations = (await db.scalars(select(TourismReservation).where(
                     TourismReservation.tenant_id == partner_tenant_id,
@@ -572,6 +625,25 @@ async def admin_financial_report(
                         "partner_fee_received": partner_fee_paid,
                     },
                 })
+                for reservation in reservations:
+                    reservation_gross = float(reservation.agreed_amount or 0)
+                    add_transaction(
+                        tenant_id=partner_tenant_id, partner_name=partner_name,
+                        service_type="tourism_company", reservation_id=reservation.id,
+                        value=reservation_gross,
+                        admin_fee=round(
+                            reservation_gross
+                            * (global_fee_percent.get("reservation_customer", 0)
+                               + global_fee_percent.get("reservation_partner", 0))
+                            / 100,
+                            2,
+                        ),
+                        affiliate_fee=float(reservation.affiliate_commission_amount or 0),
+                        guide_fee=float(reservation.operator_commission_amount or 0),
+                        status=str(reservation.status), payment_status=str(reservation.payment_status),
+                        created_at=reservation.created_at,
+                        reservation_number=getattr(reservation, "reservation_number", None),
+                    )
             elif active_service_type == "convenience":
                 sales = (await db.scalars(select(ParkingConvenienceSale).where(
                     ParkingConvenienceSale.tenant_id == partner_tenant_id,
@@ -584,14 +656,35 @@ async def admin_financial_report(
                     pending_amount=sum(float(row.total_amount or 0) for row in pending),
                     platform_fees=0, operations_paid=len(completed), operations_pending=len(pending),
                 ))
+                for sale in sales:
+                    add_transaction(
+                        tenant_id=partner_tenant_id, partner_name=partner_name,
+                        service_type="convenience", reservation_id=sale.id,
+                        value=float(sale.total_amount or 0), status=sale.status,
+                        payment_status="paid" if sale.status == "completed" else sale.status,
+                        created_at=sale.created_at,
+                    )
 
     summary = {
         "received": round(sum(row["received"] for row in rows), 2),
         "accounts_receivable": round(sum(row["accounts_receivable"] for row in rows), 2),
         "platform_fees_received": round(sum(row["platform_fees_received"] for row in rows), 2),
         "partner_payable": round(sum(row["partner_payable"] for row in rows), 2),
+        "affiliate_guide_payable": round(
+            sum(item["affiliate_fee"] + item["guide_fee"] for item in transactions), 2
+        ),
     }
-    return {"filters": {"tenant_id": tenant_id, "service_type": service_type}, "summary": summary, "partners": rows}
+    transactions.sort(key=lambda item: item.get("created_at") or "", reverse=True)
+    return {
+        "filters": {"tenant_id": tenant_id, "service_type": service_type},
+        "summary": summary,
+        "partners": rows,
+        "transactions": transactions,
+        "payout_policy": {
+            "affiliate_and_guide_payout_business_days": 5,
+            "description": "Valores de afiliados e guias ficam pendentes até a conciliação e devem ser repassados em até 5 dias úteis.",
+        },
+    }
 
 
 @router.get('/partners')

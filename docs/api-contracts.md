@@ -170,6 +170,22 @@ consolidado. Valores pendentes nunca são tratados como recebidos ou repassados.
 Um parceiro com mais de um serviço recebe uma linha por serviço, inclusive
 quando o primeiro serviço cadastrado (matriz) é de outro tipo.
 
+O mesmo endpoint também retorna `transactions`, uma lista normalizada para o
+relatório detalhado do administrador. Cada item contém `partner_name`,
+`service_type`, `reservation_id`, `reservation_number` (identificador curto
+para exibição), `value`, `administrative_fee`, `affiliate_fee`, `guide_fee`,
+`status`, `payment_status` e `created_at`. O painel usa esses dados para
+mostrar as colunas parceiro, reserva/venda, valor, taxa administrativa,
+afiliado, guia/operador, status e detalhes da transação.
+
+`summary.affiliate_guide_payable` soma exclusivamente as comissões de
+afiliados e guias presentes nas transações. O campo não é uma nova taxa: são
+valores recebidos ou conciliados pela plataforma para posterior repasse. A
+política retornada em `payout_policy` informa o prazo operacional de até 5
+dias úteis após a confirmação/conciliação. `summary.partner_payable` continua
+representando o valor devido aos parceiros executores, separado dessas
+comissões.
+
 ### Gestão administrativa de parceiros, taxas individuais e clientes
 
 Todos os endpoints abaixo exigem `SUPER_ADMIN` e token Bearer.
