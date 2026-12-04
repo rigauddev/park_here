@@ -367,7 +367,13 @@ class AuthService:
                 "access_token": access_token,
                 "refresh_token": refresh_token,
                 "role": user.role.value,
-                "account_type": "customer" if user.role == UserRoleEnum.CUSTOMER else "partner",
+                "account_type": (
+                    "customer"
+                    if user.role == UserRoleEnum.CUSTOMER
+                    else "admin"
+                    if user.role == UserRoleEnum.SUPER_ADMIN
+                    else "partner"
+                ),
                 "tenant_id": user.tenant_id,
                 "must_change_password": bool(user.must_change_password),
             }
@@ -415,7 +421,11 @@ class AuthService:
         })
 
         account_type = (
-            "customer" if user.role == UserRoleEnum.CUSTOMER else "partner"
+            "customer"
+            if user.role == UserRoleEnum.CUSTOMER
+            else "admin"
+            if user.role == UserRoleEnum.SUPER_ADMIN
+            else "partner"
         )
 
         return {

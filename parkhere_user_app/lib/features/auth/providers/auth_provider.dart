@@ -40,6 +40,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
         tokens["account_type"] ?? _accountTypeNameFromRole(role);
     final accountType = accountTypeName == "partner"
         ? AuthAccountType.partner
+        : accountTypeName == "admin"
+        ? AuthAccountType.admin
         : AuthAccountType.customer;
 
     // A login/MFA flow may finish while this asynchronous startup check is
@@ -90,6 +92,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
     final normalizedEmail = email.toLowerCase();
     final accountTypeName = accountType == AuthAccountType.customer
         ? "customer"
+        : accountType == AuthAccountType.admin
+        ? "admin"
         : "partner";
 
     try {
@@ -115,6 +119,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
             response["account_type"] as String? ?? accountTypeName;
         final resolvedType = resolvedAccountType == "partner"
             ? AuthAccountType.partner
+            : resolvedAccountType == "admin"
+            ? AuthAccountType.admin
             : AuthAccountType.customer;
 
         state = state.copyWith(
@@ -199,6 +205,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
           response["account_type"] as String? ?? _accountTypeNameFromRole(role);
       final accountType = accountTypeName == "partner"
           ? AuthAccountType.partner
+          : accountTypeName == "admin"
+          ? AuthAccountType.admin
           : AuthAccountType.customer;
 
       state = state.copyWith(

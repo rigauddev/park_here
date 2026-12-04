@@ -7,7 +7,7 @@ enum AuthStatus {
   partnerPending,
 }
 
-enum AuthAccountType { customer, partner }
+enum AuthAccountType { customer, partner, admin }
 
 class AuthState {
   final AuthStatus status;

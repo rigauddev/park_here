@@ -173,7 +173,7 @@ class _AdminLoginPageState extends ConsumerState<AdminLoginPage> {
             .login(
               email.text.trim(),
               password.text,
-              accountType: AuthAccountType.partner,
+              accountType: AuthAccountType.admin,
             );
       }
     } catch (error) {
