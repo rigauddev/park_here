@@ -215,6 +215,28 @@ async def seed_homologation_valenca():
         db.add(tourism_demo_tenant)
         await db.flush()
 
+        # Homologação adicional: uma segunda agência e um segundo parceiro de
+        # quadras, mantendo os parceiros demo existentes para comparação.
+        lolli_tenant = Tenant(
+            name="Lolli Turismo",
+            cnpj="88999000000137",
+            email="lolliturismo@gmail.com",
+            plan=PlanEnum.PRO,
+            status=TenantStatusEnum.ACTIVE,
+        )
+        db.add(lolli_tenant)
+        await db.flush()
+
+        ituana_tenant = Tenant(
+            name="Associação Atlética Ituana",
+            cnpj="77888999000117",
+            email="ituelitegroup@gmail.com",
+            plan=PlanEnum.PRO,
+            status=TenantStatusEnum.ACTIVE,
+        )
+        db.add(ituana_tenant)
+        await db.flush()
+
         # O lava-jato é um parceiro próprio do hub. A lavagem opcional do
         # estacionamento continua existindo como serviço adicional, mas não
         # substitui a unidade e a equipe independentes deste módulo.
@@ -234,6 +256,17 @@ async def seed_homologation_valenca():
             phone="75999990000", phone_verified=True, email_verified=True,
             role=UserRoleEnum.SUPER_ADMIN,
         )
+        system_admins = [
+            User(name="Luis Paulo Rigaud", firt_name="Luis", email="luisrigaud@gmail.com",
+                 password_hash=hash_password("123456"), phone="75992335592",
+                 phone_verified=True, email_verified=True, role=UserRoleEnum.SUPER_ADMIN),
+            User(name="Matheus Rigaud", firt_name="Matheus", email="rigaudpinheiro@gmail.com",
+                 password_hash=hash_password("123456"), phone="75981396867",
+                 phone_verified=True, email_verified=True, role=UserRoleEnum.SUPER_ADMIN),
+            User(name="Joselito Cerqueira Pinheiro", firt_name="Joselito", email="joselitocp@hotmail.com",
+                 password_hash=hash_password("123456"), phone="75988541676",
+                 phone_verified=True, email_verified=True, role=UserRoleEnum.SUPER_ADMIN),
+        ]
         manager = User(
             tenant_id=tenant.id, name="Gestor ParkHere Valença", firt_name="Gestor",
             email="gestor@parkhere.test", password_hash=hash_password("123456"),
@@ -361,6 +394,30 @@ async def seed_homologation_valenca():
             phone="75999990411", phone_verified=True, email_verified=True,
             role=UserRoleEnum.OPERATOR, permissions=json.dumps(DEFAULT_OPERATOR_PERMISSIONS),
         )
+        lolli_manager = User(
+            tenant_id=lolli_tenant.id, name="Gestor Lolli Turismo", firt_name="Gestor",
+            email="lolliturismo@gmail.com", password_hash=hash_password("123456"),
+            phone="75999990420", phone_verified=True, email_verified=True,
+            role=UserRoleEnum.PARTNER_MANAGER,
+        )
+        lolli_operator = User(
+            tenant_id=lolli_tenant.id, name="Operador Lolli Turismo", firt_name="Operador",
+            email="operador.lolli@servicehub.test", password_hash=hash_password("123456"),
+            phone="75999990421", phone_verified=True, email_verified=True,
+            role=UserRoleEnum.OPERATOR, permissions=json.dumps(DEFAULT_OPERATOR_PERMISSIONS),
+        )
+        ituana_manager = User(
+            tenant_id=ituana_tenant.id, name="Gestor Associação Atlética Ituana", firt_name="Gestor",
+            email="ituelitegroup@gmail.com", password_hash=hash_password("123456"),
+            phone="75999990430", phone_verified=True, email_verified=True,
+            role=UserRoleEnum.PARTNER_MANAGER,
+        )
+        ituana_operator = User(
+            tenant_id=ituana_tenant.id, name="Operador Associação Atlética Ituana", firt_name="Operador",
+            email="operador.ituana@servicehub.test", password_hash=hash_password("123456"),
+            phone="75999990431", phone_verified=True, email_verified=True,
+            role=UserRoleEnum.OPERATOR, permissions=json.dumps(DEFAULT_OPERATOR_PERMISSIONS),
+        )
         car_wash_manager = User(
             tenant_id=car_wash_tenant.id, name="Gestor ServiceHub Lava-Jato", firt_name="Gestor",
             email="gestor.lavajato@servicehub.test", password_hash=hash_password("123456"),
@@ -376,11 +433,12 @@ async def seed_homologation_valenca():
             )
             for index in range(1, 3)
         ]
-        db.add_all([admin, manager, *operators, customer, rental_manager, bp_imports_manager, *rental_operators,
+        db.add_all([admin, *system_admins, manager, *operators, customer, rental_manager, bp_imports_manager, *rental_operators,
                     hybrid_manager, *hybrid_operators, cotia_manager, cotia_operator, cotia_operator_2,
                     sports_manager, sports_operator, sports_operator_2, tourism_manager,
                     tourism_owner,
                     tourism_operator, tourism_demo_manager, tourism_demo_operator,
+                    lolli_manager, lolli_operator, ituana_manager, ituana_operator,
                     car_wash_manager, *car_wash_operators, *customers])
         await db.flush()
 
@@ -541,6 +599,26 @@ async def seed_homologation_valenca():
         )
         db.add(sports_parking)
         await db.flush()
+        ituana_parking = Parking(
+            tenant_id=ituana_tenant.id, name="Associação Atlética Ituana — Quadras",
+            address="R. Des. Amâncio de Souza, 709 - Valença - BA, 45400-000",
+            city="Valença", lat=-13.360200, lng=-39.068100,
+            total_spots=0, available_spots=0, covered_spots=0, uncovered_spots=0,
+            is_active=True, accepts_guide_affiliates=True,
+            operating_hours=json.dumps({day: {"open": "06:00", "close": "23:00"}
+                                        for day in ("mon", "tue", "wed", "thu", "fri", "sat", "sun")}),
+        )
+        db.add(ituana_parking)
+        await db.flush()
+        db.add_all([
+            SportsField(tenant_id=ituana_tenant.id, parking_id=ituana_parking.id,
+                        name="Campo Society Ituana", field_type="society",
+                        description="Campo society com iluminação.", capacity=14, price_per_hour=120),
+            SportsField(tenant_id=ituana_tenant.id, parking_id=ituana_parking.id,
+                        name="Quadra Poliesportiva Ituana", field_type="multi_sport",
+                        description="Quadra para futsal, vôlei e basquete.", capacity=20, price_per_hour=100),
+        ])
+        db.add(OperatorParkingAssignment(operator_id=ituana_operator.id, parking_id=ituana_parking.id))
         sports_fields = [
             ("Quadra Society", "society", "Campo society com gramado sintético e iluminação.", 14, 180),
             ("Campo de Futebol", "football", "Campo oficial para partidas e treinos.", 22, 260),
@@ -627,6 +705,22 @@ async def seed_homologation_valenca():
             approval_status="approved",
         ))
         db.add(PartnerProfile(
+            tenant_id=lolli_tenant.id, service_type="tourism_company",
+            company_name="Lolli Turismo", cnpj=lolli_tenant.cnpj,
+            document_type="cnpj", document_number=lolli_tenant.cnpj,
+            registration_status="active", responsible_name=lolli_manager.name,
+            city="Valença", latitude=-13.358900, longitude=-39.067400,
+            approval_status="approved",
+        ))
+        db.add(PartnerProfile(
+            tenant_id=ituana_tenant.id, service_type="sports_field",
+            company_name="Associação Atlética Ituana", cnpj=ituana_tenant.cnpj,
+            document_type="cnpj", document_number=ituana_tenant.cnpj,
+            registration_status="active", responsible_name=ituana_manager.name,
+            city="Valença", latitude=-13.360200, longitude=-39.068100,
+            approval_status="approved",
+        ))
+        db.add(PartnerProfile(
             tenant_id=car_wash_tenant.id, service_type="car_wash",
             company_name="ServiceHub Lava-Jato Valença", cnpj=car_wash_tenant.cnpj,
             document_type="cnpj", document_number=car_wash_tenant.cnpj,
@@ -672,6 +766,24 @@ async def seed_homologation_valenca():
             operator_id=tourism_demo_operator.id,
             service_type="tourism_company",
             service_unit_id=tourism_demo_unit.id,
+        ))
+        lolli_unit = TourismUnit(
+            tenant_id=lolli_tenant.id, name="Lolli Turismo",
+            unit_kind="matrix", responsible_name=lolli_manager.name,
+            document_type="cnpj", document_number=lolli_tenant.cnpj,
+            address="R. Des. Amâncio de Souza, 709 - Valença - BA, 45400-000",
+            street="R. Des. Amâncio de Souza", number="709", neighborhood="Centro",
+            postal_code="45400-000", city="Valença", latitude=-13.358900,
+            longitude=-39.067400, description="Passeios e roteiros da Lolli Turismo.",
+            whatsapp_phone="557599990420", accepts_affiliates=True,
+            affiliate_commission_type="percentage", affiliate_commission_value=10,
+            operator_commission_type="percentage", operator_commission_value=5,
+        )
+        db.add(lolli_unit)
+        await db.flush()
+        db.add(OperatorServiceAssignment(
+            operator_id=lolli_operator.id, service_type="tourism_company",
+            service_unit_id=lolli_unit.id,
         ))
         tourism_boat = TourismFleetItem(
             tenant_id=tourism_tenant.id, unit_id=tourism_unit.id,
@@ -1574,8 +1686,10 @@ async def seed_homologation_valenca():
         # Reservas não são criadas pelo seed. Cada cenário deve ser criado
         # manualmente para validar os fluxos de cada módulo.
         await db.commit()
-        print("Seed de homologação criado: um parceiro por módulo (estacionamento, locadora, quadras, agência de turismo e guia/afiliados), sem reservas.")
-        print("admin@parkhere.test / gestor@parkhere.test / operador1..3@parkhere.test / cliente@parkhere.test / cliente2@servicehub.test / cliente3@servicehub.test - senha 123456")
+        print("Seed demo/homologação criado: parceiros de mobilidade, locação, turismo e quadras, sem reservas.")
+        print("Admins: admin@parkhere.test, luisrigaud@gmail.com, rigaudpinheiro@gmail.com, joselitocp@hotmail.com - senha 123456")
+        print("Turismo: felipecesarmsp@gmail.com, lolliturismo@gmail.com - senha 123456")
+        print("Quadras: ituelitegroup@gmail.com - senha 123456")
         print("Locadora: gestor.locadora@servicehub.test ou bpimports@servicehub.com / senha 123456")
         print("Complexo esportivo: gestor.esportes@servicehub.test / operador.esportes@servicehub.test - senha 123456")
         print("Guias: guia1..3@servicehub.test / senha 123456")
