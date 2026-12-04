@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
@@ -37,6 +38,12 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
   String _time(dynamic value) { final d = _parse(value); return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}'; }
   String _money(dynamic value) => 'R\$ ${(value as num? ?? 0).toStringAsFixed(2).replaceAll('.', ',')}';
   void _message(String text) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text))); }
+
+  Future<void> _copyPublicUrl() async {
+    final url = 'https://servicehub.servehttp.com/sports/units/${widget.unitId}';
+    await Clipboard.setData(ClipboardData(text: url));
+    _message('URL pública copiada: $url');
+  }
 
   Future<void> _load() async {
     setState(() => _loading = true);
@@ -161,7 +168,7 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
     final wide = MediaQuery.sizeOf(context).width >= 900;
     final next = _nextEnding;
     return Scaffold(
-      appBar: AppBar(title: const Text('Operação de campos e quadras'), actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh)), IconButton(onPressed: () => _createReservation(), icon: const Icon(Icons.add))]),
+      appBar: AppBar(title: const Text('Operação de campos e quadras'), actions: [IconButton(tooltip: 'Copiar URL pública do serviço', onPressed: _copyPublicUrl, icon: const Icon(Icons.link)), IconButton(onPressed: _load, icon: const Icon(Icons.refresh)), IconButton(onPressed: () => _createReservation(), icon: const Icon(Icons.add))]),
       body: _loading ? const Center(child: CircularProgressIndicator()) : RefreshIndicator(onRefresh: _load, child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 32), children: [
         Text(widget.unitName, style: Theme.of(context).textTheme.titleMedium),
         const Text('Disponibilidade, reservas e encerramento em tempo real'),
@@ -179,7 +186,7 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
     return SizedBox(height: 108, child: ListView(scrollDirection: Axis.horizontal, children: [metric('Campos ativos', available, Icons.sports_soccer, Colors.green), metric('Em uso agora', _active.length, Icons.groups, Colors.blue), metric('Próximo encerramento', next == null ? '—' : '${next.inMinutes.clamp(0, 999)} min', Icons.schedule, Colors.orange), metric('Reservas hoje', _reservations.length, Icons.event, Colors.indigo)]));
   }
 
-  Widget _filters() => Card(child: Padding(padding: const EdgeInsets.all(12), child: Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [DropdownButton<String>(value: _status, items: const ['Todos', 'Disponível', 'Indisponível'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => setState(() => _status = v ?? 'Todos')), DropdownButton<String>(value: _type, items: ['Todos', ..._fields.map((f) => '${f['field_type']}')].toSet().map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => setState(() => _type = v ?? 'Todos')), SizedBox(width: 240, child: TextField(controller: _search, onChanged: (_) => setState(() {}), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Campo, quadra ou cliente', isDense: true))), FilledButton.icon(onPressed: () => _createReservation(), icon: const Icon(Icons.add), label: const Text('Criar reserva'))])));
+  Widget _filters() => Card(child: Padding(padding: const EdgeInsets.all(12), child: Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [DropdownButton<String>(value: _status, items: const ['Todos', 'Disponível', 'Indisponível'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => setState(() => _status = v ?? 'Todos')), DropdownButton<String>(value: _type, items: <String>{'Todos', ..._fields.map((f) => '${f['field_type']}')}.map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => setState(() => _type = v ?? 'Todos')), SizedBox(width: 240, child: TextField(controller: _search, onChanged: (_) => setState(() {}), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Campo, quadra ou cliente', isDense: true))), FilledButton.icon(onPressed: () => _createReservation(), icon: const Icon(Icons.add), label: const Text('Criar reserva'))])));
 
   Widget _calendar() {
     final first = DateTime(_day.year, _day.month, 1);

@@ -838,9 +838,6 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
     final summary =
         (_financialReport['summary'] as Map?)?.cast<String, dynamic>() ??
         const {};
-    final rows =
-        (_financialReport['partners'] as List?)?.cast<Map<String, dynamic>>() ??
-        const [];
     final allTransactions =
         (_financialReport['transactions'] as List?)
             ?.whereType<Map>()
@@ -985,34 +982,6 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
           ),
         ],
       ),
-      const SizedBox(height: 16),
-      if (rows.isEmpty)
-        const Card(
-          child: ListTile(
-            title: Text(
-              'Nenhuma movimentação financeira para os parceiros filtrados.',
-            ),
-          ),
-        )
-      else
-        ...rows.map(
-          (row) => Card(
-            child: ListTile(
-              leading: const CircleAvatar(child: Icon(Icons.business_outlined)),
-              title: Text(row['partner_name'] as String? ?? 'Parceiro'),
-              subtitle: Text(
-                '${_categoryLabel(row['service_type'] as String? ?? '')}\n'
-                'Recebido ${money(row['received'])} · A receber ${money(row['accounts_receivable'])}\n'
-                'Taxas ${money(row['platform_fees_received'])} · Repasses ${money(row['partner_payable'])}',
-              ),
-              isThreeLine: true,
-              trailing: Text(
-                '${row['operations_paid'] ?? 0} pagos\n${row['operations_pending'] ?? 0} pendentes',
-                textAlign: TextAlign.end,
-              ),
-            ),
-          ),
-        ),
       const SizedBox(height: 24),
       Row(
         children: [
