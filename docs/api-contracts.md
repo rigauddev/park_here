@@ -1959,6 +1959,12 @@ contrato de funcionamento usado pelo estacionamento.
 
 ## Seed de homologação
 
+O reset atual também cria os administradores `luisrigaud@gmail.com`,
+`rigaudpinheiro@gmail.com` e `joselitocp@hotmail.com`, além dos parceiros de
+homologação `This is Morro`, `Lolli Turismo` e `Associação Atlética Ituana`.
+Todos os usuários de demonstração usam a senha temporária `123456` no ambiente
+local/homologação.
+
 O seed atual cria clientes sem reservas para que os cenários sejam executados
 manualmente: `cliente@parkhere.test`, `cliente2@servicehub.test` e
 `cliente3@servicehub.test`, todos com senha `123456`, veículo e cartão de
