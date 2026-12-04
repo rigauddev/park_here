@@ -1221,12 +1221,6 @@ class _WebMenu extends ConsumerWidget {
                       _MainArea.services,
                       serviceTabIndex: 1,
                     ),
-                    _MenuItem(
-                      Icons.directions_car_filled,
-                      'Locação de veículos',
-                      _MainArea.services,
-                      serviceTabIndex: 2,
-                    ),
                   ],
                   selectedArea: selectedArea,
                   onSelected: onSelected,
@@ -1418,8 +1412,9 @@ class _WebMenu extends ConsumerWidget {
     'parking' => 'Mobilidade',
     'vehicle_rental' => 'Mobilidade',
     'car_wash' => 'Mobilidade',
-    'tour_guide' => 'Guias turísticos',
-    'tourism' => 'Agência de turismo',
+    'tour_guide' => 'Turismo',
+    'tourism_company' => 'Turismo',
+    'tourism' => 'Turismo',
     'sports_field' => 'Campos esportivos',
     _ => 'Serviços',
   };
@@ -1635,19 +1630,9 @@ class _MobileDrawer extends StatelessWidget {
                     onTap: () => onSelected(_MainArea.services, 0),
                   ),
                   ListTile(
-                    leading: const Icon(Icons.local_car_wash),
-                    title: const Text('Lava jato'),
-                    onTap: () => onSelected(_MainArea.services, 1),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.hotel_outlined),
-                    title: const Text('Hotéis'),
-                    onTap: () => onSelected(_MainArea.services, 2),
-                  ),
-                  ListTile(
                     leading: const Icon(Icons.tour_outlined),
-                    title: const Text('Passeios turísticos'),
-                    onTap: () => onSelected(_MainArea.services, 3),
+                    title: const Text('Turismo'),
+                    onTap: () => onSelected(_MainArea.services, 1),
                   ),
                 ],
                 ExpansionTile(
@@ -1827,9 +1812,9 @@ class _MobileDrawer extends StatelessWidget {
     'parking' => 'Mobilidade',
     'vehicle_rental' => 'Mobilidade',
     'car_wash' => 'Mobilidade',
-    'tour_guide' => 'Guias turísticos',
-    'tourism_company' => 'Agência de turismo',
-    'tourism' => 'Agência de turismo',
+    'tour_guide' => 'Turismo',
+    'tourism_company' => 'Turismo',
+    'tourism' => 'Turismo',
     _ => 'Serviços',
   };
 }
@@ -2238,8 +2223,8 @@ class _ServicesHubPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 3,
-      initialIndex: initialIndex.clamp(0, 2),
+      length: 2,
+      initialIndex: initialIndex.clamp(0, 1),
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Serviços'),
@@ -2248,22 +2233,38 @@ class _ServicesHubPage extends StatelessWidget {
             tabs: [
               Tab(icon: Icon(Icons.directions_car_filled), text: 'Mobilidade'),
               Tab(icon: Icon(Icons.tour_outlined), text: 'Turismo'),
-              Tab(icon: Icon(Icons.directions_car_filled), text: 'Locação'),
             ],
           ),
         ),
         body: const TabBarView(
           children: [
-            _AvailableParkingsList(),
+            _MobilityServicesList(),
             // Turismo não é uma promoção estática: a aba precisa consultar as
             // unidades e os passeios efetivamente publicados pelos parceiros.
             // Isso também mantém agência de turismo e guia turístico separados
             // do módulo de afiliados.
             TourismServicesPage(),
-            RentalCompaniesPage(),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Mobilidade reúne os serviços de estacionamento, locação e lava-jato.
+/// Cada card continua levando ao fluxo específico do módulo.
+class _MobilityServicesList extends StatelessWidget {
+  const _MobilityServicesList();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: const [
+        _AvailableParkingsList(),
+        SizedBox(height: 24),
+        RentalCompaniesPage(),
+      ],
     );
   }
 }

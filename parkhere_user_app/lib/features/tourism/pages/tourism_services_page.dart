@@ -1074,7 +1074,8 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
     if (_token == null || _selected == null) return;
     final name = TextEditingController();
     final description = TextEditingController();
-    final type = TextEditingController(text: 'passeio');
+    final offerTypes = <String>['Passeio', 'Passeio náutico', 'Passeio terrestre', 'Trilha', 'Ingresso', 'Passagem'];
+    final selectedType = ValueNotifier<String>('Passeio');
     final price = TextEditingController(text: '0');
     final providerName = TextEditingController();
     final agencyCommission = TextEditingController();
@@ -1082,7 +1083,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
     final capacity = TextEditingController(text: '1');
     final fuel = TextEditingController(text: '0');
     final crew = TextEditingController(text: '1');
-    final itinerary = TextEditingController();
+    final itineraryRows = <Map<String, TextEditingController>>[];
     final fleetIds = <String>{};
     final ok = await showDialog<bool>(
       context: context,
@@ -1100,10 +1101,48 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                 maxLines: 2,
                 decoration: const InputDecoration(labelText: 'Descrição'),
               ),
-              TextField(
-                controller: type,
-                decoration: const InputDecoration(
-                  labelText: 'Tipo (passeio, trilha, barco, ingresso...)',
+              ValueListenableBuilder<String>(
+                valueListenable: selectedType,
+                builder: (context, value, _) => Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: value,
+                        decoration: const InputDecoration(labelText: 'Tipo de passeio'),
+                        items: [
+                          for (final item in offerTypes)
+                            DropdownMenuItem(value: item, child: Text(item)),
+                        ],
+                        onChanged: (next) => selectedType.value = next ?? value,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Adicionar tipo de passeio',
+                      icon: const Icon(Icons.add_circle_outline),
+                      onPressed: () async {
+                        final controller = TextEditingController();
+                        final added = await showDialog<String>(
+                          context: context,
+                          builder: (dialogContext) => AlertDialog(
+                            title: const Text('Novo tipo de passeio'),
+                            content: TextField(
+                              controller: controller,
+                              autofocus: true,
+                              decoration: const InputDecoration(labelText: 'Nome'),
+                            ),
+                            actions: [
+                              TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')),
+                              FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim()), child: const Text('Adicionar')),
+                            ],
+                          ),
+                        );
+                        if (added != null && added.isNotEmpty && !offerTypes.contains(added)) {
+                          offerTypes.add(added);
+                          selectedType.value = added;
+                        }
+                      },
+                    ),
+                  ],
                 ),
               ),
               TextField(
@@ -1134,19 +1173,20 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                       ],
                       onChanged: (value) => providerType.value = value ?? 'own',
                     ),
+                    TextField(
+                      controller: agencyCommission,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Comissão da agência por pessoa',
+                        prefixText: 'R\$ ',
+                        helperText: 'O restante do valor fica com o executor parceiro.',
+                      ),
+                    ),
                     if (selectedProvider == 'partner') ...[
                       TextField(
                         controller: providerName,
                         decoration: const InputDecoration(
                           labelText: 'Parceiro executor',
-                        ),
-                      ),
-                      TextField(
-                        controller: agencyCommission,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Comissão da agência por pessoa',
-                          prefixText: 'R\$ ',
                         ),
                       ),
                     ],
@@ -1244,15 +1284,45 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                   labelText: 'Tripulação necessária',
                 ),
               ),
-              TextField(
-                controller: itinerary,
-                maxLines: 4,
-                decoration: const InputDecoration(
-                  labelText: 'Itinerário do passeio',
-                  hintText:
-                      'Uma etapa por linha. Ex.: Embarque | 0\nIlha das Pedras | 30',
-                  helperText:
-                      'Após “|”, informe a previsão em minutos (opcional).',
+              StatefulBuilder(
+                builder: (context, setItineraryState) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Itinerário', style: TextStyle(fontWeight: FontWeight.w600)),
+                        TextButton.icon(
+                          onPressed: () => setItineraryState(() => itineraryRows.add({
+                            'name': TextEditingController(),
+                            'address': TextEditingController(),
+                            'minutes': TextEditingController(text: '0'),
+                          })),
+                          icon: const Icon(Icons.add),
+                          label: const Text('Adicionar ponto'),
+                        ),
+                      ],
+                    ),
+                    if (itineraryRows.isEmpty)
+                      const Text('Adicione os pontos turísticos e endereços do roteiro.'),
+                    for (var index = 0; index < itineraryRows.length; index++)
+                      Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: Padding(
+                          padding: const EdgeInsets.all(8),
+                          child: Column(
+                            children: [
+                              Row(children: [
+                                Expanded(child: TextField(controller: itineraryRows[index]['name'], decoration: InputDecoration(labelText: 'Ponto ${index + 1}'))),
+                                IconButton(onPressed: () => setItineraryState(() => itineraryRows.removeAt(index)), icon: const Icon(Icons.delete_outline)),
+                              ]),
+                              TextField(controller: itineraryRows[index]['address'], decoration: const InputDecoration(labelText: 'Endereço do ponto turístico')),
+                              TextField(controller: itineraryRows[index]['minutes'], keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Minutos desde o início')),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ],
@@ -1274,7 +1344,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
     await _api.postAuthorized('/tourism/offers', {
       'unit_id': _selected!['id'],
       'name': name.text.trim(),
-      'offer_type': type.text.trim(),
+      'offer_type': selectedType.value,
       'description': description.text.trim(),
       'price': double.tryParse(price.text.replaceAll(',', '.')) ?? 0,
       'provider_type': providerType.value,
@@ -1291,19 +1361,12 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
       'fuel_liters_per_trip':
           double.tryParse(fuel.text.replaceAll(',', '.')) ?? 0,
       'crew_capacity': int.tryParse(crew.text) ?? 1,
-      'itinerary': itinerary.text
-          .split('\n')
-          .map((line) {
-            final parts = line.split('|');
-            return <String, dynamic>{
-              'label': parts.first.trim(),
-              'estimated_minutes': parts.length > 1
-                  ? int.tryParse(parts[1].trim()) ?? 0
-                  : 0,
-            };
-          })
-          .where((item) => (item['label'] as String).isNotEmpty)
-          .toList(),
+      'itinerary': itineraryRows.map((row) => <String, dynamic>{
+        'label': row['name']!.text.trim(),
+        'name': row['name']!.text.trim(),
+        'address': row['address']!.text.trim(),
+        'estimated_minutes': int.tryParse(row['minutes']!.text) ?? 0,
+      }).where((item) => (item['label'] as String).isNotEmpty).toList(),
       'photos': [],
       'questionnaire': [],
     }, _token!);

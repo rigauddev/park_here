@@ -1869,8 +1869,12 @@ confirmar o pagamento de modo autenticado, sem alterar o contrato da tela.
   `fleet_ids` vazio exige `capacity_per_day` explícita; com transportes, a
   capacidade é calculada pela soma de passageiros de cada item. `provider_type`
   é `own` ou `partner`; ofertas parceiras exigem `provider_name` e
-  `agency_commission_per_person`. O saldo por pessoa é repassado ao parceiro
-  e a comissão da agência é copiada para cada reserva.
+  `agency_commission_per_person`. A comissão também pode ser informada em
+  ofertas próprias; quando omitida em uma oferta própria, mantém-se a regra
+  legada de considerar o valor integral como receita da agência. O saldo por
+  pessoa é repassado ao executor e a comissão da agência é copiada para cada
+  reserva. `itinerary` é uma lista de pontos com `name`/`label`, `address` e
+  `estimated_minutes`, permitindo exibir o endereço de cada parada.
 - `POST /tourism/reservations` recebe `offer_id`, `scheduled_date`,
   `party_size`, `answers`, `passengers` e `booking_mode` (`agent`, `reservation`, `pay`,
   `pre_reservation` ou `waitlist`). Operadores/gestores também podem informar

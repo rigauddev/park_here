@@ -885,7 +885,14 @@ async def create_offer(data: OfferCreate, db: AsyncSession = Depends(get_db), cu
         raise HTTPException(status_code=422, detail="Informe o parceiro que executará o passeio")
     if data.provider_type == "partner" and data.agency_commission_per_person is None:
         raise HTTPException(status_code=422, detail="Informe a comissão da agência por pessoa")
-    agency_commission = data.price if data.provider_type == "own" else (data.agency_commission_per_person or 0)
+    # The agency commission is configurable for both own and partner offers.
+    # For backwards compatibility, an omitted value on an own offer keeps the
+    # historical behaviour (the full amount belongs to the agency).
+    agency_commission = (
+        data.price
+        if data.provider_type == "own" and data.agency_commission_per_person is None
+        else (data.agency_commission_per_person or 0)
+    )
     if agency_commission > data.price:
         raise HTTPException(status_code=422, detail="A comissão da agência não pode superar o preço do passeio")
     fleet_ids = list(dict.fromkeys([*data.fleet_ids, *([data.fleet_id] if data.fleet_id else [])]))
@@ -905,11 +912,14 @@ async def create_offer(data: OfferCreate, db: AsyncSession = Depends(get_db), cu
         derived_capacity = data.capacity_per_day
     itinerary = []
     for index, item in enumerate(data.itinerary, start=1):
-        label = str(item.get("label") or "").strip() if isinstance(item, dict) else ""
+        label = str(item.get("label") or item.get("name") or "").strip() if isinstance(item, dict) else ""
+        address = str(item.get("address") or "").strip() if isinstance(item, dict) else ""
         if not label:
             raise HTTPException(status_code=422, detail=f"Informe a etapa {index} do itinerário")
         itinerary.append({
             "label": label,
+            "name": label,
+            "address": address,
             "estimated_minutes": max(0, int(item.get("estimated_minutes") or 0)),
         })
     row = TourismOffer(unit_id=unit.id, name=data.name.strip(), offer_type=data.offer_type.strip(), description=data.description,
