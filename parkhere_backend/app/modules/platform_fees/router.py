@@ -355,6 +355,11 @@ async def admin_financial_report(
         profiles = [profile for profile in profiles if profile.tenant_id == tenant_id]
     profile_by_tenant = {profile.tenant_id: profile for profile in profiles}
     eligible_tenants = set(profile_by_tenant)
+    global_fee_rows = (await db.scalars(select(PlatformFee).where(
+        PlatformFee.service_type.in_(("reservation_customer", "reservation_partner")),
+        PlatformFee.is_active.is_(True),
+    ))).all()
+    global_fee_percent = {row.service_type: float(row.percentage or 0) for row in global_fee_rows}
     service_tenants = {
         "parking": set((await db.scalars(select(Parking.tenant_id).where(
             Parking.tenant_id.in_(eligible_tenants),
@@ -435,15 +440,27 @@ async def admin_financial_report(
                 # Tourism stores commissions separately; a platform fee snapshot
                 # will be added when its central payment provider is enabled.
                 recognized_amount = sum(float(row.financial_received_amount or row.amount_paid or row.agreed_amount or 0) for row in paid)
+                gross_paid = sum(float(row.agreed_amount or 0) for row in paid)
+                customer_fee_paid = round(gross_paid * global_fee_percent.get("reservation_customer", 0) / 100, 2)
+                partner_fee_paid = round(gross_paid * global_fee_percent.get("reservation_partner", 0) / 100, 2)
                 rows.append(_admin_financial_line(
                     tenant_id=partner_tenant_id, partner_name=partner_name, service_type="tourism_company",
                     paid_amount=recognized_amount,
                     pending_amount=sum(max(0, float(row.agreed_amount or 0) - float(row.amount_paid or 0)) for row in pending),
-                    platform_fees=0, operations_paid=len(paid), operations_pending=len(pending),
+                    platform_fees=customer_fee_paid + partner_fee_paid,
+                    operations_paid=len(paid), operations_pending=len(pending),
                     partner_payable=sum(float(row.provider_payout_amount or 0) for row in paid),
                 ) | {
-                    "gross_sales": round(sum(float(row.agreed_amount or 0) for row in paid), 2),
+                    "gross_sales": round(gross_paid, 2),
                     "agency_revenue": round(sum(float(row.agency_commission_amount or 0) for row in paid), 2),
+                    "customer_fee_received": customer_fee_paid,
+                    "partner_fee_received": partner_fee_paid,
+                    "fee_breakdown": {
+                        "customer_rate_percent": global_fee_percent.get("reservation_customer", 0),
+                        "partner_rate_percent": global_fee_percent.get("reservation_partner", 0),
+                        "customer_fee_received": customer_fee_paid,
+                        "partner_fee_received": partner_fee_paid,
+                    },
                 })
 
     summary = {
