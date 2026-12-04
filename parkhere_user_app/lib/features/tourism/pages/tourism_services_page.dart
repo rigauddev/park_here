@@ -1074,11 +1074,25 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
     if (_token == null || _selected == null) return;
     final name = TextEditingController();
     final description = TextEditingController();
-    final offerTypes = <String>['Passeio', 'Passeio náutico', 'Passeio terrestre', 'Trilha', 'Ingresso', 'Passagem'];
+    final offerTypes = <String>[
+      'Passeio',
+      'Passagem',
+      'Transfer',
+      'Atração',
+      'Passeio náutico',
+      'Passeio terrestre',
+      'Trilha',
+      'Ingresso',
+    ];
     final selectedType = ValueNotifier<String>('Passeio');
     final price = TextEditingController(text: '0');
     final providerName = TextEditingController();
     final agencyCommission = TextEditingController();
+    final partnerCost = TextEditingController();
+    final passagePrice = TextEditingController();
+    final transferPrice = TextEditingController();
+    final attractionPrice = TextEditingController();
+    final duration = TextEditingController(text: '00:30');
     final providerType = ValueNotifier<String>('own');
     final capacity = TextEditingController(text: '1');
     final fuel = TextEditingController(text: '0');
@@ -1108,7 +1122,9 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                     Expanded(
                       child: DropdownButtonFormField<String>(
                         initialValue: value,
-                        decoration: const InputDecoration(labelText: 'Tipo de passeio'),
+                        decoration: const InputDecoration(
+                          labelText: 'Tipo de passeio',
+                        ),
                         items: [
                           for (final item in offerTypes)
                             DropdownMenuItem(value: item, child: Text(item)),
@@ -1128,15 +1144,28 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                             content: TextField(
                               controller: controller,
                               autofocus: true,
-                              decoration: const InputDecoration(labelText: 'Nome'),
+                              decoration: const InputDecoration(
+                                labelText: 'Nome',
+                              ),
                             ),
                             actions: [
-                              TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')),
-                              FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim()), child: const Text('Adicionar')),
+                              TextButton(
+                                onPressed: () => Navigator.pop(dialogContext),
+                                child: const Text('Cancelar'),
+                              ),
+                              FilledButton(
+                                onPressed: () => Navigator.pop(
+                                  dialogContext,
+                                  controller.text.trim(),
+                                ),
+                                child: const Text('Adicionar'),
+                              ),
                             ],
                           ),
                         );
-                        if (added != null && added.isNotEmpty && !offerTypes.contains(added)) {
+                        if (added != null &&
+                            added.isNotEmpty &&
+                            !offerTypes.contains(added)) {
                           offerTypes.add(added);
                           selectedType.value = added;
                         }
@@ -1179,7 +1208,8 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                       decoration: const InputDecoration(
                         labelText: 'Comissão da agência por pessoa',
                         prefixText: 'R\$ ',
-                        helperText: 'O restante do valor fica com o executor parceiro.',
+                        helperText:
+                            'O restante do valor fica com o executor parceiro.',
                       ),
                     ),
                     if (selectedProvider == 'partner') ...[
@@ -1189,7 +1219,56 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                           labelText: 'Parceiro executor',
                         ),
                       ),
+                      TextField(
+                        controller: partnerCost,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Custo do parceiro por pessoa',
+                          prefixText: 'R\$ ',
+                        ),
+                      ),
                     ],
+                  ],
+                ),
+              ),
+              TextField(
+                controller: duration,
+                decoration: const InputDecoration(
+                  labelText: 'Duração / embarque (HH:MM)',
+                  hintText: '00:30',
+                ),
+              ),
+              ValueListenableBuilder<String>(
+                valueListenable: selectedType,
+                builder: (context, type, _) => Column(
+                  children: [
+                    if (type == 'Passagem')
+                      TextField(
+                        controller: passagePrice,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Valor da passagem (opcional)',
+                          prefixText: 'R\$ ',
+                        ),
+                      ),
+                    if (type == 'Transfer')
+                      TextField(
+                        controller: transferPrice,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Valor do transfer (opcional)',
+                          prefixText: 'R\$ ',
+                        ),
+                      ),
+                    if (type == 'Atração')
+                      TextField(
+                        controller: attractionPrice,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Valor da atração (opcional)',
+                          prefixText: 'R\$ ',
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -1291,20 +1370,27 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Itinerário', style: TextStyle(fontWeight: FontWeight.w600)),
+                        const Text(
+                          'Itinerário',
+                          style: TextStyle(fontWeight: FontWeight.w600),
+                        ),
                         TextButton.icon(
-                          onPressed: () => setItineraryState(() => itineraryRows.add({
-                            'name': TextEditingController(),
-                            'address': TextEditingController(),
-                            'minutes': TextEditingController(text: '0'),
-                          })),
+                          onPressed: () => setItineraryState(
+                            () => itineraryRows.add({
+                              'name': TextEditingController(),
+                              'address': TextEditingController(),
+                              'minutes': TextEditingController(text: '0'),
+                            }),
+                          ),
                           icon: const Icon(Icons.add),
                           label: const Text('Adicionar ponto'),
                         ),
                       ],
                     ),
                     if (itineraryRows.isEmpty)
-                      const Text('Adicione os pontos turísticos e endereços do roteiro.'),
+                      const Text(
+                        'Adicione os pontos turísticos e endereços do roteiro.',
+                      ),
                     for (var index = 0; index < itineraryRows.length; index++)
                       Card(
                         margin: const EdgeInsets.only(bottom: 8),
@@ -1312,12 +1398,37 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                           padding: const EdgeInsets.all(8),
                           child: Column(
                             children: [
-                              Row(children: [
-                                Expanded(child: TextField(controller: itineraryRows[index]['name'], decoration: InputDecoration(labelText: 'Ponto ${index + 1}'))),
-                                IconButton(onPressed: () => setItineraryState(() => itineraryRows.removeAt(index)), icon: const Icon(Icons.delete_outline)),
-                              ]),
-                              TextField(controller: itineraryRows[index]['address'], decoration: const InputDecoration(labelText: 'Endereço do ponto turístico')),
-                              TextField(controller: itineraryRows[index]['minutes'], keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Minutos desde o início')),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: itineraryRows[index]['name'],
+                                      decoration: InputDecoration(
+                                        labelText: 'Ponto ${index + 1}',
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    onPressed: () => setItineraryState(
+                                      () => itineraryRows.removeAt(index),
+                                    ),
+                                    icon: const Icon(Icons.delete_outline),
+                                  ),
+                                ],
+                              ),
+                              TextField(
+                                controller: itineraryRows[index]['address'],
+                                decoration: const InputDecoration(
+                                  labelText: 'Endereço do ponto turístico',
+                                ),
+                              ),
+                              TextField(
+                                controller: itineraryRows[index]['minutes'],
+                                decoration: const InputDecoration(
+                                  labelText: 'Tempo desde o início (HH:MM)',
+                                  hintText: '00:30',
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -1341,6 +1452,17 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
       ),
     );
     if (ok != true || name.text.trim().isEmpty) return;
+    int parseDuration(String raw) {
+      final value = raw.trim();
+      final parts = value.split(':');
+      if (parts.length == 2) {
+        final hours = int.tryParse(parts[0]) ?? 0;
+        final minutes = int.tryParse(parts[1]) ?? 0;
+        return (hours * 60) + minutes;
+      }
+      return int.tryParse(value) ?? 0;
+    }
+
     await _api.postAuthorized('/tourism/offers', {
       'unit_id': _selected!['id'],
       'name': name.text.trim(),
@@ -1354,6 +1476,17 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
       'agency_commission_per_person': providerType.value == 'partner'
           ? double.tryParse(agencyCommission.text.replaceAll(',', '.'))
           : null,
+      'partner_cost_per_person': providerType.value == 'partner'
+          ? double.tryParse(partnerCost.text.replaceAll(',', '.'))
+          : null,
+      'passage_price': double.tryParse(passagePrice.text.replaceAll(',', '.')),
+      'transfer_price': double.tryParse(
+        transferPrice.text.replaceAll(',', '.'),
+      ),
+      'attraction_price': double.tryParse(
+        attractionPrice.text.replaceAll(',', '.'),
+      ),
+      'duration_minutes': parseDuration(duration.text),
       'capacity_per_day': fleetIds.isEmpty
           ? (int.tryParse(capacity.text) ?? 1)
           : null,
@@ -1361,12 +1494,17 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
       'fuel_liters_per_trip':
           double.tryParse(fuel.text.replaceAll(',', '.')) ?? 0,
       'crew_capacity': int.tryParse(crew.text) ?? 1,
-      'itinerary': itineraryRows.map((row) => <String, dynamic>{
-        'label': row['name']!.text.trim(),
-        'name': row['name']!.text.trim(),
-        'address': row['address']!.text.trim(),
-        'estimated_minutes': int.tryParse(row['minutes']!.text) ?? 0,
-      }).where((item) => (item['label'] as String).isNotEmpty).toList(),
+      'itinerary': itineraryRows
+          .map(
+            (row) => <String, dynamic>{
+              'label': row['name']!.text.trim(),
+              'name': row['name']!.text.trim(),
+              'address': row['address']!.text.trim(),
+              'estimated_minutes': parseDuration(row['minutes']!.text),
+            },
+          )
+          .where((item) => (item['label'] as String).isNotEmpty)
+          .toList(),
       'photos': [],
       'questionnaire': [],
     }, _token!);

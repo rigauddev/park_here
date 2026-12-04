@@ -76,6 +76,11 @@ class OfferCreate(BaseModel):
     provider_type: str = Field(default="own", pattern=r"^(own|partner)$")
     provider_name: str | None = Field(default=None, max_length=160)
     agency_commission_per_person: float | None = Field(default=None, ge=0)
+    partner_cost_per_person: float | None = Field(default=None, ge=0)
+    passage_price: float | None = Field(default=None, ge=0)
+    transfer_price: float | None = Field(default=None, ge=0)
+    attraction_price: float | None = Field(default=None, ge=0)
+    passage_qr_payload: str | None = Field(default=None, max_length=2000)
     duration_minutes: int | None = Field(default=None, ge=1)
     # When transports are selected, capacity is derived from their passenger
     # capacities. The field remains optional for walking/self-guided offers.
@@ -292,6 +297,11 @@ def _offer_payload(row: TourismOffer) -> dict:
             "description": row.description, "price": row.price,
             "provider_type": row.provider_type or "own", "provider_name": row.provider_name,
             "agency_commission_per_person": row.agency_commission_per_person or 0,
+            "partner_cost_per_person": row.partner_cost_per_person,
+            "passage_price": row.passage_price,
+            "transfer_price": row.transfer_price,
+            "attraction_price": row.attraction_price,
+            "passage_qr_payload": row.passage_qr_payload,
             "duration_minutes": row.duration_minutes,
             "capacity_per_day": row.capacity_per_day, "photos": photos,
             "questionnaire": questionnaire, "itinerary": itinerary,
@@ -956,15 +966,21 @@ async def create_offer(data: OfferCreate, db: AsyncSession = Depends(get_db), cu
     provider_name = (data.provider_name or "").strip() or None
     if data.provider_type == "partner" and not provider_name:
         raise HTTPException(status_code=422, detail="Informe o parceiro que executará o passeio")
-    if data.provider_type == "partner" and data.agency_commission_per_person is None:
-        raise HTTPException(status_code=422, detail="Informe a comissão da agência por pessoa")
+    if data.provider_type == "partner" and data.agency_commission_per_person is None and data.partner_cost_per_person is None:
+        raise HTTPException(status_code=422, detail="Informe o custo do parceiro ou a comissão da agência por pessoa")
+    if data.partner_cost_per_person is not None and data.partner_cost_per_person > data.price:
+        raise HTTPException(status_code=422, detail="O custo do parceiro não pode superar o preço de venda")
     # The agency commission is configurable for both own and partner offers.
     # For backwards compatibility, an omitted value on an own offer keeps the
     # historical behaviour (the full amount belongs to the agency).
     agency_commission = (
         data.price
         if data.provider_type == "own" and data.agency_commission_per_person is None
-        else (data.agency_commission_per_person or 0)
+        else (
+            data.agency_commission_per_person
+            if data.agency_commission_per_person is not None
+            else max(0, data.price - (data.partner_cost_per_person or 0))
+        )
     )
     if agency_commission > data.price:
         raise HTTPException(status_code=422, detail="A comissão da agência não pode superar o preço do passeio")
@@ -998,6 +1014,11 @@ async def create_offer(data: OfferCreate, db: AsyncSession = Depends(get_db), cu
     row = TourismOffer(unit_id=unit.id, name=data.name.strip(), offer_type=data.offer_type.strip(), description=data.description,
                        price=data.price, provider_type=data.provider_type, provider_name=provider_name,
                        agency_commission_per_person=agency_commission,
+                       partner_cost_per_person=data.partner_cost_per_person,
+                       passage_price=data.passage_price,
+                       transfer_price=data.transfer_price,
+                       attraction_price=data.attraction_price,
+                       passage_qr_payload=data.passage_qr_payload,
                        duration_minutes=data.duration_minutes,
                        capacity_per_day=max(1, derived_capacity), photos=json.dumps(data.photos),
                        questionnaire=json.dumps(data.questionnaire), itinerary=json.dumps(itinerary),
@@ -1051,6 +1072,11 @@ async def clone_offer(
         provider_type=source.provider_type,
         provider_name=source.provider_name,
         agency_commission_per_person=source.agency_commission_per_person,
+        partner_cost_per_person=source.partner_cost_per_person,
+        passage_price=source.passage_price,
+        transfer_price=source.transfer_price,
+        attraction_price=source.attraction_price,
+        passage_qr_payload=source.passage_qr_payload,
         duration_minutes=source.duration_minutes,
         capacity_per_day=max(1, capacity),
         photos=source.photos,

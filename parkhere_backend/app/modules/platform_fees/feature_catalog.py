@@ -5,6 +5,19 @@ Operator seat packages keep their existing request and approval workflow.
 
 PARTNER_FEATURE_CATALOG = (
     {
+        'key': 'system_full_access',
+        'name': 'Plano ServiceHub completo',
+        'name_en': 'ServiceHub full plan',
+        'description': 'Acesso mensal a todas as funcionalidades liberadas para o parceiro.',
+        'description_en': 'Monthly access to all features enabled for the partner.',
+        'service_types': ('parking', 'vehicle_rental', 'sports_field', 'tour_guide', 'tourism_company', 'car_wash'),
+        'default_is_enabled': False,
+        'default_is_paid': True,
+        'default_billing_period': 'monthly',
+        'default_monthly_price': 230.0,
+        'requestable': True,
+    },
+    {
         'key': 'rental_management',
         'name': 'Gestão de locação veicular',
         'name_en': 'Vehicle rental management',

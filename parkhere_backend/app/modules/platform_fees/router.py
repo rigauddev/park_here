@@ -29,7 +29,7 @@ from app.modules.parkings.models import Parking, ParkingService
 from app.modules.reservations.models import Reservation
 from app.modules.rentals.models import RentalCompany, RentalReservation
 from app.modules.sports_fields.models import SportsField, SportsFieldReservation
-from app.modules.tourism.models import TourismReservation
+from app.modules.tourism.models import TourismReservation, TourismUnit
 from app.modules.users.models.user_model import User
 from app.modules.partners.operator_package_models import OperatorPackageRequest
 from app.modules.partners.models import PartnerProfile
@@ -471,6 +471,7 @@ async def list_admin_partners(db: AsyncSession = Depends(get_db), current_user: 
         profile = profile_by_tenant.get(tenant.id)
         users = (await db.scalars(select(User).where(User.tenant_id == tenant.id).order_by(User.created_at))).all()
         parkings = (await db.scalars(select(Parking).where(Parking.tenant_id == tenant.id).order_by(Parking.created_at))).all()
+        tourism_units = (await db.scalars(select(TourismUnit).where(TourismUnit.tenant_id == tenant.id).order_by(TourismUnit.created_at))).all()
         operator_count = sum(1 for user in users if user.role == UserRoleEnum.OPERATOR)
         active_units = [parking for parking in parkings if parking.is_active]
         service_count_by_parking = {
@@ -516,6 +517,17 @@ async def list_admin_partners(db: AsyncSession = Depends(get_db), current_user: 
              'unit_name': None}
             for service in guide_services
         ]
+        # Tourism units are first-class service units just like parking and
+        # rental branches. Include them even before the first reservation so
+        # the admin panel can manage a newly created agency.
+        service_rows += [
+            {'id': unit.id, 'service_type': 'tourism_company', 'name': unit.name,
+             'code': None, 'price': None, 'is_active': unit.is_active,
+             'unit_name': unit.name, 'parent_unit_id': unit.parent_unit_id,
+             'unit_kind': unit.unit_kind, 'city': unit.city,
+             'latitude': unit.latitude, 'longitude': unit.longitude}
+            for unit in tourism_units
+        ]
         result.append({
             'tenant_id': tenant.id,
             'company_name': profile.company_name if profile else tenant.name,
@@ -537,8 +549,13 @@ async def list_admin_partners(db: AsyncSession = Depends(get_db), current_user: 
             'parkings': [{'id': parking.id, 'name': parking.name, 'address': parking.address,
                 'city': parking.city, 'lat': parking.lat, 'lng': parking.lng,
                 'is_active': parking.is_active, 'service_type': 'parking'} for parking in parkings],
+            'tourism_units': [{'id': unit.id, 'name': unit.name, 'address': unit.address,
+                'city': unit.city, 'latitude': unit.latitude, 'longitude': unit.longitude,
+                'is_active': unit.is_active, 'service_type': 'tourism_company',
+                'unit_kind': unit.unit_kind, 'parent_unit_id': unit.parent_unit_id}
+                for unit in tourism_units],
             'services': service_rows,
-            'services_count': parking_service_count + guide_service_count,
+            'services_count': parking_service_count + guide_service_count + len(tourism_units),
             'operator_count': operator_count,
             'operator_limit': int(allowed_operators) + int(extra),
             'base_operator_limit': int(allowed_operators),
@@ -840,9 +857,9 @@ async def get_partner_features(tenant_id: str, db: AsyncSession = Depends(get_db
         'tenant_id': tenant_id,
         'is_enabled': by_key[feature['key']].is_enabled if feature['key'] in by_key else feature['default_is_enabled'],
         'is_paid': by_key[feature['key']].is_paid if feature['key'] in by_key else feature['default_is_paid'],
-        'price': by_key[feature['key']].price if feature['key'] in by_key else 0,
+        'price': by_key[feature['key']].price if feature['key'] in by_key else feature.get('default_monthly_price', 0),
         'billing_period': by_key[feature['key']].billing_period if feature['key'] in by_key else feature['default_billing_period'],
-        'billing_prices': _feature_prices(by_key[feature['key']]) if feature['key'] in by_key else {},
+        'billing_prices': _feature_prices(by_key[feature['key']]) if feature['key'] in by_key else ({'monthly': feature['default_monthly_price']} if feature.get('default_monthly_price') else {}),
         'payment_terms': _feature_payment_terms(by_key.get(feature['key'])),
         'expires_at': by_key[feature['key']].expires_at.isoformat() + 'Z' if feature['key'] in by_key and by_key[feature['key']].expires_at else None,
         'notes': by_key[feature['key']].notes if feature['key'] in by_key else None,
@@ -1232,6 +1249,12 @@ def _fee_payload(row: PlatformFee) -> dict:
         'reservation': ('Reservas', 'Reservations'),
         'payment': ('Pagamentos', 'Payments'),
         'parking': ('Reservas de estacionamento', 'Parking reservations'),
+        'reservation_customer': ('Taxa de reserva do cliente', 'Customer reservation fee'),
+        'reservation_partner': ('Taxa de reserva do parceiro', 'Partner reservation fee'),
+        'vehicle_rental_customer': ('Taxa de locação — cliente', 'Rental fee — customer'),
+        'vehicle_rental_partner': ('Taxa de locação — parceiro', 'Rental fee — partner'),
+        'tourism_customer': ('Taxa de turismo — cliente', 'Tourism fee — customer'),
+        'tourism_partner': ('Taxa de turismo — parceiro', 'Tourism fee — partner'),
         'car_wash': ('Serviços de lava-jato', 'Car wash services'),
         'insurance': ('Seguro', 'Insurance'),
         'transport': ('Transporte', 'Transport'),

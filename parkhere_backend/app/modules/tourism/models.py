@@ -51,6 +51,14 @@ class TourismOffer(BaseModel):
     provider_type = Column(String(20), nullable=False, default="own")
     provider_name = Column(String(160), nullable=True)
     agency_commission_per_person = Column(Float, nullable=False, default=0)
+    # Commercial breakdown used when an agency resells a partner offer. The
+    # legacy ``price`` and commission fields remain compatible with existing
+    # reservations; these snapshots make the cost/sale/margin explicit.
+    partner_cost_per_person = Column(Float, nullable=True)
+    passage_price = Column(Float, nullable=True)
+    transfer_price = Column(Float, nullable=True)
+    attraction_price = Column(Float, nullable=True)
+    passage_qr_payload = Column(Text, nullable=True)
     duration_minutes = Column(Integer, nullable=True)
     capacity_per_day = Column(Integer, nullable=False, default=1)
     photos = Column(Text, nullable=True)

@@ -2466,3 +2466,17 @@ histórico quando a configuração do parceiro mudar.
 `total_platform_fees`, `total_commissions`, `total_affiliate_commissions` e
 `total_operator_commissions`. Os filtros `service_unit_id` e
 `rental_company_id` continuam isolando matriz/filial.
+# Turismo — campos comerciais da oferta (ad4e5f6a7b8c)
+
+`POST /tourism/offers` mantém `price` como preço de venda e aceita, além dos
+campos existentes, `partner_cost_per_person`, `passage_price`,
+`transfer_price`, `attraction_price` e `passage_qr_payload`. Em ofertas de
+parceiro, se `agency_commission_per_person` não for informado, a margem é
+calculada como `price - partner_cost_per_person`; o custo nunca pode superar o
+preço de venda. `duration_minutes` continua sendo inteiro na API; o aplicativo
+exibe e converte o formato `HH:MM`.
+
+As taxas globais padrão de reserva são 1% para o cliente e 3% para o parceiro,
+representadas por `reservation_customer` e `reservation_partner`. Locação e
+turismo também usam os pares específicos `*_customer`/`*_partner`, herdando
+1%/3% quando não houver sobrescrita do parceiro.
