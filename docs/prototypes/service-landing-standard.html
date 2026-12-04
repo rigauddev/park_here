@@ -1,0 +1,39 @@
+<style>
+  #servicehub-service-landing{font-family:Inter,system-ui,sans-serif;color:#0b1b3a;background:#f5f8fc;padding:24px;box-sizing:border-box}
+  #servicehub-service-landing *{box-sizing:border-box}
+  #servicehub-service-landing .sh-shell{max-width:1180px;margin:auto}
+  #servicehub-service-landing .sh-hero{display:flex;justify-content:space-between;align-items:center;gap:20px;background:linear-gradient(120deg,#071a42,#123c83);color:#fff;border-radius:22px;padding:26px 30px;margin-bottom:22px}
+  #servicehub-service-landing .sh-title{font-size:clamp(24px,3vw,38px);font-weight:800;margin:0 0 6px}
+  #servicehub-service-landing .sh-muted{opacity:.82;margin:0}
+  #servicehub-service-landing .sh-filter{display:flex;gap:12px;align-items:center;background:#fff;border:1px solid #dce5f2;border-radius:14px;padding:12px 16px;margin-bottom:18px}
+  #servicehub-service-landing .sh-filter input{flex:1;border:0;outline:0;font-size:15px;background:transparent}
+  #servicehub-service-landing .sh-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+  #servicehub-service-landing .sh-card{background:#fff;border:1px solid #dce5f2;border-radius:18px;overflow:hidden;box-shadow:0 8px 20px #17355b12;display:flex;flex-direction:column}
+  #servicehub-service-landing .sh-card img{width:100%;height:160px;object-fit:cover;display:block}
+  #servicehub-service-landing .sh-body{padding:16px;display:flex;flex-direction:column;gap:9px;flex:1}
+  #servicehub-service-landing .sh-pill{align-self:flex-start;background:#dff9ef;color:#087b4b;border-radius:999px;padding:5px 10px;font-size:12px;font-weight:700}
+  #servicehub-service-landing .sh-name{font-size:20px;font-weight:800;margin:0}
+  #servicehub-service-landing .sh-copy{color:#52637d;line-height:1.45;margin:0;flex:1}
+  #servicehub-service-landing .sh-actions{display:flex;gap:8px;margin-top:8px}
+  #servicehub-service-landing button{border-radius:10px;padding:11px 14px;font-weight:700;cursor:pointer;border:1px solid #1264ee;background:#1264ee;color:#fff}
+  #servicehub-service-landing button.secondary{background:#fff;color:#1264ee}
+  @media(max-width:820px){#servicehub-service-landing{padding:14px}.sh-hero{padding:20px;align-items:flex-start;flex-direction:column}.sh-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+  @media(max-width:540px){#servicehub-service-landing .sh-grid{grid-template-columns:1fr!important}#servicehub-service-landing .sh-card img{height:180px}.sh-actions{flex-direction:column}}
+</style>
+<section id="servicehub-service-landing" aria-label="Página de serviços do parceiro">
+  <div class="sh-shell">
+    <header class="sh-hero">
+      <div><p class="sh-pill">Parceiro verificado</p><h1 class="sh-title">Serviços do parceiro</h1><p class="sh-muted">Escolha uma experiência e consulte condições, horários e disponibilidade.</p></div>
+      <span aria-hidden="true" style="font-size:48px">✦</span>
+    </header>
+    <div class="sh-filter"><span aria-hidden="true">⌕</span><input id="sh-search" placeholder="Buscar serviço" aria-label="Buscar serviço"></div>
+    <div class="sh-grid" id="sh-grid">
+      <article class="sh-card" data-name="locação de veículos"><img src="https://images.unsplash.com/photo-1492144534655-ae79c964c9d7?w=900" alt="Carro para locação"><div class="sh-body"><span class="sh-pill">Mobilidade</span><h2 class="sh-name">Locação de veículos</h2><p class="sh-copy">Veículos revisados, diária transparente e retirada no horário escolhido.</p><div class="sh-actions"><button class="secondary" data-more>Saiba mais</button><button>Reservar</button></div></div></article>
+      <article class="sh-card" data-name="passeios e experiências"><img src="https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=900" alt="Passeio turístico"><div class="sh-body"><span class="sh-pill">Turismo</span><h2 class="sh-name">Passeios e experiências</h2><p class="sh-copy">Datas disponíveis, capacidade e instruções de embarque em um só lugar.</p><div class="sh-actions"><button class="secondary" data-more>Saiba mais</button><button>Reservar</button></div></div></article>
+      <article class="sh-card" data-name="campos e quadras"><img src="https://images.unsplash.com/photo-1459865264687-595d652de67e?w=900" alt="Campo esportivo"><div class="sh-body"><span class="sh-pill">Esportes</span><h2 class="sh-name">Campos e quadras</h2><p class="sh-copy">Escolha a data e veja os horários livres para sua reserva.</p><div class="sh-actions"><button class="secondary" data-more>Saiba mais</button><button>Reservar</button></div></div></article>
+    </div>
+  </div>
+</section>
+<script>
+  (()=>{const root=document.querySelector('#servicehub-service-landing');const input=root.querySelector('#sh-search');input.addEventListener('input',()=>{const q=input.value.toLowerCase();root.querySelectorAll('.sh-card').forEach(c=>c.hidden=!c.dataset.name.includes(q))});root.querySelectorAll('[data-more]').forEach(b=>b.addEventListener('click',()=>b.closest('.sh-card').querySelector('.sh-copy').textContent='Consulte detalhes, horários de funcionamento e regras antes de reservar.'))})();
+</script>

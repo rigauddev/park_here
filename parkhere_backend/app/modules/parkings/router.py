@@ -15,6 +15,8 @@ from app.modules.parkings.models import Parking
 from app.modules.parkings.schemas import ParkingPricingResponse, ParkingResponse
 from app.modules.partners.guide_models import GuideParkingLink
 from app.modules.partners.models import PartnerProfile
+from app.modules.tenants.models.tenant_models import Tenant
+from app.modules.tenants.models.tenant_model_status_enum import TenantStatusEnum
 from app.modules.rentals.models import RentalCompany, RentalVehicle
 from app.modules.sports_fields.models import SportsField
 from app.modules.tourism.models import TourismUnit
@@ -144,6 +146,13 @@ async def list_map_services(
     allowed = {'parking', 'vehicle_rental', 'tour_guide', 'sports_field', 'tourism_company', 'tourism', 'car_wash'}
     requested = service_type if service_type in allowed else None
     items = []
+    hidden_tenants = set((await db.scalars(select(PartnerProfile.tenant_id).where(
+        PartnerProfile.is_map_visible.is_(False),
+    ))).all())
+    suspended_tenants = set((await db.scalars(select(Tenant.id).where(
+        Tenant.status == TenantStatusEnum.SUSPENDED,
+    ))).all())
+    hidden_tenants.update(suspended_tenants)
 
     if requested in (None, 'parking'):
         sports_only_tenants = set((await db.scalars(select(PartnerProfile.tenant_id).where(
@@ -154,6 +163,8 @@ async def list_map_services(
         ))).all())
         parkings = (await db.scalars(select(Parking).where(Parking.is_active.is_(True)))).all()
         for parking in parkings:
+            if parking.tenant_id in hidden_tenants:
+                continue
             # Sports units reuse the legacy Parking aggregate for geolocation,
             # but must appear only as sports services unless the same tenant
             # also explicitly offers a parking service.
@@ -173,6 +184,8 @@ async def list_map_services(
     if requested in (None, 'vehicle_rental'):
         companies = (await db.scalars(select(RentalCompany).where(RentalCompany.is_active.is_(True)))).all()
         for company in companies:
+            if company.tenant_id in hidden_tenants:
+                continue
             company_city = company.city or ''
             if normalized_city and normalized_city not in _normalize_city(company_city):
                 continue
@@ -198,6 +211,8 @@ async def list_map_services(
             PartnerProfile.approval_status == 'approved',
         ))).all()
         for profile in profiles:
+            if profile.tenant_id in hidden_tenants:
+                continue
             profile_city = profile.city or ''
             if normalized_city and normalized_city not in _normalize_city(profile_city):
                 continue
@@ -218,6 +233,8 @@ async def list_map_services(
             PartnerProfile.approval_status == 'approved',
         ))).all()
         for profile in profiles:
+            if profile.tenant_id in hidden_tenants:
+                continue
             profile_city = profile.city or ''
             if normalized_city and normalized_city not in _normalize_city(profile_city):
                 continue
@@ -250,6 +267,8 @@ async def list_map_services(
     if requested in (None, 'tourism_company', 'tourism'):
         units = (await db.scalars(select(TourismUnit).where(TourismUnit.is_active.is_(True)))).all()
         for unit in units:
+            if unit.tenant_id in hidden_tenants:
+                continue
             unit_city = unit.city or ''
             if normalized_city and normalized_city not in _normalize_city(unit_city):
                 continue
@@ -265,6 +284,8 @@ async def list_map_services(
     if requested in (None, 'car_wash'):
         units = (await db.scalars(select(CarWashUnit).where(CarWashUnit.is_active.is_(True)))).all()
         for unit in units:
+            if unit.tenant_id in hidden_tenants:
+                continue
             unit_city = unit.city or ''
             if normalized_city and normalized_city not in _normalize_city(unit_city):
                 continue

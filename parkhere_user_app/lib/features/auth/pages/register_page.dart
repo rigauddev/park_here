@@ -311,7 +311,9 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
             ),
             DropdownMenuItem(
               value: PartnerServiceType.sportsField,
-              child: Text(_t('Campos e quadras esportivas', 'Sports fields and courts')),
+              child: Text(
+                _t('Campos e quadras esportivas', 'Sports fields and courts'),
+              ),
             ),
             DropdownMenuItem(
               value: PartnerServiceType.tourGuide,
@@ -885,13 +887,30 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
         if (!emailVerified) ...[
           const SizedBox(height: 12),
           if (emailToken != null)
-            TextField(
-              controller: emailCodeController,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                labelText: _t('Código recebido', 'Received code'),
-                prefixIcon: const Icon(Icons.verified_user_outlined),
-              ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: emailCodeController,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: _t('Código recebido', 'Received code'),
+                    prefixIcon: const Icon(Icons.verified_user_outlined),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  _t(
+                    'Homologação: use o código 000000.',
+                    'Homologation: use code 000000.',
+                  ),
+                  style: TextStyle(
+                    color: Colors.red.shade700,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ),
           const SizedBox(height: 12),
           SizedBox(

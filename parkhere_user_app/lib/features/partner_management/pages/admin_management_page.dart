@@ -761,76 +761,157 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
   }
 
   List<Widget> _payoutSection() {
-    final transactions = (_financialReport['transactions'] as List?)
+    final transactions =
+        (_financialReport['transactions'] as List?)
             ?.whereType<Map>()
             .map((item) => Map<String, dynamic>.from(item))
-            .where((item) => ((item['affiliate_fee'] as num?) ?? 0) > 0 || ((item['guide_fee'] as num?) ?? 0) > 0)
+            .where(
+              (item) =>
+                  ((item['affiliate_fee'] as num?) ?? 0) > 0 ||
+                  ((item['guide_fee'] as num?) ?? 0) > 0,
+            )
             .toList() ??
         const <Map<String, dynamic>>[];
-    String money(dynamic value) => 'R\$ ${((value as num?) ?? 0).toStringAsFixed(2)}';
-    final total = transactions.fold<double>(0, (sum, item) => sum + ((item['affiliate_fee'] as num?) ?? 0) + ((item['guide_fee'] as num?) ?? 0));
+    String money(dynamic value) =>
+        'R\$ ${((value as num?) ?? 0).toStringAsFixed(2)}';
+    final total = transactions.fold<double>(
+      0,
+      (sum, item) =>
+          sum +
+          ((item['affiliate_fee'] as num?) ?? 0) +
+          ((item['guide_fee'] as num?) ?? 0),
+    );
     return [
-      const Text('Repasses e plano de repasse', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+      const Text(
+        'Repasses e plano de repasse',
+        style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+      ),
       const SizedBox(height: 4),
-      const Text('Agende e acompanhe os valores de afiliados e guias após a conciliação.'),
+      const Text(
+        'Agende e acompanhe os valores de afiliados e guias após a conciliação.',
+      ),
       const SizedBox(height: 12),
-      Wrap(spacing: 10, runSpacing: 10, children: [
-        _overviewCard('A repassar', money(total), Icons.swap_horiz_outlined),
-        _overviewCard('Prazo padrão', '5 dias úteis', Icons.schedule_outlined),
-        _overviewCard('Lançamentos', '${transactions.length}', Icons.receipt_long_outlined),
-      ]),
+      Wrap(
+        spacing: 10,
+        runSpacing: 10,
+        children: [
+          _overviewCard('A repassar', money(total), Icons.swap_horiz_outlined),
+          _overviewCard(
+            'Prazo padrão',
+            '5 dias úteis',
+            Icons.schedule_outlined,
+          ),
+          _overviewCard(
+            'Lançamentos',
+            '${transactions.length}',
+            Icons.receipt_long_outlined,
+          ),
+        ],
+      ),
       const SizedBox(height: 16),
-      Card(child: ListTile(
-        leading: const Icon(Icons.event_available_outlined),
-        title: const Text('Plano padrão de repasse'),
-        subtitle: const Text('Conciliação no D+0 e pagamento programado até D+5 após a confirmação.'),
-        trailing: FilledButton(onPressed: null, child: const Text('Agendar')),
-      )),
+      Card(
+        child: ListTile(
+          leading: const Icon(Icons.event_available_outlined),
+          title: const Text('Plano padrão de repasse'),
+          subtitle: const Text(
+            'Conciliação no D+0 e pagamento programado até D+5 após a confirmação.',
+          ),
+          trailing: FilledButton(onPressed: null, child: const Text('Agendar')),
+        ),
+      ),
       const SizedBox(height: 8),
       if (transactions.isEmpty)
-        const Card(child: ListTile(title: Text('Nenhum repasse pendente no período.')))
+        const Card(
+          child: ListTile(title: Text('Nenhum repasse pendente no período.')),
+        )
       else
         for (final item in transactions)
-          Card(child: ListTile(
-            leading: const CircleAvatar(child: Icon(Icons.person_outline)),
-            title: Text(item['reservation_number']?.toString() ?? 'Reserva'),
-            subtitle: Text('${item['partner_name'] ?? 'Parceiro'} · Afiliado ${money(item['affiliate_fee'])} · Guia ${money(item['guide_fee'])}'),
-            trailing: const Chip(label: Text('Até D+5')),
-          )),
+          Card(
+            child: ListTile(
+              leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+              title: Text(item['reservation_number']?.toString() ?? 'Reserva'),
+              subtitle: Text(
+                '${item['partner_name'] ?? 'Parceiro'} · Afiliado ${money(item['affiliate_fee'])} · Guia ${money(item['guide_fee'])}',
+              ),
+              trailing: const Chip(label: Text('Até D+5')),
+            ),
+          ),
     ];
   }
 
   List<Widget> _payrollSection() {
-    final transactions = (_financialReport['transactions'] as List?)
+    final transactions =
+        (_financialReport['transactions'] as List?)
             ?.whereType<Map>()
             .map((item) => Map<String, dynamic>.from(item))
             .toList() ??
         const <Map<String, dynamic>>[];
-    String money(dynamic value) => 'R\$ ${((value as num?) ?? 0).toStringAsFixed(2)}';
-    final operatorTotal = transactions.fold<double>(0, (sum, item) => sum + ((item['guide_fee'] as num?) ?? 0));
+    String money(dynamic value) =>
+        'R\$ ${((value as num?) ?? 0).toStringAsFixed(2)}';
+    final operatorTotal = transactions.fold<double>(
+      0,
+      (sum, item) => sum + ((item['guide_fee'] as num?) ?? 0),
+    );
     return [
-      const Text('Folha de pagamento', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+      const Text(
+        'Folha de pagamento',
+        style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+      ),
       const SizedBox(height: 4),
-      const Text('Comissões e lançamentos de operadores e colaboradores do período selecionado.'),
+      const Text(
+        'Comissões e lançamentos de operadores e colaboradores do período selecionado.',
+      ),
       const SizedBox(height: 12),
-      Wrap(spacing: 10, runSpacing: 10, children: [
-        _overviewCard('Comissões calculadas', money(operatorTotal), Icons.payments_outlined),
-        _overviewCard('Colaboradores', '${transactions.map((item) => item['guide_name'] ?? item['operator_name']).where((value) => value != null).toSet().length}', Icons.groups_outlined),
-      ]),
+      Wrap(
+        spacing: 10,
+        runSpacing: 10,
+        children: [
+          _overviewCard(
+            'Comissões calculadas',
+            money(operatorTotal),
+            Icons.payments_outlined,
+          ),
+          _overviewCard(
+            'Colaboradores',
+            '${transactions.map((item) => item['guide_name'] ?? item['operator_name']).where((value) => value != null).toSet().length}',
+            Icons.groups_outlined,
+          ),
+        ],
+      ),
       const SizedBox(height: 16),
-      Card(child: ListTile(
-        leading: const Icon(Icons.info_outline),
-        title: const Text('Fechamento da competência'),
-        subtitle: const Text('Os valores são derivados das reservas conciliadas e podem ser exportados após a conferência.'),
-        trailing: FilledButton(onPressed: null, child: const Text('Fechar folha')),
-      )),
+      Card(
+        child: ListTile(
+          leading: const Icon(Icons.info_outline),
+          title: const Text('Fechamento da competência'),
+          subtitle: const Text(
+            'Os valores são derivados das reservas conciliadas e podem ser exportados após a conferência.',
+          ),
+          trailing: FilledButton(
+            onPressed: null,
+            child: const Text('Fechar folha'),
+          ),
+        ),
+      ),
       const SizedBox(height: 8),
-      for (final item in transactions.where((item) => ((item['guide_fee'] as num?) ?? 0) > 0))
-        Card(child: ListTile(
-          title: Text(item['guide_name']?.toString() ?? item['operator_name']?.toString() ?? 'Operador'),
-          subtitle: Text('Reserva ${item['reservation_number'] ?? '—'} · ${item['partner_name'] ?? 'Parceiro'}'),
-          trailing: Text(money(item['guide_fee']), style: const TextStyle(fontWeight: FontWeight.bold)),
-        )),
+      for (final item in transactions.where(
+        (item) => ((item['guide_fee'] as num?) ?? 0) > 0,
+      ))
+        Card(
+          child: ListTile(
+            title: Text(
+              item['guide_name']?.toString() ??
+                  item['operator_name']?.toString() ??
+                  'Operador',
+            ),
+            subtitle: Text(
+              'Reserva ${item['reservation_number'] ?? '—'} · ${item['partner_name'] ?? 'Parceiro'}',
+            ),
+            trailing: Text(
+              money(item['guide_fee']),
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+        ),
     ];
   }
 
@@ -910,18 +991,30 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
                           for (final item in transactions)
                             DataRow(
                               cells: [
-                                DataCell(Text(item['partner_name']?.toString() ?? '—')),
-                                DataCell(Text(item['reservation_number']?.toString() ?? '—')),
+                                DataCell(
+                                  Text(item['partner_name']?.toString() ?? '—'),
+                                ),
+                                DataCell(
+                                  Text(
+                                    item['reservation_number']?.toString() ??
+                                        '—',
+                                  ),
+                                ),
                                 DataCell(Text(money(item['value']))),
-                                DataCell(Text(money(item['administrative_fee']))),
+                                DataCell(
+                                  Text(money(item['administrative_fee'])),
+                                ),
                                 DataCell(Text(money(item['affiliate_fee']))),
                                 DataCell(Text(money(item['guide_fee']))),
                                 DataCell(_financialStatusChip(item)),
                                 DataCell(
                                   IconButton(
                                     tooltip: 'Ver detalhes da transação',
-                                    icon: const Icon(Icons.open_in_new_outlined),
-                                    onPressed: () => _showFinancialTransaction(item),
+                                    icon: const Icon(
+                                      Icons.open_in_new_outlined,
+                                    ),
+                                    onPressed: () =>
+                                        _showFinancialTransaction(item),
                                   ),
                                 ),
                               ],
@@ -972,7 +1065,10 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
           ),
           _overviewCard(
             'Afiliados a repassar',
-            money(summary['affiliate_payable'] ?? summary['affiliate_guide_payable']),
+            money(
+              summary['affiliate_payable'] ??
+                  summary['affiliate_guide_payable'],
+            ),
             Icons.person_outline,
           ),
           _overviewCard(
@@ -1121,7 +1217,9 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
               ],
             );
           }
-          return Column(children: [transactionTable, const SizedBox(height: 12), panel]);
+          return Column(
+            children: [transactionTable, const SizedBox(height: 12), panel],
+          );
         },
       ),
       if (payoutPolicy.isNotEmpty) ...[
@@ -1204,12 +1302,15 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
     Map<String, dynamic> item,
     String Function(dynamic) money,
   ) {
-    final paid = item['payment_status'] == 'paid' || item['status'] == 'completed';
-    final affiliateName = item['affiliate_name']?.toString() ??
+    final paid =
+        item['payment_status'] == 'paid' || item['status'] == 'completed';
+    final affiliateName =
+        item['affiliate_name']?.toString() ??
         (item['affiliate_code']?.toString().isNotEmpty == true
             ? item['affiliate_code'].toString()
             : 'Não informado');
-    final guideName = item['guide_name']?.toString() ??
+    final guideName =
+        item['guide_name']?.toString() ??
         (item['operator_name']?.toString().isNotEmpty == true
             ? item['operator_name'].toString()
             : 'Não informado');
@@ -1226,12 +1327,16 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
                   const Expanded(
                     child: Text(
                       'Detalhes da reserva',
-                      style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                   IconButton(
                     tooltip: 'Fechar detalhes',
-                    onPressed: () => setState(() => _selectedFinancialTransaction = null),
+                    onPressed: () =>
+                        setState(() => _selectedFinancialTransaction = null),
                     icon: const Icon(Icons.close),
                   ),
                 ],
@@ -1246,7 +1351,10 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.calendar_month_outlined, color: Color(0xFF1464F4)),
+                    const Icon(
+                      Icons.calendar_month_outlined,
+                      color: Color(0xFF1464F4),
+                    ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
@@ -1259,20 +1367,40 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
                 ),
               ),
               const SizedBox(height: 14),
-              _financialDetail('Parceiro', item['partner_name']?.toString() ?? '—'),
-              _financialDetail('Módulo de serviço', _categoryLabel(item['service_type']?.toString() ?? '')),
+              _financialDetail(
+                'Parceiro',
+                item['partner_name']?.toString() ?? '—',
+              ),
+              _financialDetail(
+                'Módulo de serviço',
+                _categoryLabel(item['service_type']?.toString() ?? ''),
+              ),
               const Divider(height: 24),
               _financialDetail('Valor bruto da reserva', money(item['value'])),
-              _financialDetail('Taxa administrativa (3%)', money(item['administrative_fee'])),
-              _financialDetail('Comissão do afiliado (1%) · $affiliateName', money(item['affiliate_fee'])),
-              _financialDetail('Comissão do guia (1%) · $guideName', money(item['guide_fee'])),
+              _financialDetail(
+                'Taxa administrativa (3%)',
+                money(item['administrative_fee']),
+              ),
+              _financialDetail(
+                'Comissão do afiliado (1%) · $affiliateName',
+                money(item['affiliate_fee']),
+              ),
+              _financialDetail(
+                'Comissão do guia (1%) · $guideName',
+                money(item['guide_fee']),
+              ),
               const SizedBox(height: 14),
-              const Text('Repasse do afiliado e guias', style: TextStyle(fontWeight: FontWeight.bold)),
+              const Text(
+                'Repasse do afiliado e guias',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
               const SizedBox(height: 10),
               _payoutTimeline(paid),
               const SizedBox(height: 12),
               Text(
-                paid ? 'Repasse previsto em até 5 dias úteis após a conciliação.' : 'O repasse será liberado após a confirmação do pagamento.',
+                paid
+                    ? 'Repasse previsto em até 5 dias úteis após a conciliação.'
+                    : 'O repasse será liberado após a confirmação do pagamento.',
                 style: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
               ),
             ],
@@ -1283,7 +1411,13 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
   }
 
   Widget _payoutTimeline(bool paid) {
-    final labels = ['D+0\nConciliação', 'D+1\nProcessamento', 'D+2\nValidação', 'D+3\nPreparação', 'D+5\nRepasse'];
+    final labels = [
+      'D+0\nConciliação',
+      'D+1\nProcessamento',
+      'D+2\nValidação',
+      'D+3\nPreparação',
+      'D+5\nRepasse',
+    ];
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1292,17 +1426,32 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
             child: Column(
               children: [
                 Icon(
-                  index < 4 && paid ? Icons.check_circle : (index == 4 && paid ? Icons.radio_button_checked : Icons.radio_button_unchecked),
+                  index < 4 && paid
+                      ? Icons.check_circle
+                      : (index == 4 && paid
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_unchecked),
                   size: 19,
-                  color: index < 4 && paid ? Colors.green : const Color(0xFF1464F4),
+                  color: index < 4 && paid
+                      ? Colors.green
+                      : const Color(0xFF1464F4),
                 ),
                 const SizedBox(height: 4),
-                Text(labels[index], textAlign: TextAlign.center, style: const TextStyle(fontSize: 10)),
+                Text(
+                  labels[index],
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 10),
+                ),
               ],
             ),
           ),
           if (index < labels.length - 1)
-            const Expanded(child: Padding(padding: EdgeInsets.only(top: 9), child: Divider(thickness: 2))),
+            const Expanded(
+              child: Padding(
+                padding: EdgeInsets.only(top: 9),
+                child: Divider(thickness: 2),
+              ),
+            ),
         ],
       ],
     );
@@ -1739,6 +1888,27 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
                   ),
                 ),
                 const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _setPartnerMapVisibility(
+                      partner,
+                      partner['is_map_visible'] != true,
+                      dialogContext,
+                    ),
+                    icon: Icon(
+                      partner['is_map_visible'] == true
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                    ),
+                    label: Text(
+                      partner['is_map_visible'] == true
+                          ? 'Ocultar parceiro do mapa'
+                          : 'Mostrar parceiro no mapa',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
                 const Text(
                   'Equipe',
                   style: TextStyle(fontWeight: FontWeight.bold),
@@ -2123,6 +2293,27 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
       }
     } finally {
       reasonController.dispose();
+    }
+  }
+
+  Future<void> _setPartnerMapVisibility(
+    Map<String, dynamic> partner,
+    bool visible,
+    BuildContext dialogContext,
+  ) async {
+    final tenantId = partner['tenant_id'] as String?;
+    final token = ref.read(authProvider).accessToken;
+    if (tenantId == null || token == null) return;
+    try {
+      await _api.patchAuthorized(
+        '/admin/platform-fees/partners/$tenantId/map-visibility',
+        {'is_visible': visible},
+        token,
+      );
+      if (dialogContext.mounted) Navigator.pop(dialogContext);
+      await _load();
+    } catch (error) {
+      if (mounted) await ApiFeedback.show(context, 'Mapa: $error');
     }
   }
 

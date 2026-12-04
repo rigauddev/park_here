@@ -23,6 +23,10 @@ class PartnerProfile(BaseModel):
     # afiliado; não expõe identificadores internos do usuário.
     affiliate_code = Column(String(40), nullable=True, unique=True, index=True)
     approval_status = Column(String(40), nullable=False, default="waiting_documents")
+    # Publicação no catálogo/mapa é independente do status operacional do
+    # parceiro: a gestão pode ocultar temporariamente uma empresa sem apagar
+    # reservas ou histórico.
+    is_map_visible = Column(Boolean, nullable=False, default=True)
     # Localização opcional do serviço para descoberta pública por cidade.
     # Mantemos os campos no perfil para que guias também possam aparecer no
     # mapa sem misturar dados operacionais de estacionamentos/locadoras.

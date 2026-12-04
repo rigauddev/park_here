@@ -59,6 +59,10 @@ class UserActiveRequest(BaseModel):
     is_active: bool
     reason: str | None = Field(default=None, min_length=5, max_length=1000)
 
+
+class PartnerMapVisibilityRequest(BaseModel):
+    is_visible: bool
+
 class SystemAdminUserCreateRequest(BaseModel):
     name: str = Field(min_length=2, max_length=255)
     email: str = Field(min_length=5, max_length=255)
@@ -799,6 +803,7 @@ async def list_admin_partners(db: AsyncSession = Depends(get_db), current_user: 
             'tenant_status': tenant.status.value,
             'service_type': profile.service_type if profile else 'other',
             'approval_status': profile.approval_status if profile else 'profile_missing',
+            'is_map_visible': profile.is_map_visible if profile else True,
             'documents': [
                 {
                     'id': document.id,
@@ -1088,6 +1093,26 @@ async def set_partner_status(tenant_id: str, data: UserActiveRequest, db: AsyncS
                 {'name': recipient.name, 'company': tenant.name, 'reason': data.reason or ''},
             )
     return {'tenant_id': tenant.id, 'is_active': data.is_active, 'status': tenant.status.value}
+
+
+@router.patch('/partners/{tenant_id}/map-visibility')
+async def set_partner_map_visibility(
+    tenant_id: str,
+    data: PartnerMapVisibilityRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Hide/show a partner in public discovery without changing its status."""
+    _ensure_admin(current_user)
+    profile = await db.scalar(select(PartnerProfile).where(PartnerProfile.tenant_id == tenant_id))
+    if profile is None:
+        raise HTTPException(status_code=404, detail='Parceiro não encontrado')
+    previous = profile.is_map_visible
+    profile.is_map_visible = data.is_visible
+    _audit(db, current_user, 'partner.map_visibility.updated', 'partner', tenant_id, tenant_id,
+           {'before': previous, 'after': data.is_visible})
+    await db.commit()
+    return {'tenant_id': tenant_id, 'is_map_visible': profile.is_map_visible}
 
 
 @router.put('/partners/{tenant_id}/operator-capacity')

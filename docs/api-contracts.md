@@ -2548,3 +2548,12 @@ O usuário nasce `is_active=false`, recebe credencial temporária com validade d
 temporária uma única vez para entrega segura pelo administrador; ela não é
 persistida em texto claro nem incluída em logs. O endpoint exige perfil de
 administrador e limita gestores a quatro por parceiro.
+
+## Publicação de parceiros no mapa
+
+`PATCH /admin/platform-fees/partners/{tenant_id}/map-visibility` controla a
+publicação pública do parceiro sem alterar suas reservas ou seu status
+operacional. Recebe `{ "is_visible": true|false }` e retorna
+`{ "tenant_id": "...", "is_map_visible": true|false }`. Apenas
+administradores podem alterar esse campo. Parceiros suspensos nunca são
+retornados no mapa, mesmo que a publicação esteja marcada como visível.
