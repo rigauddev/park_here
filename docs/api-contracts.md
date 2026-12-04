@@ -2496,3 +2496,34 @@ As taxas globais padrão de reserva são 1% para o cliente e 3% para o parceiro,
 representadas por `reservation_customer` e `reservation_partner`. Locação e
 turismo também usam os pares específicos `*_customer`/`*_partner`, herdando
 1%/3% quando não houver sobrescrita do parceiro.
+
+# Seed demo e administração de usuários de parceiros
+
+`python -m app.scripts.seed_demo` recria o catálogo e inclui somente nos
+parceiros demo reservas concluídas de estacionamento, turismo, quadras e
+locação, além de vendas concluídas de conveniência. O seed de homologação,
+`python -m app.scripts.seed_homologation`, recria o mesmo catálogo sem
+reservas, locações ou vendas, deixando os parceiros de homologação prontos
+para testes manuais.
+
+`POST /admin/platform-fees/partners/{tenant_id}/users` permite ao
+administrador criar um gestor ou operador vinculado ao parceiro. O corpo é:
+
+```json
+{
+  "name": "Operador Demo",
+  "email": "operador@example.com",
+  "phone": "75999990000",
+  "role": "operator",
+  "commission_type": "percentage",
+  "commission_value": 5,
+  "salary_amount": 1800,
+  "requires_shift": false
+}
+```
+
+O usuário nasce `is_active=false`, recebe credencial temporária com validade de
+48 horas e deve ser ativado no menu de equipe. A resposta devolve a senha
+temporária uma única vez para entrega segura pelo administrador; ela não é
+persistida em texto claro nem incluída em logs. O endpoint exige perfil de
+administrador e limita gestores a quatro por parceiro.

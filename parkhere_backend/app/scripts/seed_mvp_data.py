@@ -23,6 +23,8 @@ from app.modules.parkings.convenience_models import (
     ParkingConvenienceOrderItem,
     ParkingConvenienceProduct,
     ParkingConvenienceSettings,
+    ParkingConvenienceSale,
+    ParkingConvenienceSaleItem,
 )
 from app.modules.platform_fees.models import PlatformFee, PartnerPlatformFee
 from app.modules.partners.models import PartnerProfile
@@ -45,8 +47,16 @@ from app.modules.rentals.models import (
     RentalMaintenance,
     RentalReservation,
 )
-from app.modules.sports_fields.models import SportsField
-from app.modules.tourism.models import TourismDeparture, TourismFleetItem, TourismInventoryItem, TourismUnit, TourismOffer
+from app.modules.sports_fields.models import SportsField, SportsFieldReservation
+from app.modules.tourism.models import (
+    TourismDeparture,
+    TourismFleetItem,
+    TourismInventoryItem,
+    TourismUnit,
+    TourismOffer,
+    TourismReservation,
+    TourismReservationParticipant,
+)
 from app.modules.car_wash.models import CarWashUnit, CarWashService
 from app.modules.reservations.terms_catalog import TERMS_VERSION, build_terms_snapshot
 from app.modules.tenants.models.tenant_model_plan_enum import PlanEnum
@@ -108,6 +118,173 @@ def _write_seed_pdf(path: Path, title: str, paragraphs: list[str]) -> None:
     path.write_bytes(pdf)
 
 
+async def _seed_completed_demo_activity(
+    *, db, parking, parking_manager, customer, tourism_unit, tourism_demo_tenant,
+    tourism_demo_manager, sports_parking, sports_tenant, sports_manager,
+    hybrid_tenant, hybrid_parking, hybrid_rental, hybrid_manager,
+):
+    """Create a small, finished activity set for presentations.
+
+    This helper is deliberately scoped to demo tenants/units.  Homologation
+    partners (BP, This is Morro, Lolli and Ituana) remain transaction-free so
+    their manual acceptance tests are deterministic.
+    """
+    now = datetime.now(ZoneInfo("America/Bahia"))
+    yesterday = now - timedelta(days=1)
+    # The multi-service account is a demo partner. Keep it visible and
+    # operable in the demo seed while homologation-only partners stay clean.
+    hybrid_tenant.status = TenantStatusEnum.ACTIVE
+    hybrid_parking.is_active = True
+    hybrid_rental.is_active = True
+
+    # Parking: one reservation with a full lifecycle and one paid booking.
+    parking_completed = Reservation(
+        parking_id=parking.id, user_id=customer.id, created_by_user_id=parking_manager.id,
+        status="completed", checked_in_at=yesterday - timedelta(hours=2),
+        checked_out_at=yesterday, hold_expires_at=yesterday,
+        estimated_total=52, base_amount=52, services_amount=0,
+        platform_fee_amount=1.56, final_total=53.56,
+        payment_status="paid", payment_method="pix", payment_confirmed_at=yesterday,
+        pricing_plan="daily", spot_type="covered", duration_hours=24,
+        terms_version=TERMS_VERSION, terms_locale="pt-BR",
+    )
+    parking_paid = Reservation(
+        parking_id=parking.id, user_id=customer.id, created_by_user_id=parking_manager.id,
+        status="confirmed", hold_expires_at=now + timedelta(hours=20),
+        estimated_total=40, base_amount=40, services_amount=0,
+        platform_fee_amount=1.20, final_total=41.20,
+        payment_status="paid", payment_method="credit_card", payment_confirmed_at=now,
+        pricing_plan="daily", spot_type="uncovered", duration_hours=24,
+        terms_version=TERMS_VERSION, terms_locale="pt-BR",
+    )
+    db.add_all([parking_completed, parking_paid])
+
+    # Tourism demo: create an offer and a departure only on the demo unit,
+    # then leave two paid reservations and their participant records.
+    offer = TourismOffer(
+        unit_id=tourism_unit.id, name="Volta à Ilha — Demo", offer_type="passeio náutico",
+        description="Passeio demonstrativo pelas ilhas do arquipélago de Tinharé.",
+        price=350, capacity_per_day=20, duration_minutes=480,
+        boarding_instructions="Chegue 30 minutos antes do embarque.",
+        itinerary=json.dumps([
+            {"label": "Embarque · Porto Central", "estimated_minutes": 0},
+            {"label": "Ilha do Farol", "estimated_minutes": 90},
+            {"label": "Retorno · Porto Central", "estimated_minutes": 480},
+        ]),
+        photos=json.dumps(["https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?w=1200"]),
+        provider_type="own", agency_commission_per_person=350,
+    )
+    db.add(offer)
+    await db.flush()
+    departure = TourismDeparture(
+        unit_id=tourism_unit.id, offer_id=offer.id,
+        departure_number=f"DEMO-{now.strftime('%Y%m%d')}-01",
+        departure_at=yesterday.replace(hour=9, minute=0, second=0, microsecond=0),
+        capacity=20, status="completed", operator_id=tourism_demo_manager.id,
+        notes="Saída demonstrativa concluída",
+    )
+    db.add(departure)
+    await db.flush()
+    tourism_reservations = []
+    for index, participant_name in enumerate(("Ana Demo", "Bruno Demo"), start=1):
+        reservation = TourismReservation(
+            tenant_id=tourism_demo_tenant.id, unit_id=tourism_unit.id,
+            offer_id=offer.id, customer_user_id=customer.id,
+            scheduled_date=yesterday.date(), departure_id=departure.id, party_size=1,
+            agreed_amount=350, payment_mode="pix", payment_status="paid",
+            amount_paid=350, reservation_fee_amount=10.50, status="confirmed",
+            confirmed_at=yesterday, seller_id=tourism_demo_manager.id,
+            confirmed_by_id=tourism_demo_manager.id,
+            reservation_number=f"TDM-{now.strftime('%m%d')}-{index:02d}",
+            affiliate_commission_amount=0, operator_commission_amount=17.50,
+            provider_payout_amount=0, agency_commission_amount=350,
+            financial_received_amount=350, financial_recognition_mode="demo_paid",
+        )
+        db.add(reservation)
+        await db.flush()
+        db.add(TourismReservationParticipant(
+            reservation_id=reservation.id, name=participant_name,
+            cpf=f"5299822472{index}", email=f"{participant_name.lower().replace(' ', '.')}@demo.servicehub.test",
+            phone="75988887777", payment_amount=350, payment_status="paid",
+            paid_at=yesterday, seller_id=tourism_demo_manager.id,
+            checked_in_at=yesterday, checkin_code=f"DEMO-QR-{index}",
+        ))
+        tourism_reservations.append(reservation)
+
+    # Sports demo: use the first field already created for the demo partner.
+    field = await db.scalar(select(SportsField).where(SportsField.parking_id == sports_parking.id).order_by(SportsField.created_at))
+    if field:
+        db.add(SportsFieldReservation(
+            tenant_id=sports_tenant.id, parking_id=sports_parking.id, field_id=field.id,
+            customer_user_id=customer.id, created_by_id=sports_manager.id,
+            starts_at=yesterday.replace(hour=18, minute=0, second=0, microsecond=0),
+            ends_at=yesterday.replace(hour=20, minute=0, second=0, microsecond=0),
+            status="completed", payment_status="paid", payment_method="pix",
+            total_amount=360, checked_in_at=yesterday.replace(hour=18),
+            checked_out_at=yesterday.replace(hour=20),
+        ))
+
+    # Demo rental: the multi-service demo tenant is intentionally separate
+    # from homologation BP, so it can show a completed rental lifecycle.
+    demo_vehicle = await db.scalar(select(RentalVehicle).where(RentalVehicle.company_id == hybrid_rental.id).order_by(RentalVehicle.created_at))
+    demo_plan = await db.scalar(select(RentalPlan).where(RentalPlan.company_id == hybrid_rental.id).order_by(RentalPlan.created_at))
+    if demo_vehicle:
+        rental_reservation = RentalReservation(
+            tenant_id=hybrid_tenant.id, user_id=customer.id, company_id=hybrid_rental.id,
+            vehicle_id=demo_vehicle.id, plan_id=demo_plan.id if demo_plan else None,
+            start_date=yesterday - timedelta(days=3), end_date=yesterday,
+            total_price=447, base_amount=447, customer_fee_amount=4.47,
+            establishment_fee_amount=13.41, platform_fee_amount=17.88,
+            final_total=451.47, platform_fee_snapshot=json.dumps([
+                {"service_type": "vehicle_rental_customer", "percentage": 1, "fee_amount": 4.47},
+                {"service_type": "vehicle_rental_partner", "percentage": 3, "fee_amount": 13.41},
+            ]), status="completed", approval_status="approved",
+            approval_mode_snapshot="automatic", payment_status="paid",
+            payment_method="pix", payment_total_amount=451.47,
+            payment_mode="full", payment_hold_status="released",
+            reservation_fee_status="paid", protection_code="basic",
+            affiliate_commission_amount=0, operator_commission_amount=22.35,
+        )
+        db.add(rental_reservation)
+
+    # Convenience demo catalog + two finalized sales, attached to demo units.
+    category = ParkingConvenienceCategory(tenant_id=parking.tenant_id, name="Lanchonete", subcategory="Bebidas")
+    db.add(category)
+    await db.flush()
+    db.add(ParkingConvenienceSettings(
+        parking_id=parking.id, service_type="parking", service_unit_id=parking.id,
+        menu_enabled=True, tips_enabled=True, cover_charge_enabled=False,
+    ))
+    products = [
+        ParkingConvenienceProduct(
+            parking_id=parking.id, service_type="parking", service_unit_id=parking.id,
+            category_id=category.id, category="Lanchonete", subcategory="Bebidas",
+            name="Água mineral 500ml", description="Água sem gás.", price=5, barcode="789000009001", stock_quantity=100,
+        ),
+        ParkingConvenienceProduct(
+            parking_id=parking.id, service_type="parking", service_unit_id=parking.id,
+            category_id=category.id, category="Lanchonete", subcategory="Bebidas",
+            name="Refrigerante lata", description="Lata 350ml.", price=7.5, barcode="789000009002", stock_quantity=80,
+        ),
+    ]
+    db.add_all(products)
+    await db.flush()
+    for index, product in enumerate(products, start=1):
+        sale = ParkingConvenienceSale(
+            tenant_id=parking.tenant_id, parking_id=parking.id, service_type="parking",
+            service_unit_id=parking.id, operator_id=parking_manager.id,
+            payment_method="pix" if index == 1 else "cash", total_amount=product.price,
+            cash_received=product.price if index == 2 else None, change_amount=0,
+            status="completed", customer_cpf=customer.cpf,
+        )
+        db.add(sale)
+        await db.flush()
+        db.add(ParkingConvenienceSaleItem(
+            sale_id=sale.id, product_id=product.id, quantity=1,
+            unit_price=product.price, total_price=product.price,
+        ))
+
+
 async def seed():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -115,11 +292,14 @@ async def seed():
     # The homologation dataset is intentionally small and deterministic.  Keep
     # the legacy seed helpers below for reference, but use this path by default
     # so local resets never recreate unrelated cities or reservations.
-    await seed_homologation_valenca()
+    # The generic/demo command includes completed demo transactions.  The
+    # dedicated homologation entry point below intentionally omits them so
+    # client acceptance tests start with a clean reservation catalogue.
+    await seed_homologation_valenca(include_demo_reservations=True)
     return
 
 
-async def seed_homologation_valenca():
+async def seed_homologation_valenca(include_demo_reservations: bool = False):
     """Reset and create the multi-service homologation scenario used by QA.
 
     The visible homologation catalogue contains one partner for each module:
@@ -1683,10 +1863,28 @@ async def seed_homologation_valenca():
                     tenant_id=None, scope="system", name=profile_name,
                     permissions=json.dumps(permissions), is_active=True,
                 ))
-        # Reservas não são criadas pelo seed. Cada cenário deve ser criado
-        # manualmente para validar os fluxos de cada módulo.
+        if include_demo_reservations:
+            await _seed_completed_demo_activity(
+                db=db,
+                parking=parking,
+                parking_manager=manager,
+                customer=customer,
+                tourism_unit=tourism_demo_unit,
+                tourism_demo_tenant=tourism_demo_tenant,
+                tourism_demo_manager=tourism_demo_manager,
+                sports_parking=sports_parking,
+                sports_tenant=sports_tenant,
+                sports_manager=sports_manager,
+                hybrid_tenant=hybrid_tenant,
+                hybrid_parking=hybrid_parking,
+                hybrid_rental=hybrid_rental,
+                hybrid_manager=hybrid_manager,
+            )
+            demo_message = " com reservas, locações, quadras e vendas de conveniência demonstrativas."
+        else:
+            demo_message = " sem reservas ou vendas; use o seed demo para popular transações."
         await db.commit()
-        print("Seed demo/homologação criado: parceiros de mobilidade, locação, turismo e quadras, sem reservas.")
+        print(f"Seed de parceiros criado: catálogo de mobilidade, locação, turismo e quadras.{demo_message}")
         print("Admins: admin@parkhere.test, luisrigaud@gmail.com, rigaudpinheiro@gmail.com, joselitocp@hotmail.com - senha 123456")
         print("Turismo: felipecesarmsp@gmail.com, lolliturismo@gmail.com - senha 123456")
         print("Quadras: ituelitegroup@gmail.com - senha 123456")

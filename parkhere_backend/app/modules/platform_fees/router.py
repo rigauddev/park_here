@@ -26,6 +26,7 @@ from app.modules.users.models.user_model_role_enum import UserRoleEnum
 from app.modules.tenants.models.tenant_models import Tenant
 from app.modules.tenants.models.tenant_model_status_enum import TenantStatusEnum
 from app.modules.parkings.models import Parking, ParkingService
+from app.modules.parkings.convenience_models import ParkingConvenienceSale
 from app.modules.reservations.models import Reservation
 from app.modules.rentals.models import RentalCompany, RentalReservation
 from app.modules.sports_fields.models import SportsField, SportsFieldReservation
@@ -64,6 +65,26 @@ class SystemAdminUserCreateRequest(BaseModel):
     cpf: str | None = None
     role: str = 'system_admin_operator'
     permissions: list[str] = Field(default_factory=list)
+
+
+class PartnerUserCreateByAdminRequest(BaseModel):
+    """User creation used by platform administrators for partner onboarding.
+
+    Partner managers/operators are always created inactive. Activation remains
+    an explicit action in the partner team screen, matching the normal
+    partner-created user flow.
+    """
+    name: str = Field(min_length=2, max_length=255)
+    email: str = Field(min_length=5, max_length=255)
+    phone: str | None = Field(default=None, max_length=30)
+    cpf: str | None = Field(default=None, max_length=14)
+    role: str = Field(pattern="^(partner_manager|operator)$")
+    password: str | None = Field(default=None, min_length=8, max_length=128)
+    permissions: list[str] = Field(default_factory=list)
+    commission_type: str = Field(default="percentage", pattern="^(percentage|fixed)$")
+    commission_value: float | None = Field(default=None, ge=0)
+    salary_amount: float | None = Field(default=None, ge=0)
+    requires_shift: bool = True
 
 class SystemPermissionProfileRequest(BaseModel):
     name: str = Field(min_length=2, max_length=100)
@@ -208,6 +229,92 @@ async def create_system_user(
     return {'id': user.id, 'name': user.name, 'email': user.email, 'role': user.role.value, 'is_active': False, 'email_verified': False, 'activation_email_sent': bool(delivered)}
 
 
+@router.post('/partners/{tenant_id}/users', status_code=201)
+async def create_partner_user_by_admin(
+    tenant_id: str,
+    data: PartnerUserCreateByAdminRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Create an operator/manager for a partner from the admin console.
+
+    This deliberately uses the same inactive-first rule as the partner team
+    endpoints, but allows platform support to repair/onboard a tenant without
+    impersonating its manager.  The temporary password is returned once so the
+    admin can deliver it through the approved channel; it is never persisted
+    in plaintext.
+    """
+    _ensure_admin(current_user)
+    tenant = await db.get(Tenant, tenant_id)
+    if tenant is None or tenant.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Parceiro não encontrado")
+
+    if data.role == UserRoleEnum.PARTNER_MANAGER.value:
+        manager_count = await db.scalar(select(func.count(User.id)).where(
+            User.tenant_id == tenant_id,
+            User.role == UserRoleEnum.PARTNER_MANAGER,
+            User.deleted_at.is_(None),
+        )) or 0
+        if int(manager_count) >= 4:
+            raise HTTPException(status_code=409, detail="Limite de 4 gestores por parceiro atingido")
+
+    email = data.email.strip().lower()
+    if '@' not in email or '.' not in email.rsplit('@', 1)[-1]:
+        raise HTTPException(status_code=422, detail="Informe um e-mail válido")
+    if await db.scalar(select(User.id).where(User.email == email)):
+        raise HTTPException(status_code=409, detail="E-mail já cadastrado")
+
+    import re
+    phone = re.sub(r"\D", "", data.phone or "") or None
+    cpf = re.sub(r"\D", "", data.cpf or "") or None
+    if phone and await db.scalar(select(User.id).where(User.phone == phone)):
+        raise HTTPException(status_code=409, detail="Telefone já cadastrado")
+    if cpf and await db.scalar(select(User.id).where(User.cpf == cpf)):
+        raise HTTPException(status_code=409, detail="CPF já cadastrado")
+
+    temporary_password = data.password or uuid4().hex[:12] + "!A"
+    permissions = data.permissions or ([] if data.role == UserRoleEnum.PARTNER_MANAGER.value else [
+        "reservations.view", "reservations.create", "reservations.cancel_own",
+        "checkin.own", "checkout.own", "payments.receive", "convenience.view",
+        "convenience.sell",
+    ])
+    user = User(
+        tenant_id=tenant_id,
+        name=data.name.strip(),
+        firt_name=data.name.strip().split()[0],
+        email=email,
+        password_hash=hash_password(temporary_password),
+        phone=phone,
+        cpf=cpf,
+        phone_verified=False,
+        email_verified=False,
+        role=UserRoleEnum.PARTNER_MANAGER if data.role == UserRoleEnum.PARTNER_MANAGER.value else UserRoleEnum.OPERATOR,
+        permissions=json.dumps(permissions),
+        is_active=False,
+        must_change_password=True,
+        temporary_password_expires_at=datetime.utcnow() + timedelta(hours=48),
+        requires_shift=data.requires_shift if data.role == UserRoleEnum.OPERATOR.value else False,
+        commission_type=data.commission_type,
+        commission_value=data.commission_value,
+        commission_percentage=data.commission_value if data.commission_type == "percentage" else None,
+        salary_amount=data.salary_amount,
+    )
+    db.add(user)
+    await db.commit()
+    await db.refresh(user)
+    _audit(db, current_user, 'partner_user_created_by_admin', 'user', user.id, None, {
+        'tenant_id': tenant_id, 'role': user.role.value, 'is_active': False,
+    })
+    await db.commit()
+    return {
+        'id': user.id, 'tenant_id': tenant_id, 'name': user.name,
+        'email': user.email, 'role': user.role.value, 'is_active': False,
+        'requires_shift': user.requires_shift,
+        'temporary_password': temporary_password,
+        'temporary_password_expires_at': user.temporary_password_expires_at,
+    }
+
+
 def _normalise_payment_terms(value: dict | None) -> dict:
     """Validate the two supported recurring plans and return a safe snapshot."""
     value = value or {}
@@ -344,7 +451,7 @@ async def admin_financial_report(
     as received revenue or as payable partner settlements.
     """
     _ensure_admin(current_user)
-    allowed_types = {"parking", "vehicle_rental", "sports_field", "tourism_company"}
+    allowed_types = {"parking", "vehicle_rental", "sports_field", "tourism_company", "convenience"}
     if service_type and service_type not in allowed_types:
         raise HTTPException(status_code=422, detail="Tipo de serviço inválido")
 
@@ -372,6 +479,9 @@ async def admin_financial_report(
         ))).all()),
         "tourism_company": set((await db.scalars(select(TourismReservation.tenant_id).where(
             TourismReservation.tenant_id.in_(eligible_tenants),
+        ))).all()),
+        "convenience": set((await db.scalars(select(ParkingConvenienceSale.tenant_id).where(
+            ParkingConvenienceSale.tenant_id.in_(eligible_tenants),
         ))).all()),
     }
     # A tourism unit with no sale yet must still appear in the administrative
@@ -462,6 +572,18 @@ async def admin_financial_report(
                         "partner_fee_received": partner_fee_paid,
                     },
                 })
+            elif active_service_type == "convenience":
+                sales = (await db.scalars(select(ParkingConvenienceSale).where(
+                    ParkingConvenienceSale.tenant_id == partner_tenant_id,
+                ))).all()
+                completed = [row for row in sales if row.status == "completed"]
+                pending = [row for row in sales if row.status not in {"completed", "cancelled"}]
+                rows.append(_admin_financial_line(
+                    tenant_id=partner_tenant_id, partner_name=partner_name, service_type="convenience",
+                    paid_amount=sum(float(row.total_amount or 0) for row in completed),
+                    pending_amount=sum(float(row.total_amount or 0) for row in pending),
+                    platform_fees=0, operations_paid=len(completed), operations_pending=len(pending),
+                ))
 
     summary = {
         "received": round(sum(row["received"] for row in rows), 2),
