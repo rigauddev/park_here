@@ -269,6 +269,12 @@ async def seed_homologation_valenca():
             phone="75999990100", phone_verified=True, email_verified=True,
             role=UserRoleEnum.PARTNER_MANAGER,
         )
+        bp_imports_manager = User(
+            tenant_id=rental_tenant.id, name="Gestor BP Importes", firt_name="Gestor",
+            email="bpimports@servicehub.com", password_hash=hash_password("123456"),
+            phone="75999990109", phone_verified=True, email_verified=True,
+            role=UserRoleEnum.PARTNER_MANAGER,
+        )
         rental_operators = [
             User(tenant_id=rental_tenant.id, name=f"Operador Locadora {i}", firt_name="Operador",
                  email=f"operador{i}.locadora@servicehub.test", password_hash=hash_password("123456"),
@@ -370,7 +376,7 @@ async def seed_homologation_valenca():
             )
             for index in range(1, 3)
         ]
-        db.add_all([admin, manager, *operators, customer, rental_manager, *rental_operators,
+        db.add_all([admin, manager, *operators, customer, rental_manager, bp_imports_manager, *rental_operators,
                     hybrid_manager, *hybrid_operators, cotia_manager, cotia_operator, cotia_operator_2,
                     sports_manager, sports_operator, sports_operator_2, tourism_manager,
                     tourism_owner,
@@ -1567,7 +1573,7 @@ async def seed_homologation_valenca():
         await db.commit()
         print("Seed de homologação criado: um parceiro por módulo (estacionamento, locadora, quadras, agência de turismo e guia/afiliados), sem reservas.")
         print("admin@parkhere.test / gestor@parkhere.test / operador1..3@parkhere.test / cliente@parkhere.test / cliente2@servicehub.test / cliente3@servicehub.test - senha 123456")
-        print("Locadora: gestor.locadora@servicehub.test / senha 123456")
+        print("Locadora: gestor.locadora@servicehub.test ou bpimports@servicehub.com / senha 123456")
         print("Complexo esportivo: gestor.esportes@servicehub.test / operador.esportes@servicehub.test - senha 123456")
         print("Guias: guia1..3@servicehub.test / senha 123456")
         print("Afiliados: afiliado1..3@servicehub.test / senha 123456")
