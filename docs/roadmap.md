@@ -65,6 +65,26 @@ Nao habilitar `PAYMENT_PROVIDER=mercado_pago` para cobrancas ainda: o endpoint r
 Gestao ainda tem itens de roadmap abertos: fotos em storage seguro, politicas por parceiro,
 incidentes e relatorios; os paineis de outros tipos de servico tambem nao estao concluidos.
 
+## Próximo módulo — hotel/pousada com restaurante (backlog)
+
+Este módulo não faz parte do MVP atual. Quando priorizado, deverá reutilizar o
+fluxo genérico de unidade, reservas e taxas canônicas (1% cliente/3% parceiro)
+e acrescentar:
+
+- unidade de hospedagem com restaurante opcional, cardápio e estoque;
+- modo offline-first para o operador, com fila local idempotente e sincronização
+  segura quando a conexão retornar;
+- menu público/QR Code associado à hospedagem e às mesas/quartos;
+- hóspede acessando reservas ativas agrupadas por parceiro e abrindo o menu
+  online para criar pedidos;
+- comanda, status do pedido, disponibilidade de itens e pagamento integrado
+  posteriormente ao provedor, incluindo a taxa específica do pedido;
+- gestão de conflitos, auditoria, permissões de operador/gestor e relatórios
+  separados de hospedagem, restaurante e consolidado.
+
+Critério de entrada: contrato de API, telas web/mobile aprovadas, sincronização
+offline testada e regras de estoque definidas antes de implementar o módulo.
+
 ## Catálogo de funcionalidades do parceiro — 12/09/2026
 
 `Minha empresa` agora recebe um catálogo por categoria de parceiro para
@@ -341,4 +361,4 @@ Android separado, com modo PDV limitado. Consulte a [visão geral SmartApps](htt
 
 
 ## anotacoes
-Quando o operador do estacionamento, criar um reserva ao informar a placa consultar se a placa ja existe no sistema se ja existir retorna dados do cliente operador confirma se o cliente ja tem cadastro e qual nome, se quando o operador criar a reserva ja atrelar ao cliente. se nao segue o fluxo ja criado, que ao finalizar a reserva enviar via whatsapp, link da play store e link da apple store, com nuemro da reserva do cliente, para que ele ao instalar app criar cadastro possa  associar a reserva ao usuario dele, na tela de reserva deve ter capo buscar reserva, ele cola o codigo mostra a reaerva e tem botao de associar a reserva  caso a reserva tenha sido criada pelo o operador ou gestor do estacionamento 
+Quando o operador do estacionamento, criar um reserva ao informar a placa consultar se a placa ja existe no sistema se ja existir retorna dados do cliente operador confirma se o cliente ja tem cadastro e qual nome, se quando o operador criar a reserva ja atrelar ao cliente. se nao segue o fluxo ja criado, que ao finalizar a reserva enviar via whatsapp, link da play store e link da apple store, com nuemro da reserva do cliente, para que ele ao instalar app criar cadastro possa  associar a reserva ao usuario dele, na tela de reserva deve ter capo buscar reserva, ele cola o codigo mostra a reaerva e tem botao de associar a reserva  caso a reserva tenha sido criada pelo o operador ou gestor do estacionamento

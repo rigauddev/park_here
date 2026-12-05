@@ -773,15 +773,28 @@ async def _calculate_pricing(
     base_amount = _base_amount(parking, data.spot_type, data.pricing_plan, data.duration_hours)
     selected_services = _selected_services(parking.services, data.service_codes)
     services_amount = sum(service.price for service in selected_services)
-    service_amounts = {"parking": base_amount}
+    # Every reservation has exactly two platform fee lines: 1% paid by the
+    # customer and 3% accounted to the partner.  Keep the original line names
+    # in the snapshot so older clients and reports remain compatible.
+    service_amounts = {
+        "reservation_customer": base_amount,
+        "reservation_partner": base_amount,
+    }
     if services_amount > 0:
         # One global rate covers optional services sold inside the parking.
-        service_amounts["additional_services"] = services_amount
+        # Optional products sold with the reservation are part of the same
+        # reservation base and therefore follow the same two fee rates.
+        service_amounts["reservation_customer"] += services_amount
+        service_amounts["reservation_partner"] += services_amount
 
     platform_fee_lines = await PlatformFeeService.calculate_lines(
         db, service_amounts, parking.tenant_id, parking.id
     )
-    platform_fee_amount = sum(line.fee_amount for line in platform_fee_lines)
+    customer_fee = sum(
+        line.fee_amount for line in platform_fee_lines
+        if line.service_type == "reservation_customer"
+    )
+    platform_fee_amount = round(customer_fee, 2)
     final_total = base_amount + services_amount + platform_fee_amount
 
     return ReservationPricing(

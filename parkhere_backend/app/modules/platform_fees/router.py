@@ -503,6 +503,20 @@ async def admin_financial_report(
         for user in tenant_users
     }
 
+    def reservation_platform_total(row) -> float:
+        """Return both canonical fee sides for an admin transaction.
+
+        Older rows only persisted ``platform_fee_amount`` (customer side),
+        while new snapshots contain customer and partner lines.
+        """
+        snapshot = getattr(row, "platform_fee_snapshot", None)
+        if snapshot:
+            try:
+                return round(sum(float(item.get("fee_amount", 0)) for item in json.loads(snapshot)), 2)
+            except (TypeError, ValueError, json.JSONDecodeError):
+                pass
+        return float(getattr(row, "platform_fee_amount", 0) or 0)
+
     def add_transaction(*, tenant_id: str, partner_name: str, service_type: str,
                         reservation_id: str, value: float, admin_fee: float = 0,
                         affiliate_fee: float = 0, guide_fee: float = 0,
@@ -550,7 +564,7 @@ async def admin_financial_report(
                     tenant_id=partner_tenant_id, partner_name=partner_name, service_type="parking",
                     paid_amount=sum(float(row.final_total or row.estimated_total or 0) for row in paid),
                     pending_amount=sum(float(row.final_total or row.estimated_total or 0) for row in pending),
-                    platform_fees=sum(float(row.platform_fee_amount or 0) for row in paid),
+                    platform_fees=sum(reservation_platform_total(row) for row in paid),
                     operations_paid=len(paid), operations_pending=len(pending),
                 ))
                 for reservation in reservations:
@@ -558,7 +572,7 @@ async def admin_financial_report(
                         tenant_id=partner_tenant_id, partner_name=partner_name,
                         service_type="parking", reservation_id=reservation.id,
                         value=float(reservation.final_total or reservation.estimated_total or 0),
-                        admin_fee=float(reservation.platform_fee_amount or 0),
+                        admin_fee=reservation_platform_total(reservation),
                         guide_fee=float(reservation.guide_commission_amount or 0),
                         status=str(reservation.status), payment_status=str(reservation.payment_status),
                         created_at=reservation.created_at,

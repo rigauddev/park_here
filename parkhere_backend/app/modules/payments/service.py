@@ -486,13 +486,17 @@ async def _reservation_establishment_fee(
     # Use the rate snapshot accepted when the reservation was created. Admin
     # changes to current rates must not silently change an existing quote.
     if reservation.platform_fee_snapshot:
-        return round(
-            sum(
-                float(item.get('fee_amount', 0))
-                for item in json.loads(reservation.platform_fee_snapshot)
-            ),
-            2,
-        )
+        snapshot = json.loads(reservation.platform_fee_snapshot)
+        # New snapshots contain separate customer/partner lines.  The partner
+        # amount is the only establishment receivable; never add the
+        # customer's 1% again when calculating the split.
+        partner_lines = [
+            item for item in snapshot
+            if item.get("service_type") == "reservation_partner"
+            or str(item.get("service_type", "")).endswith("_partner")
+        ]
+        lines = partner_lines or snapshot  # legacy parking snapshots
+        return round(sum(float(item.get("fee_amount", 0)) for item in lines), 2)
     lines = await PlatformFeeService.calculate_lines(
         db,
         _reservation_fee_amounts(reservation),

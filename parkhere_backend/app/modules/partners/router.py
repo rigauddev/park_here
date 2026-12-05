@@ -2174,7 +2174,24 @@ async def get_partner_financial_summary(
 
     parking_revenue = sum(r.final_total or 0 for r in parking_paid)
     parking_refunds = sum(r.final_total or 0 for r in parking_refunded)
-    parking_fees = sum(r.platform_fee_amount or 0 for r in parking_paid)
+    def reservation_platform_total(row) -> float:
+        snapshot = getattr(row, "platform_fee_snapshot", None)
+        if snapshot:
+            try:
+                items = json.loads(snapshot)
+                partner_items = [
+                    item for item in items
+                    if item.get("service_type") == "reservation_partner"
+                    or str(item.get("service_type", "")).endswith("_partner")
+                ]
+                if partner_items:
+                    return round(sum(float(item.get("fee_amount", 0)) for item in partner_items), 2)
+                return round(sum(float(item.get("fee_amount", 0)) for item in items), 2)
+            except (TypeError, ValueError, json.JSONDecodeError):
+                pass
+        return float(getattr(row, "platform_fee_amount", 0) or 0)
+
+    parking_fees = sum(reservation_platform_total(r) for r in parking_paid)
     parking_net = round(parking_revenue - parking_refunds - parking_fees, 2)
 
     # 2. Rental reservations query (kept separate from parking units)
@@ -2198,7 +2215,7 @@ async def get_partner_financial_summary(
     rental_cancelled = [r for r in rental_reservations if r.status == "cancelled"]
     rental_revenue = sum(float(r.payment_total_amount or r.final_total or r.total_price or 0) for r in rental_paid)
     rental_refunds = sum(float(r.payment_total_amount or r.final_total or r.total_price or 0) for r in rental_refunded)
-    rental_fees = sum(float(r.platform_fee_amount or 0) for r in rental_paid)
+    rental_fees = sum(reservation_platform_total(r) for r in rental_paid)
     rental_affiliate = sum(float(r.affiliate_commission_amount or 0) for r in rental_paid)
     rental_operator = sum(float(r.operator_commission_amount or 0) for r in rental_paid)
     rental_net = round(rental_revenue - rental_refunds - rental_fees - rental_affiliate - rental_operator, 2)

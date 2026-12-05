@@ -2557,3 +2557,22 @@ operacional. Recebe `{ "is_visible": true|false }` e retorna
 `{ "tenant_id": "...", "is_map_visible": true|false }`. Apenas
 administradores podem alterar esse campo. Parceiros suspensos nunca são
 retornados no mapa, mesmo que a publicação esteja marcada como visível.
+
+## Taxas canônicas de reserva
+
+Toda reserva utiliza exatamente duas linhas administrativas sobre a mesma base
+da reserva:
+
+- `reservation_customer`: 1% acrescido ao total apresentado ao cliente;
+- `reservation_partner`: 3% contabilizado como taxa devida pelo parceiro.
+
+Os módulos podem manter nomes históricos (`tourism_customer`,
+`vehicle_rental_partner` etc.) no snapshot para compatibilidade, mas esses
+nomes herdam as duas taxas canônicas. Um override explícito por parceiro ou
+unidade tem precedência sobre a taxa global; ele não cria uma terceira taxa.
+
+`reservation_fee_amount` (quando configurado pela locadora/agência) é uma
+garantia comercial da reserva e não é outra taxa administrativa da plataforma.
+Relatórios devem exibir separadamente a garantia, a taxa de 1% do cliente e a
+taxa de 3% do parceiro, evitando dupla cobrança. O snapshot permanece imutável
+para preservar a conciliação histórica.

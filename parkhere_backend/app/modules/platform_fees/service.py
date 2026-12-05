@@ -41,35 +41,77 @@ class PlatformFeeService:
         if not amounts_by_service_type:
             return []
 
+        # Reservation modules historically used names such as
+        # ``tourism_customer`` and ``vehicle_rental_partner``.  Those names
+        # identify the accounting side, not a different tariff.  Resolve
+        # them through the two canonical reservation rates while preserving
+        # the original name in the snapshot for backwards compatibility.
+        canonical_by_key = {
+            key: (
+                "reservation_customer"
+                if key.endswith("_customer")
+                else "reservation_partner"
+                if key.endswith("_partner")
+                else key
+            )
+            for key in amounts_by_service_type
+        }
+        lookup_keys = set(amounts_by_service_type) | set(canonical_by_key.values())
+
         result = await db.execute(
             select(PlatformFee).where(
-                PlatformFee.service_type.in_(amounts_by_service_type.keys()),
+                PlatformFee.service_type.in_(lookup_keys),
                 PlatformFee.is_active.is_(True),
             )
         )
-        fees = {fee.service_type: fee for fee in result.scalars().all()}
+        global_fees = {fee.service_type: fee for fee in result.scalars().all()}
+        partner_fees: dict[str, PlatformFee] = {}
+        unit_fees: dict[str, PlatformFee] = {}
 
         if tenant_id is not None:
             overrides = await db.scalars(select(PartnerPlatformFee).where(
                 PartnerPlatformFee.tenant_id == tenant_id,
-                PartnerPlatformFee.service_type.in_(amounts_by_service_type.keys()),
+                PartnerPlatformFee.service_type.in_(lookup_keys),
             ))
             for override in overrides.all():
-                fees[override.service_type] = override
+                partner_fees[override.service_type] = override
 
         if parking_id is not None and tenant_id is not None:
             unit_overrides = await db.scalars(select(ParkingPlatformFee).where(
                 ParkingPlatformFee.tenant_id == tenant_id,
                 ParkingPlatformFee.parking_id == parking_id,
-                ParkingPlatformFee.service_type.in_(amounts_by_service_type.keys()),
+                ParkingPlatformFee.service_type.in_(lookup_keys),
             ))
             for override in unit_overrides.all():
-                fees[override.service_type] = override
+                unit_fees[override.service_type] = override
+
+        def resolve_fee(service_type: str):
+            canonical = canonical_by_key[service_type]
+            # Explicit partner/unit settings are intentionally more specific
+            # than the global tariff.  Legacy module-specific global rows are
+            # only a final fallback, so they cannot override 1%/3% defaults.
+            return (
+                unit_fees.get(service_type)
+                or unit_fees.get(canonical)
+                or partner_fees.get(service_type)
+                or partner_fees.get(canonical)
+                or global_fees.get(canonical)
+                or global_fees.get(service_type)
+            )
 
         return [
-            _calculate_line(service_type, amount, fees.get(service_type))
+            _calculate_line(
+                service_type,
+                amount,
+                # An explicit module-specific override wins over the global
+                # canonical rate; otherwise all reservation modules share the
+                # same 1% customer / 3% partner rule.
+                resolve_fee(service_type),
+            )
             for service_type, amount in amounts_by_service_type.items()
-            if amount > 0 and fees.get(service_type) is not None and fees[service_type].is_active
+            if amount > 0
+            and resolve_fee(service_type) is not None
+            and resolve_fee(service_type).is_active
         ]
 
 
