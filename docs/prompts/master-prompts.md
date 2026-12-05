@@ -72,6 +72,10 @@ Antes de codificar qualquer solicitação:
 3. atualizar `docs/task-status.md` com o bloco como **planejado**;
 4. executar backend, Flutter, QA e documentação na ordem necessária.
 
+Para hardware, fiscal, pagamentos, legislação ou provedores externos, pesquisar
+primeiro documentação oficial e registrar fonte, versão e limitações no fluxo;
+perguntas que alterem a regra de negócio devem ser listadas antes do código.
+
 Depois de cada bloco:
 
 - atualizar o status de cada tarefa (`concluída`, `em andamento`, `pausada` ou

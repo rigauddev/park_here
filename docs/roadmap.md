@@ -95,6 +95,16 @@ próxima cobrança. A autorização deve ser por unidade e parceiro, com cobran�
 recorrente, cancelamento, pausa e auditoria. O primeiro alvo é aluguel de
 quadras/campos, mas o contrato deve aceitar outros módulos.
 
+## Operação offline e impressão fiscal (planejamento)
+
+Antes de iniciar o hotel, a plataforma deve suportar continuidade operacional
+sem internet para reservas assistidas, check-in/checkout, PDV e estoque. O
+fluxo detalhado está em
+[`flows/offline-operation-and-printing.md`](flows/offline-operation-and-printing.md).
+A primeira impressora de teste é a Epson TM-T20X, usando um agente local
+ESC/POS. Cupom operacional não fiscal e documento fiscal devem permanecer
+separados até a definição de NFC-e/SAT/NF-e e a homologação tributária.
+
 ## Catálogo de funcionalidades do parceiro — 12/09/2026
 
 `Minha empresa` agora recebe um catálogo por categoria de parceiro para

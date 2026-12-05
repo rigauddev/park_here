@@ -4,6 +4,17 @@ Este diretório separa os fluxos por funcionalidade. Toda alteração de regra,
 tela, request ou permissão deve atualizar o arquivo do fluxo correspondente e
 o inventário visual em `docs/servicehub-screen-flow-inventory.md`.
 
+## Índices oficiais
+
+- [Regras de negócio e roadmap consolidado](../business-rules-index.md)
+- [Status de tarefas e continuidade](../task-status.md)
+- [Visão geral do produto](../product-overview.md)
+- [Arquitetura](../architecture.md)
+- [Operação offline e impressão](offline-operation-and-printing.md)
+
+Toda nova tarefa deve começar nesses índices, registrar status antes da
+implementação e atualizar o fluxo correspondente ao terminar.
+
 | Fluxo | Referência |
 | --- | --- |
 | Afiliados | [affiliate-referral.md](affiliate-referral.md) |
