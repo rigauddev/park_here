@@ -85,6 +85,16 @@ e acrescentar:
 Critério de entrada: contrato de API, telas web/mobile aprovadas, sincronização
 offline testada e regras de estoque definidas antes de implementar o módulo.
 
+## Programa de associados (backlog)
+
+Parceiros que oferecem planos recorrentes poderão ativar um programa de
+associados sem alterar o fluxo de reserva avulsa. O gestor verá associados,
+plano, ciclo, pagamentos, benefícios e status ativo/inativo; o cliente verá
+“Minhas associações”, com os parceiros vinculados, detalhes do plano e
+próxima cobrança. A autorização deve ser por unidade e parceiro, com cobrança
+recorrente, cancelamento, pausa e auditoria. O primeiro alvo é aluguel de
+quadras/campos, mas o contrato deve aceitar outros módulos.
+
 ## Catálogo de funcionalidades do parceiro — 12/09/2026
 
 `Minha empresa` agora recebe um catálogo por categoria de parceiro para

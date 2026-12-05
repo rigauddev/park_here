@@ -2571,8 +2571,14 @@ Os módulos podem manter nomes históricos (`tourism_customer`,
 nomes herdam as duas taxas canônicas. Um override explícito por parceiro ou
 unidade tem precedência sobre a taxa global; ele não cria uma terceira taxa.
 
-`reservation_fee_amount` (quando configurado pela locadora/agência) é uma
-garantia comercial da reserva e não é outra taxa administrativa da plataforma.
-Relatórios devem exibir separadamente a garantia, a taxa de 1% do cliente e a
-taxa de 3% do parceiro, evitando dupla cobrança. O snapshot permanece imutável
-para preservar a conciliação histórica.
+`reservation_fee_amount` (quando configurado pela locadora/agência) é o valor
+da entrada/garantia comercial. A taxa administrativa de 3% do parceiro é
+calculada sobre o valor total da reserva, lançada uma única vez na criação ou
+no primeiro pagamento e não é cobrada novamente no saldo restante. O mesmo
+vale para o 1% do cliente. Relatórios devem exibir separadamente a garantia, a
+taxa de 1% do cliente e a taxa de 3% do parceiro, evitando dupla cobrança. O
+snapshot permanece imutável para preservar a conciliação histórica.
+
+As mensalidades das funcionalidades contratadas pelo parceiro (Financeiro,
+RH, Dashboard, Conveniência etc.) são cobranças recorrentes independentes e
+não substituem nem repetem a taxa por reserva.

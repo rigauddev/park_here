@@ -61,6 +61,27 @@ Após alterações grandes ou que afetem dependências, rebuildar os containers 
 Quando houver alteração de modelo ou schema, executar as migrations Alembic e confirmar a revisão atual.
 Rodar flutter analyze, flutter test e validações do backend antes do commit. Separar commits por bloco funcional.
 No MVP da VPS, arquivos e fotos devem ser gravados no volume persistente local do Docker e o caminho relativo salvo no banco; manter a estrutura preparada para futura migração para object storage.
+
+## Controle obrigatório de tarefas e continuidade
+
+Antes de codificar qualquer solicitação:
+
+1. localizar o fluxo existente e suas duplicações;
+2. transformar a solicitação em tarefas pequenas, dependências, critérios de
+   aceite e riscos;
+3. atualizar `docs/task-status.md` com o bloco como **planejado**;
+4. executar backend, Flutter, QA e documentação na ordem necessária.
+
+Depois de cada bloco:
+
+- atualizar o status de cada tarefa (`concluída`, `em andamento`, `pausada` ou
+  `backlog`) e o percentual estimado;
+- registrar o que foi alterado, testes executados, pendências e decisão de
+  não implementação;
+- atualizar `docs/roadmap.md`, `docs/api-contracts.md` e seeds quando aplicável;
+- incluir no resumo final as tarefas concluídas, em andamento, pausadas e da
+  próxima fila. Nunca apresentar uma tela/protótipo como implementado sem
+  apontar a rota, os componentes e os endpoints realmente ligados.
 ```
 
 ## Marketing e conteúdo
