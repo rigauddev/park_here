@@ -179,7 +179,6 @@ class AuthService:
     async def CustomerSignup(db: AsyncSession, data):
         existing = await db.execute(select(User).where(User.email == data.email.strip().lower()))
         if existing.scalar_one_or_none():
-            from fastapi import HTTPException
             raise HTTPException(status_code=409, detail="E-mail já cadastrado")
         phone = _normalize_phone(data.phone)
         if phone and await db.scalar(select(User.id).where(User.phone == phone)):

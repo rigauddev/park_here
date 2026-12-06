@@ -30,6 +30,22 @@ implementado, contrato atualizado (quando necessário) e validação registrada.
 
 ## Backlog priorizado
 
+## Correções prioritárias em andamento (06/12/2026)
+
+- [ ] Corrigir `CustomerSignup`: remover import local de `HTTPException` que
+  causa `UnboundLocalError` quando telefone ou e-mail já existem.
+- [ ] Aplicar migration `ae5f6a7b8c9d_partner_map_visibility` em homologação;
+  sem ela o cadastro de parceiro falha com `Unknown column
+  partner_profiles.is_map_visible`. Validar com `alembic current` e
+  `alembic upgrade head` dentro do container da API.
+- [x] Adicionar prévia editável da foto de perfil no cadastro de cliente
+  (seleção local, troca e persistência local para o primeiro acesso).
+- [ ] Validar cadastro de cliente e parceiro ponta a ponta após a migration,
+  incluindo e-mail/telefone duplicados e rollback sem registros órfãos.
+
+O backlog de novos módulos permanece pausado até estes itens passarem nos
+testes de homologação.
+
 1. **Pagamento Mercado Pago**: Pix/cartão, webhook, split, reembolso e
    conciliação idempotente.
 2. **Modo associado**: planos recorrentes por parceiro; tela do gestor para

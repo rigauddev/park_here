@@ -3,6 +3,23 @@
 Revisão: 05/12/2026. Este documento é o índice de entrada para novas tarefas.
 Os detalhes técnicos permanecem nos fluxos vinculados em `docs/flows/`.
 
+## Visão do produto — central de serviços
+
+O ServiceHub é uma central única para organizar serviços e atendimentos do
+cliente e a operação do parceiro. O cliente consulta serviços próximos,
+reserva, acompanha histórico e documentos e, quando aplicável, mantém
+associações recorrentes. O parceiro configura sua unidade, agenda, equipe,
+reservas, financeiro e operação em um único espaço. Clínicas, barbearias,
+salões, oficinas e academias são extensões futuras do mesmo núcleo, com dados
+específicos isolados por módulo. Contratos, projetos e registros de atendimento
+devem ser vinculados à reserva/serviço e nunca misturados entre parceiros.
+
+Regra arquitetural: tudo que é genérico (identidade, unidade, localização,
+horário, disponibilidade, reservas, taxas, permissões, auditoria, financeiro,
+notificações e documentos) usa o mesmo contrato; somente a etapa específica do
+módulo é substituída. Esta regra prepara a futura extração para microsserviços
+sem duplicar telas ou regras.
+
 ## Legenda de status
 
 - **Concluído**: implementado e validado no código/contrato.

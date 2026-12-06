@@ -333,6 +333,19 @@ estacionamentos; idioma preferido de e-mail por usuário; módulos operacionais
 de hotel, lava-jato, restaurante, turismo e transporte.
 ## Próximos itens V2
 
+### Expansão da central de serviços (refinada)
+
+- Clínicas: agenda, prontuário segregado por clínica e documentos de exames.
+- Barbearia/salão: perfil do cliente, histórico de cortes, salão de beleza e
+  esmalteria como submódulos do mesmo núcleo de reservas.
+- Oficinas: manutenção do veículo, peças trocadas, fotos e histórico.
+- Academias/clubes: planos recorrentes, associados, benefícios e cobranças.
+- Contratos e projetos: aceite das partes, anexos, execução e evidências,
+  sempre vinculados ao serviço e à reserva.
+
+Todos estes itens só entram em desenvolvimento depois que o fluxo genérico de
+unidade, disponibilidade, reserva, documento e financeiro estiver estável.
+
 - Enviar automaticamente o termo de responsabilidade da reserva criada por operador ou gestor por e-mail ou WhatsApp, registrando canal e versão do documento.
 - Exibir consulta ampliada das fotos de check-in/checkout e reconhecimento de veículo somente após consentimento LGPD, retenção definida e fallback manual.
 

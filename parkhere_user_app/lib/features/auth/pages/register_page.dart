@@ -263,17 +263,69 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
             'Usaremos este canal somente para comunicações do serviço.',
           ),
         ),
-        OutlinedButton.icon(
-          onPressed: isLoading ? null : _pickProfilePhoto,
-          icon: const Icon(Icons.photo_camera_outlined),
-          label: Text(
-            profilePhoto == null
-                ? _t(
-                    'Adicionar foto de perfil (opcional)',
-                    'Add profile photo (optional)',
-                  )
-                : _t('Foto selecionada', 'Photo selected'),
-          ),
+        const SizedBox(height: 8),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                CircleAvatar(
+                  radius: 34,
+                  backgroundColor: const Color(0xFFE6EEF8),
+                  backgroundImage: profilePhoto == null
+                      ? null
+                      : MemoryImage(profilePhoto!),
+                  child: profilePhoto == null
+                      ? const Icon(
+                          Icons.person_outline,
+                          size: 34,
+                          color: Color(0xFF60758F),
+                        )
+                      : null,
+                ),
+                Positioned(
+                  right: -4,
+                  bottom: -4,
+                  child: Material(
+                    color: const Color(0xFF1464F4),
+                    shape: const CircleBorder(),
+                    child: IconButton(
+                      tooltip: _t(
+                        'Escolher ou trocar foto',
+                        'Choose or change photo',
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      color: Colors.white,
+                      iconSize: 18,
+                      onPressed: isLoading ? null : _pickProfilePhoto,
+                      icon: const Icon(Icons.edit_outlined),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Text(
+                profilePhoto == null
+                    ? _t(
+                        'Foto de perfil (opcional)',
+                        'Profile photo (optional)',
+                      )
+                    : _t(
+                        'Foto selecionada. Toque no lápis para trocar.',
+                        'Photo selected. Tap the pencil to change.',
+                      ),
+                style: const TextStyle(color: Color(0xFF4B6280)),
+              ),
+            ),
+            TextButton.icon(
+              onPressed: isLoading ? null : _pickProfilePhoto,
+              icon: const Icon(Icons.photo_library_outlined),
+              label: Text(_t('Escolher', 'Choose')),
+            ),
+          ],
         ),
       ],
     );

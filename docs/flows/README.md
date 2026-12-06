@@ -11,6 +11,7 @@ o inventário visual em `docs/servicehub-screen-flow-inventory.md`.
 - [Visão geral do produto](../product-overview.md)
 - [Arquitetura](../architecture.md)
 - [Operação offline e impressão](offline-operation-and-printing.md)
+- [Cadastro de cliente e parceiro](auth-signup.md)
 
 Toda nova tarefa deve começar nesses índices, registrar status antes da
 implementação e atualizar o fluxo correspondente ao terminar.
