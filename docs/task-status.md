@@ -42,6 +42,14 @@ implementado, contrato atualizado (quando necessário) e validação registrada.
   (seleção local, troca e persistência local para o primeiro acesso).
 - [ ] Validar cadastro de cliente e parceiro ponta a ponta após a migration,
   incluindo e-mail/telefone duplicados e rollback sem registros órfãos.
+- [x] Permitir e-mails sintaticamente válidos em domínios reservados
+  (`.test`, `.local`, `.invalid`) para homologação local, mantendo validação
+  normal para domínios reais.
+- [ ] Avaliações do parceiro: carrossel com foto/comentário, página de todos
+  os comentários e seleção dos destaques pelo gestor.
+- [ ] Padronizar configuração de check-in/checkout por módulo (somente
+  check-in ou ambos; geolocalização, mídia até cinco fotos e checklist
+  reutilizável no checkout).
 
 O backlog de novos módulos permanece pausado até estes itens passarem nos
 testes de homologação.

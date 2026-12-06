@@ -24,6 +24,8 @@
 ## Critérios de aceite
 
 - cadastro duplicado retorna erro de campo, sem resposta 500;
+- e-mails de homologação como `usuario@servicehub.test` são aceitos; e-mails
+  reais continuam com validação sintática normal;
 - erro de migration é detectado no deploy, não durante o primeiro cadastro;
 - reinvio após falha de e-mail não duplica tenant ou usuário;
 - foto de perfil pode ser visualizada e substituída antes de concluir.

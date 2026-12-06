@@ -1,7 +1,7 @@
 import re
 
 from typing import Literal
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 
 PARTNER_SERVICE_TYPES = {
@@ -36,6 +36,28 @@ def _cpf(value: str) -> str:
     return _digits(value, 'CPF', {11})
 
 
+def _email(value: str) -> str:
+    """Normalize e-mail while allowing reserved domains in local homologation.
+
+    Domains such as ``servicehub.test`` are intentionally non-deliverable and
+    are rejected by ``EmailStr``'s deliverability-aware validator. They are
+    valid test identities for our local/CI seeds, so validate their syntax
+    explicitly; real domains still use email-validator's normal rules.
+    """
+    value = (value or '').strip().lower()
+    match = re.fullmatch(r"[^\s@]+@([^\s@]+)", value)
+    if not match:
+        raise ValueError('E-mail inválido')
+    domain = match.group(1)
+    if domain.endswith(('.test', '.local', '.invalid')):
+        return value
+    try:
+        from email_validator import validate_email
+        return validate_email(value, check_deliverability=False).normalized
+    except Exception as exc:
+        raise ValueError('E-mail inválido') from exc
+
+
 def _cnpj(value: str) -> str:
     return _digits(value, 'CNPJ', {14})
 
@@ -62,16 +84,17 @@ class RegisterParkingSchema(BaseModel):
     name: str
     firt_name: str
     phone: str
-    email: EmailStr
+    email: str
     password: str
 
     _validate_cnpj = field_validator('cnpj')(_cnpj)
     _validate_phone = field_validator('phone')(_phone)
+    _validate_email = field_validator('email')(_email)
 
 class CreateUserRequest(BaseModel):
     name: str
     firt_name: str
-    email: EmailStr
+    email: str
     password: str
     phone: str | None
     role: str  # operator ou tour_guide
@@ -80,7 +103,7 @@ class CreateUserRequest(BaseModel):
 class CustomerSignupRequest(BaseModel):
     name: str
     firt_name: str
-    email: EmailStr
+    email: str
     password: str
     cpf: str
     phone: str
@@ -88,6 +111,7 @@ class CustomerSignupRequest(BaseModel):
 
     _validate_cpf = field_validator('cpf')(_cpf)
     _validate_phone = field_validator('phone')(_phone)
+    _validate_email = field_validator('email')(_email)
 
 
 class PartnerSignupRequest(BaseModel):
@@ -96,7 +120,7 @@ class PartnerSignupRequest(BaseModel):
     document_type: Literal['cpf', 'cnpj']
     document_number: str
     responsible_name: str
-    email: EmailStr
+    email: str
     password: str
     phone: str | None = None
     phone_is_whatsapp: bool = False
@@ -110,6 +134,7 @@ class PartnerSignupRequest(BaseModel):
     documents: list["PartnerSignupDocument"] = Field(default_factory=list)
 
     _validate_phone = field_validator('phone')(_phone)
+    _validate_email = field_validator('email')(_email)
 
     @field_validator('document_number')
     @classmethod
