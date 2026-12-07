@@ -303,7 +303,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     required String phone,
     bool phoneIsWhatsApp = false,
   }) async {
-    final response = await _api.post('/auth/customer-signup', {
+    await _api.post('/auth/customer-signup', {
       'name': name.trim(),
       'firt_name': name.trim().split(' ').first,
       'cpf': cpf,
@@ -312,26 +312,12 @@ class AuthNotifier extends StateNotifier<AuthState> {
       'phone': phone,
       'phone_is_whatsapp': phoneIsWhatsApp,
     });
-    final accessToken = response['access_token'] as String;
-    final refreshToken = response['refresh_token'] as String;
-    final claims = _decodeAccessClaims(accessToken);
-    await _storage.saveTokens(
-      accessToken,
-      refreshToken,
-      accountType: 'customer',
-      userEmail: email.trim().toLowerCase(),
-      role: claims['role'],
-      tenantId: claims['tenant_id'],
-    );
-    state = state.copyWith(
-      status: AuthStatus.authenticated,
-      accessToken: accessToken,
-      refreshToken: refreshToken,
-      accountType: AuthAccountType.customer,
-      role: claims['role'],
-      tenantId: claims['tenant_id'],
-      userEmail: email.trim().toLowerCase(),
-    );
+    // Cadastro não inicia sessão. O usuário deve ser redirecionado ao login
+    // para confirmar explicitamente suas credenciais (evita sessão automática
+    // após criação de conta e mantém o mesmo comportamento de parceiros).
+    // O backend mantém os tokens na resposta por compatibilidade com clientes
+    // antigos, mas este cliente deliberadamente não os persiste.
+    state = const AuthState(status: AuthStatus.unauthenticated);
   }
 
   Future<String> requestPasswordReset(String email) async {

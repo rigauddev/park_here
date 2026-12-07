@@ -7,6 +7,11 @@ sem transformar uma operação local em confirmação financeira falsa.
 
 ## Fluxo offline
 
+Offline não confirma cobrança, split ou repasse. O terminal local registra uma
+operação pendente com identificador idempotente e a mostra ao operador; quando
+a rede voltar, a fila sincroniza com o servidor e somente a resposta do
+servidor muda o estado para confirmado.
+
 1. O operador abre o módulo enquanto há rede; o app baixa agenda, frota,
    reservas, catálogo, estoque e regras vigentes.
 2. Sem rede, o app mostra um indicador offline e grava comandos assinados com

@@ -45,6 +45,8 @@ implementado, contrato atualizado (quando necessário) e validação registrada.
 - [x] Permitir e-mails sintaticamente válidos em domínios reservados
   (`.test`, `.local`, `.invalid`) para homologação local, mantendo validação
   normal para domínios reais.
+- [x] Cadastro de cliente não autentica automaticamente; após concluir,
+  retorna à tela de login.
 - [ ] Avaliações do parceiro: carrossel com foto/comentário, página de todos
   os comentários e seleção dos destaques pelo gestor.
 - [ ] Padronizar configuração de check-in/checkout por módulo (somente
