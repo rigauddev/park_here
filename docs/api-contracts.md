@@ -1913,12 +1913,13 @@ confirmar o pagamento de modo autenticado, sem alterar o contrato da tela.
 - `POST /tourism/reservations` recebe `offer_id`, `scheduled_date`,
   `party_size`, `answers`, `passengers` e `booking_mode` (`agent`, `reservation`, `pay`,
   `pre_reservation` ou `waitlist`). Operadores/gestores também podem informar
-  `customer_user_id`. `agent` de cliente cria `pending_whatsapp`; `reservation`,
-  `pay` e `pre_reservation` criam `pending_payment` com o total calculado, mas **sem** gerar cobrança;
-  a equipe escolhe total/parcial e a forma de pagamento somente na etapa
-  seguinte. `pay` permanece compatível com o fluxo antigo e já cria a intenção
-  integral. `waitlist` cria a solicitação em fila mesmo quando a capacidade
-  está esgotada. O retorno inclui a mensagem e `whatsapp_url`.
+  `customer_user_id`. Para cliente, `reservation`/`pay` representam a reserva
+  normal e `agent` é exclusivamente o passeio particular via WhatsApp;
+  `pre_reservation` é rejeitado para clientes. Para equipe, a criação e o
+  registro do pagamento são uma jornada contínua, sem aprovação adicional.
+  `reservation`, `pay` e `pre_reservation` criam `pending_payment` com o total
+  calculado. `waitlist` cria a solicitação em fila quando a capacidade está
+  esgotada. O retorno inclui a mensagem e `whatsapp_url`.
 - `GET /tourism/reservations` lista as solicitações do cliente ou, para o
   parceiro, as solicitações do tenant em ordem mais recente.
 - `POST /tourism/reservations/{id}/confirm` recebe `amount` e
@@ -2465,10 +2466,10 @@ válidos para despesas gerais.
 ### Turismo: busca de cliente e clonagem de passeio
 
 `GET /tourism/customers/lookup?cpf=00000000000` é restrito a operador, gestor
-ou administrador e retorna apenas os campos necessários para o formulário de
-reserva (`id`, `name`, `cpf`, `email` e `phone`). Quando não encontrado, a
-resposta é `{ "found": false, "customer": null }`; o CPF não é incluído em
-logs.
+ou administrador, consulta somente usuários com perfil `customer` e retorna
+apenas os campos necessários para o formulário de reserva (`id`, `name`, `cpf`,
+`email` e `phone`). Quando não encontrado, a resposta é
+`{ "found": false, "customer": null }`; o CPF não é incluído em logs.
 
 `POST /tourism/offers/{offer_id}/clone` é restrito ao gestor e recebe:
 

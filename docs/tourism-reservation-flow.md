@@ -51,8 +51,9 @@ autenticado do provedor, o sistema apenas mostra **aguardando confirmação**.
 
 ## Permissões
 
-- Cliente: consultar disponibilidade, criar pré-reserva, pagar e acessar as
-  próprias reservas.
+- Cliente: consultar disponibilidade, criar reserva normal, pagar e acessar as
+  próprias reservas. Pré-reserva só é criada pelo botão de passeio particular,
+  que abre o atendimento via WhatsApp.
 - Operador: consultar calendário, abrir pré-reserva, inserir passageiros,
   iniciar cobrança, conferir embarque e ver somente suas vendas.
 - Gestor: inclui permissões do operador e gerencia unidade, horário, frota,
@@ -66,3 +67,21 @@ autenticado do provedor, o sistema apenas mostra **aguardando confirmação**.
 - A lista de espera é específica da saída escolhida.
 - O relatório do gestor separa passageiro/venda por operador e por afiliado.
 - A tela do operador não expõe criação, edição ou exclusão de passeios.
+
+## Jornada contínua de pagamento
+
+Para operador/gestor, a criação e o pagamento são uma única jornada:
+
+```mermaid
+flowchart LR
+    A[Selecionar passeio] --> B[Buscar CPF]
+    B --> C[Carregar ou pré-cadastrar cliente]
+    C --> D[Passageiros e transporte opcional]
+    D --> E[Resumo]
+    E --> F[Pagamento simulado]
+    F --> G[Reserva concluída]
+```
+
+O operador não passa por aprovação da própria reserva e não precisa sair para
+encontrá-la novamente na lista. A confirmação definitiva depende do registro
+do pagamento simulado.
