@@ -685,14 +685,23 @@ async def get_my_partner_profile(
     _ensure_partner_user(current_user)
 
     profile_result = await db.execute(
-        select(PartnerProfile).where(PartnerProfile.tenant_id == current_user.tenant_id)
+        select(PartnerProfile)
+        .where(PartnerProfile.tenant_id == current_user.tenant_id)
+        .order_by(PartnerProfile.created_at.asc())
     )
-    profile = profile_result.scalar_one_or_none()
+    profiles = profile_result.scalars().all()
+    profile = profiles[0] if profiles else None
     has_rental_service = bool(await db.scalar(select(func.count(RentalCompany.id)).where(
         RentalCompany.tenant_id == current_user.tenant_id,
         RentalCompany.is_active.is_(True),
     )) or 0)
-    service_types = {profile.service_type} if profile and profile.service_type else set()
+    # A tenant may own more than one module.  Do not infer a parking unit just
+    # because the legacy Parking aggregate exists; only profiles explicitly
+    # advertising parking (or sports fields, which reuse that aggregate for
+    # geolocation) may expose those rows in the partner switcher.
+    service_types = {
+        item.service_type for item in profiles if item.service_type
+    }
     if has_rental_service:
         service_types.add('vehicle_rental')
     has_tourism_service = bool(await db.scalar(select(func.count(TourismUnit.id)).where(
@@ -779,7 +788,6 @@ async def get_my_partner_profile(
             'quantity_based': feature.get('quantity_based', False),
         }
 
-    unit_count = int(total_parking_count)
     service_count = 0
     if profile and profile.service_type == 'parking':
         service_count = int(await db.scalar(
@@ -802,6 +810,20 @@ async def get_my_partner_profile(
                 SportsField.is_active.is_(True),
             )
         ) or 0)
+    elif profile and profile.service_type == 'tourism_company':
+        service_count = int(await db.scalar(
+            select(func.count(TourismOffer.id))
+            .join(TourismUnit, TourismUnit.id == TourismOffer.unit_id)
+            .where(
+                TourismUnit.tenant_id == current_user.tenant_id,
+                TourismUnit.is_active.is_(True),
+                TourismOffer.is_active.is_(True),
+            )
+        ) or 0)
+    # Base count is needed for entitlement limits before the detailed unit
+    # queries below apply operator scoping. It is replaced with the scoped
+    # count immediately before building the response.
+    unit_count = int(total_parking_count) + int(rental_service_count) + (1 if has_tourism_service else 0)
     approved_requests = (await db.scalars(select(PartnerFeatureRequest).where(
         PartnerFeatureRequest.tenant_id == current_user.tenant_id,
         PartnerFeatureRequest.status.in_(['approved', 'payment_received']),
@@ -895,6 +917,14 @@ async def get_my_partner_profile(
                 OperatorServiceAssignment.deleted_at.is_(None),
             ))).all())
         tourism_rows = [row for row in tourism_rows if row.id in active_tourism_ids]
+
+    # Never expose the legacy parking aggregate to a partner that does not
+    # advertise parking (or sports fields) as one of its modules.  This keeps
+    # tourism/rental service switchers isolated even when old data exists in
+    # the same tenant.
+    if not (service_types & {"parking", "sports_field"}):
+        parking_rows = []
+    unit_count = len(parking_rows) + len(rental_rows) + len(tourism_rows)
     matrix_parking_id = parking_rows[0].id if parking_rows else None
     primary_unit_service_type = profile.service_type if profile else 'parking'
     service_units = [

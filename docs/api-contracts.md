@@ -310,6 +310,10 @@ estornar; o app nunca libera uma reserva apenas porque retornou da maquininha.
 - O campo `service_units` também inclui unidades `tourism_company` (passeios)
   quando o parceiro possui esse módulo. A conveniência usa a unidade genérica
   nesses módulos; a rota legada de estacionamento não é chamada para eles.
+  A resposta nunca inclui unidades `parking` para um tenant cujo catálogo não
+  anuncia `parking` ou `sports_field`; isso evita que o menu de turismo ou de
+  locação apresente mapa/serviços de estacionamento por herança do agregado
+  legado. `service_count` para turismo é a quantidade de ofertas ativas.
 - `POST /rentals/checkin` é exclusivo da equipe da locadora e exige quilometragem
   e exatamente cinco fotos de vistoria (lateral esquerda, lateral direita,
   frente, fundo e painel interno). O checkout também é restrito à equipe e

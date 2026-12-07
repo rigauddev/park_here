@@ -1,6 +1,6 @@
 # ServiceHub — inventário de tarefas e continuidade
 
-Última revisão: 05/12/2026. Percentuais são estimativas de escopo do MVP,
+Última revisão: 07/12/2026. Percentuais são estimativas de escopo do MVP,
 não métricas de produção. Uma tarefa só é **concluída** quando possui fluxo
 implementado, contrato atualizado (quando necessário) e validação registrada.
 
@@ -14,7 +14,7 @@ implementado, contrato atualizado (quando necessário) e validação registrada.
 | Cadastro e gestão básica de parceiros/unidades | concluída | 100% |
 | Visibilidade pública do parceiro no mapa | concluída | 100% |
 | Fluxo base de reservas de estacionamento | concluída | 90% |
-| Sementes demo/homologação e contas de teste | concluída | 85% |
+| Sementes demo/homologação e contas de teste | concluída | 90% |
 
 ## Em andamento
 
@@ -30,11 +30,11 @@ implementado, contrato atualizado (quando necessário) e validação registrada.
 
 ## Backlog priorizado
 
-## Correções prioritárias em andamento (06/12/2026)
+## Correções prioritárias em andamento (07/12/2026)
 
-- [ ] Corrigir `CustomerSignup`: remover import local de `HTTPException` que
+- [x] Corrigir `CustomerSignup`: remover import local de `HTTPException` que
   causa `UnboundLocalError` quando telefone ou e-mail já existem.
-- [ ] Aplicar migration `ae5f6a7b8c9d_partner_map_visibility` em homologação;
+- [x] Aplicar migration `ae5f6a7b8c9d_partner_map_visibility` em homologação;
   sem ela o cadastro de parceiro falha com `Unknown column
   partner_profiles.is_map_visible`. Validar com `alembic current` e
   `alembic upgrade head` dentro do container da API.
@@ -47,6 +47,9 @@ implementado, contrato atualizado (quando necessário) e validação registrada.
   normal para domínios reais.
 - [x] Cadastro de cliente não autentica automaticamente; após concluir,
   retorna à tela de login.
+- [x] Isolar unidades no endpoint de gestão: um parceiro de turismo não recebe
+  unidades legadas de estacionamento; o contador de serviços turísticos usa
+  as ofertas ativas da unidade.
 - [ ] Avaliações do parceiro: carrossel com foto/comentário, página de todos
   os comentários e seleção dos destaques pelo gestor.
 - [ ] Padronizar configuração de check-in/checkout por módulo (somente
@@ -65,12 +68,16 @@ testes de homologação.
 3. **Hotel/pousada com restaurante**: restaurante opcional, menu online,
    pedidos offline-first, estoque, comanda do hóspede e taxa por pedido.
 4. **Lava-jato**: catálogo por tipo de veículo, agenda e operação completa.
-5. **Relatórios avançados**: repasses agendados em até cinco dias úteis,
+5. **Catálogo de vendas**: lojas de eletrônicos e outros parceiros de venda,
+   usando a reserva/venda genérica e taxa administrativa padrão de 1%, com
+   override individual por parceiro. Esse módulo só entra após o fluxo de
+   turismo, locação e quadras estar estável.
+6. **Relatórios avançados**: repasses agendados em até cinco dias úteis,
    folha, comissões, auditoria e exportação.
-6. **Notificações**: FCM/APNs, e-mail e lembretes de reserva.
-7. **Observabilidade**: métricas, rastreamento de erros da API, alertas e
+7. **Notificações**: FCM/APNs, e-mail e lembretes de reserva.
+8. **Observabilidade**: métricas, rastreamento de erros da API, alertas e
    auditoria multi-tenant.
-8. **Automação V2**: leitura de placa, reconhecimento facial, portaria e
+9. **Automação V2**: leitura de placa, reconhecimento facial, portaria e
    integração de câmeras, sempre com consentimento e fallback manual.
 
 ## Pausadas ou dependentes de decisão

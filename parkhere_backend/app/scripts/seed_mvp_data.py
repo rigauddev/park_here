@@ -561,6 +561,7 @@ async def seed_homologation_valenca(include_demo_reservations: bool = False):
             email="operador.turismo@servicehub.test", password_hash=hash_password("123456"),
             phone="75999990401", phone_verified=True, email_verified=True,
             role=UserRoleEnum.OPERATOR, permissions=json.dumps(DEFAULT_OPERATOR_PERMISSIONS),
+            requires_shift=False,
         )
         tourism_demo_manager = User(
             tenant_id=tourism_demo_tenant.id, name="Gestor Morro Experience", firt_name="Gestor",
@@ -573,6 +574,7 @@ async def seed_homologation_valenca(include_demo_reservations: bool = False):
             email="operador.turismo2@servicehub.test", password_hash=hash_password("123456"),
             phone="75999990411", phone_verified=True, email_verified=True,
             role=UserRoleEnum.OPERATOR, permissions=json.dumps(DEFAULT_OPERATOR_PERMISSIONS),
+            requires_shift=False,
         )
         lolli_manager = User(
             tenant_id=lolli_tenant.id, name="Gestor Lolli Turismo", firt_name="Gestor",
@@ -585,6 +587,7 @@ async def seed_homologation_valenca(include_demo_reservations: bool = False):
             email="operador.lolli@servicehub.test", password_hash=hash_password("123456"),
             phone="75999990421", phone_verified=True, email_verified=True,
             role=UserRoleEnum.OPERATOR, permissions=json.dumps(DEFAULT_OPERATOR_PERMISSIONS),
+            requires_shift=False,
         )
         ituana_manager = User(
             tenant_id=ituana_tenant.id, name="Gestor Associação Atlética Ituana", firt_name="Gestor",
