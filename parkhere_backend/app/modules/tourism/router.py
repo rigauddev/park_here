@@ -716,13 +716,12 @@ async def lookup_tourism_customer(
     stmt = select(User).where(
         User.role == UserRoleEnum.CUSTOMER,
         User.is_active.is_(True),
-        normalized_cpf == digits,
+        or_(User.cpf == digits, normalized_cpf == digits),
     )
-    if current_user.role != UserRoleEnum.SUPER_ADMIN:
-        # Customer accounts are intentionally global (tenant_id NULL) so a
-        # person can reserve services from more than one partner. Staff still
-        # receives only the minimal projection needed by the reservation form.
-        stmt = stmt.where(or_(User.tenant_id == current_user.tenant_id, User.tenant_id.is_(None)))
+    # Customer accounts are global. A customer may reserve more than one
+    # partner, so an operator must be able to find an existing customer even
+    # when an older seed assigned a tenant_id. Only the exact CPF and the
+    # minimal projection below are returned.
     customer = await db.scalar(stmt)
     if customer is None:
         return {"found": False, "customer": None}
@@ -1545,6 +1544,11 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
     is_staff = current_user.role in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN}
     if current_user.role != UserRoleEnum.CUSTOMER and not is_staff:
         raise HTTPException(status_code=403, detail="Perfil não pode criar reservas")
+    if current_user.role == UserRoleEnum.CUSTOMER and data.booking_mode == "pre_reservation":
+        raise HTTPException(
+            status_code=403,
+            detail="Pré-reserva está disponível apenas para operadores e gestores. Para solicitar um passeio particular, use Falar com um agente.",
+        )
     offer = await db.scalar(select(TourismOffer).where(TourismOffer.id == data.offer_id, TourismOffer.is_active.is_(True)).with_for_update())
     if offer is None: raise HTTPException(status_code=404, detail="Passeio não encontrado")
     unit = await _unit_for_user(db, offer.unit_id, current_user)

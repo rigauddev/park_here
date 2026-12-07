@@ -1887,7 +1887,10 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                   _PassengerSale(
                     key: ValueKey((offer['id'], _dayKey(_selectedDate!))),
                     available: available,
-                    lookupCustomer: widget.managementMode
+                    // Operators can be opened from the operational route
+                    // with managementMode=false; salesMode is the staff
+                    // capability flag and must still enable CPF lookup.
+                    lookupCustomer: widget.salesMode
                         ? _lookupTourismCustomer
                         : null,
                     submit: (passengers, affiliate, action) async {
@@ -1925,13 +1928,13 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      OutlinedButton.icon(
-                        onPressed: () => widget.managementMode
-                            ? _createReservation(offer, staff: true)
-                            : _openReservation(offer),
-                        icon: const Icon(Icons.schedule),
-                        label: const Text('Pré-reserva'),
-                      ),
+                      if (widget.managementMode)
+                        OutlinedButton.icon(
+                          onPressed: () =>
+                              _createReservation(offer, staff: true),
+                          icon: const Icon(Icons.schedule),
+                          label: const Text('Pré-reserva'),
+                        ),
                       FilledButton.icon(
                         onPressed: () => widget.managementMode
                             ? _createReservation(offer, staff: true)

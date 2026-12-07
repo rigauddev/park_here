@@ -32,7 +32,10 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
   List<Map<String, dynamic>> departures = [];
   String? departureId;
   int peopleCount = 1;
-  String mode = 'agent';
+  // A regular customer flow starts with a paid reservation. The agent mode
+  // is an explicit private-tour request and is the only customer path that
+  // creates a pre-reservation.
+  String mode = 'pay';
   String paymentMethod = 'pix';
   bool loading = false;
   Map<String, int> availability = {};
@@ -499,7 +502,7 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
         value: 'agent',
         groupValue: mode,
         onChanged: (value) => setState(() => mode = value.toString()),
-        title: const Text('Falar com um agente'),
+        title: const Text('Passeio particular · falar com um agente'),
         subtitle: const Text(
           'Enviaremos os dados da pré-reserva pelo WhatsApp.',
         ),

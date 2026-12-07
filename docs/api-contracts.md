@@ -2593,3 +2593,12 @@ minimum_supported_version, update_required}`. Web and mobile clients may use it
 to display an update notice; it does not expose secrets or user data. The server
 version is controlled by `SERVICEHUB_VERSION` and the Flutter build version by
 `pubspec.yaml`/`--build-name` and `--build-number`.
+### Tourism reservations (homologation flow)
+
+`POST /tourism/reservations` treats `booking_mode=reservation`/`pay` as a
+customer reservation awaiting payment confirmation. Customers cannot submit
+`pre_reservation`; the customer-only particular-tour path uses
+`booking_mode=agent` and creates a WhatsApp pre-reservation. Operators and
+managers may submit `reservation` or `pre_reservation` and complete the flow
+without an approval step. Staff CPF lookup is global by exact CPF because
+customer accounts are shared across partner tenants.
