@@ -412,7 +412,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
                                       const SizedBox(height: 6),
                                       SizedBox(
                                         width: double.infinity,
-                                        height: 40,
+                                        height: 44,
                                         child: OutlinedButton(
                                           style: OutlinedButton.styleFrom(
                                             foregroundColor: const Color(
@@ -426,6 +426,8 @@ class _LoginPageState extends ConsumerState<LoginPage>
                                               borderRadius:
                                                   BorderRadius.circular(11),
                                             ),
+                                            padding: EdgeInsets.zero,
+                                            minimumSize: Size.zero,
                                           ),
                                           onPressed: () {
                                             Navigator.push(
@@ -450,6 +452,8 @@ class _LoginPageState extends ConsumerState<LoginPage>
                                             style: const TextStyle(
                                               fontWeight: FontWeight.w700,
                                             ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
                                           ),
                                         ),
                                       ),

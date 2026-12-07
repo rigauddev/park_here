@@ -920,10 +920,23 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
           focusNode: _fieldFocusNodes['email'],
           enabled: !emailVerified,
           keyboardType: TextInputType.emailAddress,
-          onChanged: (_) {
-            if (_fieldErrors.containsKey('email')) {
-              setState(() => _fieldErrors.remove('email'));
-            }
+          onChanged: (value) {
+            final normalized = value.trim();
+            final valid = RegExp(
+              r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+            ).hasMatch(normalized);
+            setState(() {
+              emailToken = null;
+              emailVerified = false;
+              if (normalized.isEmpty || valid) {
+                _fieldErrors.remove('email');
+              } else {
+                _fieldErrors['email'] = _t(
+                  'Informe um e-mail válido.',
+                  'Enter a valid email.',
+                );
+              }
+            });
           },
           decoration: InputDecoration(
             labelText: accountType == RegisterAccountType.partner

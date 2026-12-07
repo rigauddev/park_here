@@ -17,12 +17,10 @@ class ApiFeedback {
   }) async {
     if (!context.mounted || message.trim().isEmpty) return;
     final en = context.strings.isEnglish;
-    late BuildContext dialogContext;
     final dialogFuture = showDialog<void>(
       context: context,
-      barrierDismissible: false,
+      barrierDismissible: true,
       builder: (ctx) {
-        dialogContext = ctx;
         if (autoCloseAfter != null) {
           Timer(autoCloseAfter, () {
             if (ctx.mounted && Navigator.of(ctx).canPop()) {
@@ -45,7 +43,7 @@ class ApiFeedback {
           actionsAlignment: MainAxisAlignment.center,
           actions: [
             FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
+              onPressed: () => Navigator.of(ctx).pop(),
               child: Text(en ? 'Got it' : 'Entendi'),
             ),
           ],

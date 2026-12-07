@@ -2582,3 +2582,10 @@ snapshot permanece imutável para preservar a conciliação histórica.
 As mensalidades das funcionalidades contratadas pelo parceiro (Financeiro,
 RH, Dashboard, Conveniência etc.) são cobranças recorrentes independentes e
 não substituem nem repetem a taxa por reserva.
+## Build metadata
+
+`GET /app/version` is public and returns `{version,
+minimum_supported_version, update_required}`. Web and mobile clients may use it
+to display an update notice; it does not expose secrets or user data. The server
+version is controlled by `SERVICEHUB_VERSION` and the Flutter build version by
+`pubspec.yaml`/`--build-name` and `--build-number`.

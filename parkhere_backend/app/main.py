@@ -23,7 +23,7 @@ from app.modules.car_wash.router import router as car_wash_router
 
 app = FastAPI(
     title="ServiceHub SaaS API",
-    version="1.0.0"
+    version=os.getenv("SERVICEHUB_VERSION", "1.1.0")
 )
 
 logger = logging.getLogger("parkhere.api")
@@ -76,6 +76,16 @@ app.include_router(car_wash_router)
 @app.get("/health")
 async def health():
     return {"status": "ok"}
+
+
+@app.get("/app/version")
+async def app_version():
+    """Public build metadata used by web/mobile clients for update notices."""
+    return {
+        "version": os.getenv("SERVICEHUB_VERSION", "1.1.0"),
+        "minimum_supported_version": os.getenv("SERVICEHUB_MIN_VERSION", "1.0.0"),
+        "update_required": os.getenv("SERVICEHUB_UPDATE_REQUIRED", "false").lower() == "true",
+    }
 
 
 if __name__ == "__main__":
