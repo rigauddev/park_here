@@ -29,3 +29,4 @@ implementação e atualizar o fluxo correspondente ao terminar.
 | Cadastro assistido de cliente da locadora | [rental-assisted-reservation.md](rental-assisted-reservation.md) |
 | Onboarding de parceiro | a documentar a partir do fluxo atual antes de alterações |
 | Locação de veículos | [rental-flow.md](../rental-flow.md) e [rental-assisted-reservation.md](rental-assisted-reservation.md) |
+| Turismo — reservas e operação | [tourism-reservation-management.md](tourism-reservation-management.md) e [tourism-reservation-flow.md](../tourism-reservation-flow.md) |
