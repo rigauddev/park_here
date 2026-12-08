@@ -1154,7 +1154,13 @@ class _WebMenu extends ConsumerWidget {
               if (!isAdmin && isPartner && !isGuide && !isAffiliate)
                 _OperationalServiceSections(
                   expanded: expanded,
-                  groups: (!isOperator || operatorHasShiftToday)
+                  // Turismo is operated from the reservation workspace and
+                  // does not require opening a shift. Keep its operational
+                  // menu available to operators with a dayless schedule.
+                  groups:
+                      (!isOperator ||
+                          operatorHasShiftToday ||
+                          serviceUnits.any(_isTourismUnit))
                       ? _operationalGroups(serviceUnits)
                       : const [],
                   selectedArea: selectedArea,
@@ -1447,6 +1453,9 @@ class _WebMenu extends ConsumerWidget {
     return sections;
   }
 
+  bool _isTourismUnit(PartnerServiceUnit unit) =>
+      unit.serviceType == 'tourism_company' || unit.serviceType == 'tourism';
+
   String _operationalServiceLabel(String serviceType) => switch (serviceType) {
     'parking' => 'Mobilidade',
     'vehicle_rental' => 'Mobilidade',
@@ -1598,7 +1607,9 @@ class _MobileDrawer extends StatelessWidget {
                         ),
                       ],
                     ),
-                  if (!isOperator || operatorHasShiftToday)
+                  if (!isOperator ||
+                      operatorHasShiftToday ||
+                      serviceUnits.any(_isTourismUnit))
                     ..._mobileOperationalGroups(serviceUnits, onSelected),
                   if (convenienceEnabled &&
                       serviceUnits.any(
@@ -1846,6 +1857,9 @@ class _MobileDrawer extends StatelessWidget {
     }
     return sections;
   }
+
+  bool _isTourismUnit(PartnerServiceUnit unit) =>
+      unit.serviceType == 'tourism_company' || unit.serviceType == 'tourism';
 
   String _operationalServiceLabel(String serviceType) => switch (serviceType) {
     'parking' => 'Mobilidade',

@@ -26,7 +26,6 @@ import '../../rental/pages/rental_reservations_page.dart';
 import '../../sports/pages/sports_field_operations_page.dart';
 import '../../tourism/pages/tourism_operations_page.dart';
 import '../../tourism/pages/tourism_services_page.dart';
-import '../../tourism/pages/tourism_offers_management_page.dart';
 import '../../tourism/pages/tourism_reservations_management_page.dart';
 import '../../car_wash/car_wash_services_page.dart';
 
@@ -399,20 +398,35 @@ class _PartnerManagementBody extends StatelessWidget {
           ),
         ];
       case 'tourism_company':
+        final tourismUnit = partner.serviceUnits
+            .where(
+              (unit) =>
+                  unit.serviceType == 'tourism_company' ||
+                  unit.serviceType == 'tourism',
+            )
+            .firstOrNull;
         return [
           _ManagementAction(
             icon: Icons.tour_outlined,
             title: 'Gestão do serviço',
             description: 'Passeios, calendário, capacidade e valores.',
-            onTap: () => _open(context, const TourismOffersManagementPage()),
+            onTap: () => _open(
+              context,
+              TourismServicesPage(
+                managementMode: true,
+                initialUnitId: tourismUnit?.id,
+              ),
+            ),
             featureKey: 'services_management',
           ),
           _ManagementAction(
             icon: Icons.assignment_outlined,
             title: 'Reservas de passeios',
             description: 'Solicitações recebidas e confirmações pelo WhatsApp.',
-            onTap: () =>
-                _open(context, const TourismReservationsManagementPage()),
+            onTap: () => _open(
+              context,
+              TourismReservationsManagementPage(initialUnitId: tourismUnit?.id),
+            ),
             featureKey: 'parking_operations',
           ),
           _ManagementAction(
