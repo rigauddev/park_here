@@ -256,9 +256,34 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       area == _MainArea.tourismReservations ||
       area == _MainArea.tourismManagement;
 
-  List<PartnerServiceUnit> _partnerServiceUnits() =>
-      ref.read(partnerProfileProvider).asData?.value.serviceUnits ??
-      const <PartnerServiceUnit>[];
+  List<PartnerServiceUnit> _partnerServiceUnits() {
+    final profile = ref.read(partnerProfileProvider).asData?.value;
+    return _effectiveServiceUnits(profile);
+  }
+
+  /// Older profile responses may expose only `service_type` while the units
+  /// endpoint is still warming up. Keep the partner navigation usable in that
+  /// short window instead of falling back to the generic parking menu.
+  List<PartnerServiceUnit> _effectiveServiceUnits(
+    PartnerProfileModel? profile,
+  ) {
+    if (profile == null) return const <PartnerServiceUnit>[];
+    if (profile.serviceUnits.isNotEmpty) return profile.serviceUnits;
+    final type = profile.serviceType;
+    if (type == null || type.isEmpty || type == 'affiliate') {
+      return const <PartnerServiceUnit>[];
+    }
+    return <PartnerServiceUnit>[
+      PartnerServiceUnit(
+        id: '',
+        serviceType: type,
+        name: profile.companyName ?? 'Serviço',
+        unitKind: 'matrix',
+        parentUnitId: null,
+        isActive: true,
+      ),
+    ];
+  }
 
   String? _primaryPartnerServiceType() {
     final units = _partnerServiceUnits();
@@ -330,8 +355,7 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
     final isGuide = auth.isTourGuide && !isAffiliate;
     final isOperator = auth.isOperator;
     final isAdmin = auth.role == 'super_admin';
-    final serviceUnits =
-        partnerProfile?.serviceUnits ?? const <PartnerServiceUnit>[];
+    final serviceUnits = _effectiveServiceUnits(partnerProfile);
     if (isGuide &&
         (_selectedArea == _MainArea.financial ||
             _selectedArea == _MainArea.reservations)) {
