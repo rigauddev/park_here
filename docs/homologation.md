@@ -50,6 +50,17 @@ flutter build web --release \
 docker compose --env-file .env.homolog -f compose.homolog.yml up -d --build
 ```
 
+No ambiente local com `docker-compose.yml`, a API FastAPI é exposta
+diretamente em `http://localhost:8000` (sem o prefixo `/api`). Portanto, use:
+
+```bash
+flutter run -d web-server --web-port 8080 \
+  --dart-define=API_URL=http://localhost:8000
+```
+
+O prefixo `/api` só deve ser usado quando o proxy (Caddy/Lightsail) estiver
+encaminhando `/api/*` para o container da API.
+
 O Caddy obtem e renova o certificado HTTPS. A API fica disponivel em `/api` e o MySQL nao e publicado externamente.
 
 Fotos de check-in e checkout ficam no volume Docker `inspection_photos`, em `/app/storage/inspection`. A API remove arquivos com mais de sete dias durante novos envios. Esse volume deve entrar no backup do VPS; o conteúdo não é exposto pelo Caddy.
