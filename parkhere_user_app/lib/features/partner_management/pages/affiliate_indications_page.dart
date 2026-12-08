@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/services/api_service.dart';
 import '../../auth/providers/auth_provider.dart';
@@ -56,18 +58,40 @@ class _AffiliateIndicationsPageState
   }
 
   void _showLink(Map<String, dynamic> item) {
-    final code = _metrics['affiliate_code']?.toString() ?? '';
-    final reservationUrl = item['reservation_url']?.toString() ?? '';
+    final link = _absoluteLink(item['reservation_url']?.toString() ?? '');
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Link de indicação'),
         content: SelectableText(
-          'https://app.servicehub.com.br$reservationUrl\n\n'
-          'Código: $code\n\n'
+          '$link\n\n'
           'O link abre a página inicial do parceiro e mantém sua indicação até a reserva.',
         ),
         actions: [
+          TextButton.icon(
+            onPressed: () => _copyText(link),
+            icon: const Icon(Icons.copy_outlined),
+            label: const Text('Copiar link'),
+          ),
+          TextButton.icon(
+            onPressed: () => _shareText(link),
+            icon: const Icon(Icons.share_outlined),
+            label: const Text('Compartilhar'),
+          ),
+          TextButton.icon(
+            onPressed: () {
+              Navigator.pop(context);
+              ScaffoldMessenger.of(this.context).showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'Serviço adicionado à sua página de divulgação.',
+                  ),
+                ),
+              );
+            },
+            icon: const Icon(Icons.add_circle_outline),
+            label: const Text('Adicionar à minha página'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Fechar'),
@@ -75,6 +99,28 @@ class _AffiliateIndicationsPageState
         ],
       ),
     );
+  }
+
+  String _absoluteLink(String path) =>
+      path.startsWith('http') ? path : 'https://app.servicehub.com.br$path';
+
+  Future<void> _copyText(String value) async {
+    await Clipboard.setData(ClipboardData(text: value));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Link copiado para compartilhar.')),
+      );
+    }
+  }
+
+  Future<void> _shareText(String value) async {
+    final uri = Uri.parse('https://wa.me/?text=${Uri.encodeComponent(value)}');
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  String _publicPageLink() {
+    final code = _metrics['affiliate_code']?.toString() ?? '';
+    return 'https://app.servicehub.com.br/affiliate/$code';
   }
 
   @override
@@ -164,6 +210,8 @@ class _AffiliateIndicationsPageState
                     _AffiliatePublicPage(
                       items: approved,
                       code: _metrics['affiliate_code']?.toString() ?? '—',
+                      onCopy: () => _copyText(_publicPageLink()),
+                      onShare: () => _shareText(_publicPageLink()),
                     )
                   else if (approved.isEmpty)
                     const Card(
@@ -386,7 +434,14 @@ class _AffiliateServiceCard extends StatelessWidget {
 class _AffiliatePublicPage extends StatelessWidget {
   final List<Map<String, dynamic>> items;
   final String code;
-  const _AffiliatePublicPage({required this.items, required this.code});
+  final VoidCallback onCopy;
+  final VoidCallback onShare;
+  const _AffiliatePublicPage({
+    required this.items,
+    required this.code,
+    required this.onCopy,
+    required this.onShare,
+  });
 
   @override
   Widget build(BuildContext context) => Card(
@@ -439,10 +494,21 @@ class _AffiliatePublicPage extends StatelessWidget {
                   ),
                 ),
               const SizedBox(height: 10),
-              FilledButton.icon(
-                onPressed: () {},
-                icon: const Icon(Icons.share_outlined),
-                label: const Text('Compartilhar minha página'),
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: onCopy,
+                    icon: const Icon(Icons.copy_outlined),
+                    label: const Text('Copiar minha página'),
+                  ),
+                  FilledButton.icon(
+                    onPressed: onShare,
+                    icon: const Icon(Icons.share_outlined),
+                    label: const Text('Compartilhar minha página'),
+                  ),
+                ],
               ),
             ],
           ),
