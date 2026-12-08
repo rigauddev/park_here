@@ -47,6 +47,9 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
   final Map<String, Map<String, int>> _offerAvailability = {};
   Map<String, dynamic>? _selectedOffer;
 
+  /// Public customers see whether a date is bookable, not inventory counts.
+  bool get _isPublicCatalog => !widget.managementMode && !widget.salesMode;
+
   void _message(String text) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
@@ -135,20 +138,6 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
       _error = e.toString();
     }
     if (mounted) setState(() => _loading = false);
-  }
-
-  Future<Map<String, String>?> _lookupTourismCustomer(String cpf) async {
-    final token = _token;
-    if (token == null) return null;
-    final response = await _api.getAuthorizedMap(
-      '/tourism/customers/lookup?cpf=$cpf',
-      token,
-    );
-    final customer = response['customer'];
-    if (response['found'] != true || customer is! Map) return null;
-    return customer.map(
-      (key, value) => MapEntry(key.toString(), value?.toString() ?? ''),
-    );
   }
 
   Future<void> _loadCalendarAvailability() async {
@@ -256,7 +245,9 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                 ),
                 if (available != null)
                   Text(
-                    available > 0 ? 'Disp. ($available)' : 'Lotado',
+                    _isPublicCatalog
+                        ? (available > 0 ? 'Disponível' : 'Indisponível')
+                        : (available > 0 ? 'Disp. ($available)' : 'Lotado'),
                     style: TextStyle(
                       fontSize: 9,
                       color: selected
@@ -318,7 +309,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
               ),
-            if (!widget.salesMode && _selectedDate != null)
+            if (!widget.salesMode && !_isPublicCatalog && _selectedDate != null)
               Wrap(
                 spacing: 6,
                 runSpacing: 4,
@@ -1103,340 +1094,364 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Novo passeio'),
-        content: SingleChildScrollView(
-          child: Column(
-            children: [
-              TextField(
-                controller: name,
-                decoration: const InputDecoration(labelText: 'Nome do passeio'),
-              ),
-              TextField(
-                controller: description,
-                maxLines: 2,
-                decoration: const InputDecoration(labelText: 'Descrição'),
-              ),
-              ValueListenableBuilder<String>(
-                valueListenable: selectedType,
-                builder: (context, value, _) => Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: value,
-                        decoration: const InputDecoration(
-                          labelText: 'Tipo de passeio',
-                        ),
-                        items: [
-                          for (final item in offerTypes)
-                            DropdownMenuItem(value: item, child: Text(item)),
-                        ],
-                        onChanged: (next) => selectedType.value = next ?? value,
-                      ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: SingleChildScrollView(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: name,
+                    decoration: const InputDecoration(
+                      labelText: 'Nome do passeio',
                     ),
-                    IconButton(
-                      tooltip: 'Adicionar tipo de passeio',
-                      icon: const Icon(Icons.add_circle_outline),
-                      onPressed: () async {
-                        final controller = TextEditingController();
-                        final added = await showDialog<String>(
-                          context: context,
-                          builder: (dialogContext) => AlertDialog(
-                            title: const Text('Novo tipo de passeio'),
-                            content: TextField(
-                              controller: controller,
-                              autofocus: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Nome',
-                              ),
-                            ),
-                            actions: [
-                              TextButton(
-                                onPressed: () => Navigator.pop(dialogContext),
-                                child: const Text('Cancelar'),
-                              ),
-                              FilledButton(
-                                onPressed: () => Navigator.pop(
-                                  dialogContext,
-                                  controller.text.trim(),
-                                ),
-                                child: const Text('Adicionar'),
-                              ),
-                            ],
-                          ),
-                        );
-                        if (added != null &&
-                            added.isNotEmpty &&
-                            !offerTypes.contains(added)) {
-                          offerTypes.add(added);
-                          selectedType.value = added;
-                        }
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              TextField(
-                controller: price,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Valor do passeio (opcional)',
-                ),
-              ),
-              ValueListenableBuilder<String>(
-                valueListenable: providerType,
-                builder: (context, selectedProvider, _) => Column(
-                  children: [
-                    DropdownButtonFormField<String>(
-                      value: selectedProvider,
-                      decoration: const InputDecoration(
-                        labelText: 'Execução do passeio',
-                      ),
-                      items: const [
-                        DropdownMenuItem(
-                          value: 'own',
-                          child: Text('Passeio próprio'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'partner',
-                          child: Text('Passeio de parceiro'),
-                        ),
-                      ],
-                      onChanged: (value) => providerType.value = value ?? 'own',
-                    ),
-                    TextField(
-                      controller: agencyCommission,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Comissão da agência por pessoa',
-                        prefixText: 'R\$ ',
-                        helperText:
-                            'O restante do valor fica com o executor parceiro.',
-                      ),
-                    ),
-                    if (selectedProvider == 'partner') ...[
-                      TextField(
-                        controller: providerName,
-                        decoration: const InputDecoration(
-                          labelText: 'Parceiro executor',
-                        ),
-                      ),
-                      TextField(
-                        controller: partnerCost,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Custo do parceiro por pessoa',
-                          prefixText: 'R\$ ',
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              TextField(
-                controller: duration,
-                decoration: const InputDecoration(
-                  labelText: 'Duração / embarque (HH:MM)',
-                  hintText: '00:30',
-                ),
-              ),
-              ValueListenableBuilder<String>(
-                valueListenable: selectedType,
-                builder: (context, type, _) => Column(
-                  children: [
-                    if (type == 'Passagem')
-                      TextField(
-                        controller: passagePrice,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Valor da passagem (opcional)',
-                          prefixText: 'R\$ ',
-                        ),
-                      ),
-                    if (type == 'Transfer')
-                      TextField(
-                        controller: transferPrice,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Valor do transfer (opcional)',
-                          prefixText: 'R\$ ',
-                        ),
-                      ),
-                    if (type == 'Atração')
-                      TextField(
-                        controller: attractionPrice,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Valor da atração (opcional)',
-                          prefixText: 'R\$ ',
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              if (_fleet.isEmpty)
-                TextField(
-                  controller: capacity,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Vagas por dia',
-                    helperText: 'Para passeios sem transporte cadastrado.',
                   ),
-                ),
-              if (_fleet.isNotEmpty)
-                StatefulBuilder(
-                  builder: (context, setLocalState) => Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const SizedBox(height: 8),
-                      const Text('Transportes autorizados para o passeio'),
-                      const Text(
-                        'Selecione os veículos próprios e/ou de parceiros que podem operar esta oferta.',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                      ..._fleet.map((item) {
-                        final id = item['id']?.toString() ?? '';
-                        final origin = item['ownership_type'] == 'partner'
-                            ? 'Parceiro: ${item['partner_name'] ?? 'não informado'}'
-                            : 'Próprio';
-                        return CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
-                          value: fleetIds.contains(id),
-                          title: Text(item['name']?.toString() ?? 'Veículo'),
-                          subtitle: Text(
-                            '$origin · ${item['passenger_capacity'] ?? 0} passageiros',
-                          ),
-                          onChanged: (checked) => setLocalState(() {
-                            if (checked ?? false) {
-                              fleetIds.add(id);
-                            } else {
-                              fleetIds.remove(id);
-                            }
-                            final total = _fleet
-                                .where(
-                                  (fleet) => fleetIds.contains(
-                                    fleet['id']?.toString(),
-                                  ),
-                                )
-                                .fold<int>(
-                                  0,
-                                  (sum, fleet) =>
-                                      sum +
-                                      ((fleet['passenger_capacity'] as num?)
-                                              ?.toInt() ??
-                                          0),
-                                );
-                            capacity.text = '${total > 0 ? total : 1}';
-                          }),
-                        );
-                      }),
-                      if (fleetIds.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 6),
-                          child: Text(
-                            'Vagas disponíveis por dia: ${capacity.text}',
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                      if (fleetIds.isEmpty)
-                        TextField(
-                          controller: capacity,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Vagas por dia',
-                            helperText:
-                                'Informe a capacidade quando o passeio não usar transporte.',
-                          ),
-                        ),
-                    ],
+                  TextField(
+                    controller: description,
+                    maxLines: 2,
+                    decoration: const InputDecoration(labelText: 'Descrição'),
                   ),
-                ),
-              TextField(
-                controller: fuel,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Combustível estimado por passeio (L)',
-                ),
-              ),
-              TextField(
-                controller: crew,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Tripulação necessária',
-                ),
-              ),
-              StatefulBuilder(
-                builder: (context, setItineraryState) => Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  ValueListenableBuilder<String>(
+                    valueListenable: selectedType,
+                    builder: (context, value, _) => Row(
                       children: [
-                        const Text(
-                          'Itinerário',
-                          style: TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        TextButton.icon(
-                          onPressed: () => setItineraryState(
-                            () => itineraryRows.add({
-                              'name': TextEditingController(),
-                              'address': TextEditingController(),
-                              'minutes': TextEditingController(text: '0'),
-                            }),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            initialValue: value,
+                            decoration: const InputDecoration(
+                              labelText: 'Tipo de passeio',
+                            ),
+                            items: [
+                              for (final item in offerTypes)
+                                DropdownMenuItem(
+                                  value: item,
+                                  child: Text(item),
+                                ),
+                            ],
+                            onChanged: (next) =>
+                                selectedType.value = next ?? value,
                           ),
-                          icon: const Icon(Icons.add),
-                          label: const Text('Adicionar ponto'),
                         ),
-                      ],
-                    ),
-                    if (itineraryRows.isEmpty)
-                      const Text(
-                        'Adicione os pontos turísticos e endereços do roteiro.',
-                      ),
-                    for (var index = 0; index < itineraryRows.length; index++)
-                      Card(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        child: Padding(
-                          padding: const EdgeInsets.all(8),
-                          child: Column(
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: TextField(
-                                      controller: itineraryRows[index]['name'],
-                                      decoration: InputDecoration(
-                                        labelText: 'Ponto ${index + 1}',
-                                      ),
-                                    ),
+                        IconButton(
+                          tooltip: 'Adicionar tipo de passeio',
+                          icon: const Icon(Icons.add_circle_outline),
+                          onPressed: () async {
+                            final controller = TextEditingController();
+                            final added = await showDialog<String>(
+                              context: context,
+                              builder: (dialogContext) => AlertDialog(
+                                title: const Text('Novo tipo de passeio'),
+                                content: TextField(
+                                  controller: controller,
+                                  autofocus: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Nome',
                                   ),
-                                  IconButton(
-                                    onPressed: () => setItineraryState(
-                                      () => itineraryRows.removeAt(index),
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () =>
+                                        Navigator.pop(dialogContext),
+                                    child: const Text('Cancelar'),
+                                  ),
+                                  FilledButton(
+                                    onPressed: () => Navigator.pop(
+                                      dialogContext,
+                                      controller.text.trim(),
                                     ),
-                                    icon: const Icon(Icons.delete_outline),
+                                    child: const Text('Adicionar'),
                                   ),
                                 ],
                               ),
-                              TextField(
-                                controller: itineraryRows[index]['address'],
-                                decoration: const InputDecoration(
-                                  labelText: 'Endereço do ponto turístico',
-                                ),
-                              ),
-                              TextField(
-                                controller: itineraryRows[index]['minutes'],
-                                decoration: const InputDecoration(
-                                  labelText: 'Tempo desde o início (HH:MM)',
-                                  hintText: '00:30',
-                                ),
-                              ),
-                            ],
+                            );
+                            if (added != null &&
+                                added.isNotEmpty &&
+                                !offerTypes.contains(added)) {
+                              offerTypes.add(added);
+                              selectedType.value = added;
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                  TextField(
+                    controller: price,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Valor do passeio (opcional)',
+                    ),
+                  ),
+                  ValueListenableBuilder<String>(
+                    valueListenable: providerType,
+                    builder: (context, selectedProvider, _) => Column(
+                      children: [
+                        DropdownButtonFormField<String>(
+                          value: selectedProvider,
+                          decoration: const InputDecoration(
+                            labelText: 'Execução do passeio',
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                              value: 'own',
+                              child: Text('Passeio próprio'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'partner',
+                              child: Text('Passeio de parceiro'),
+                            ),
+                          ],
+                          onChanged: (value) =>
+                              providerType.value = value ?? 'own',
+                        ),
+                        TextField(
+                          controller: agencyCommission,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Comissão da agência por pessoa',
+                            prefixText: 'R\$ ',
+                            helperText:
+                                'O restante do valor fica com o executor parceiro.',
                           ),
                         ),
+                        if (selectedProvider == 'partner') ...[
+                          TextField(
+                            controller: providerName,
+                            decoration: const InputDecoration(
+                              labelText: 'Parceiro executor',
+                            ),
+                          ),
+                          TextField(
+                            controller: partnerCost,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Custo do parceiro por pessoa',
+                              prefixText: 'R\$ ',
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  TextField(
+                    controller: duration,
+                    decoration: const InputDecoration(
+                      labelText: 'Duração / embarque (HH:MM)',
+                      hintText: '00:30',
+                    ),
+                  ),
+                  ValueListenableBuilder<String>(
+                    valueListenable: selectedType,
+                    builder: (context, type, _) => Column(
+                      children: [
+                        if (type == 'Passagem')
+                          TextField(
+                            controller: passagePrice,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Valor da passagem (opcional)',
+                              prefixText: 'R\$ ',
+                            ),
+                          ),
+                        if (type == 'Transfer')
+                          TextField(
+                            controller: transferPrice,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Valor do transfer (opcional)',
+                              prefixText: 'R\$ ',
+                            ),
+                          ),
+                        if (type == 'Atração')
+                          TextField(
+                            controller: attractionPrice,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Valor da atração (opcional)',
+                              prefixText: 'R\$ ',
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (_fleet.isEmpty)
+                    TextField(
+                      controller: capacity,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Vagas por dia',
+                        helperText: 'Para passeios sem transporte cadastrado.',
                       ),
-                  ],
-                ),
+                    ),
+                  if (_fleet.isNotEmpty)
+                    StatefulBuilder(
+                      builder: (context, setLocalState) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SizedBox(height: 8),
+                          const Text('Transportes autorizados para o passeio'),
+                          const Text(
+                            'Selecione os veículos próprios e/ou de parceiros que podem operar esta oferta.',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                          ..._fleet.map((item) {
+                            final id = item['id']?.toString() ?? '';
+                            final origin = item['ownership_type'] == 'partner'
+                                ? 'Parceiro: ${item['partner_name'] ?? 'não informado'}'
+                                : 'Próprio';
+                            return CheckboxListTile(
+                              contentPadding: EdgeInsets.zero,
+                              value: fleetIds.contains(id),
+                              title: Text(
+                                item['name']?.toString() ?? 'Veículo',
+                              ),
+                              subtitle: Text(
+                                '$origin · ${item['passenger_capacity'] ?? 0} passageiros',
+                              ),
+                              onChanged: (checked) => setLocalState(() {
+                                if (checked ?? false) {
+                                  fleetIds.add(id);
+                                } else {
+                                  fleetIds.remove(id);
+                                }
+                                final total = _fleet
+                                    .where(
+                                      (fleet) => fleetIds.contains(
+                                        fleet['id']?.toString(),
+                                      ),
+                                    )
+                                    .fold<int>(
+                                      0,
+                                      (sum, fleet) =>
+                                          sum +
+                                          ((fleet['passenger_capacity'] as num?)
+                                                  ?.toInt() ??
+                                              0),
+                                    );
+                                capacity.text = '${total > 0 ? total : 1}';
+                              }),
+                            );
+                          }),
+                          if (fleetIds.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              child: Text(
+                                'Vagas disponíveis por dia: ${capacity.text}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          if (fleetIds.isEmpty)
+                            TextField(
+                              controller: capacity,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'Vagas por dia',
+                                helperText:
+                                    'Informe a capacidade quando o passeio não usar transporte.',
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  TextField(
+                    controller: fuel,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Combustível estimado por passeio (L)',
+                    ),
+                  ),
+                  TextField(
+                    controller: crew,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Tripulação necessária',
+                    ),
+                  ),
+                  StatefulBuilder(
+                    builder: (context, setItineraryState) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'Itinerário',
+                              style: TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            TextButton.icon(
+                              onPressed: () => setItineraryState(
+                                () => itineraryRows.add({
+                                  'name': TextEditingController(),
+                                  'address': TextEditingController(),
+                                  'minutes': TextEditingController(text: '0'),
+                                }),
+                              ),
+                              icon: const Icon(Icons.add),
+                              label: const Text('Adicionar ponto'),
+                            ),
+                          ],
+                        ),
+                        if (itineraryRows.isEmpty)
+                          const Text(
+                            'Adicione os pontos turísticos e endereços do roteiro.',
+                          ),
+                        for (
+                          var index = 0;
+                          index < itineraryRows.length;
+                          index++
+                        )
+                          Card(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            child: Padding(
+                              padding: const EdgeInsets.all(8),
+                              child: Column(
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: TextField(
+                                          controller:
+                                              itineraryRows[index]['name'],
+                                          decoration: InputDecoration(
+                                            labelText: 'Ponto ${index + 1}',
+                                          ),
+                                        ),
+                                      ),
+                                      IconButton(
+                                        onPressed: () => setItineraryState(
+                                          () => itineraryRows.removeAt(index),
+                                        ),
+                                        icon: const Icon(Icons.delete_outline),
+                                      ),
+                                    ],
+                                  ),
+                                  TextField(
+                                    controller: itineraryRows[index]['address'],
+                                    decoration: const InputDecoration(
+                                      labelText: 'Endereço do ponto turístico',
+                                    ),
+                                  ),
+                                  TextField(
+                                    controller: itineraryRows[index]['minutes'],
+                                    decoration: const InputDecoration(
+                                      labelText: 'Tempo desde o início (HH:MM)',
+                                      hintText: '00:30',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
         actions: [
@@ -1593,8 +1608,10 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                         fleetId = allowedFleet.isEmpty
                             ? null
                             : allowedFleet.first['id']?.toString();
-                        capacity.text =
-                            '${selectedOffer['capacity_per_day'] ?? 1}';
+                        final firstFleet = _fleetForOffer(selectedOffer);
+                        capacity.text = firstFleet.isNotEmpty
+                            ? '${firstFleet.first['passenger_capacity'] ?? selectedOffer['capacity_per_day'] ?? 1}'
+                            : '${selectedOffer['capacity_per_day'] ?? 1}';
                       }),
                     ),
                     if (selectableFleet.isNotEmpty)
@@ -1614,8 +1631,21 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                               ),
                             )
                             .toList(),
-                        onChanged: (value) =>
-                            setDialogState(() => fleetId = value),
+                        onChanged: (value) => setDialogState(() {
+                          fleetId = value;
+                          final selectedFleet = selectableFleet.firstWhere(
+                            (fleet) => fleet['id']?.toString() == value,
+                            orElse: () => <String, dynamic>{},
+                          );
+                          final passengerCapacity =
+                              selectedFleet['passenger_capacity'];
+                          if (passengerCapacity is num &&
+                              passengerCapacity > 0) {
+                            capacity.text = passengerCapacity
+                                .toInt()
+                                .toString();
+                          }
+                        }),
                       ),
                     if (operators.isNotEmpty)
                       DropdownButtonFormField<String>(
@@ -1678,7 +1708,9 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                       controller: capacity,
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(
-                        labelText: 'Lotação desta saída',
+                        labelText: 'Capacidade de passageiros',
+                        helperText:
+                            'Quantidade de passageiros do transporte; não inclui a tripulação.',
                       ),
                     ),
                     TextField(
@@ -1852,10 +1884,11 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                           ? 'Selecione uma data'
                           : _dayKey(_selectedDate!),
                     ),
-                    _InfoPill(
-                      icon: Icons.groups_outlined,
-                      text: 'Capacidade ${offer['capacity_per_day'] ?? 0}',
-                    ),
+                    if (!_isPublicCatalog && offer['capacity_per_day'] != null)
+                      _InfoPill(
+                        icon: Icons.groups_outlined,
+                        text: 'Capacidade ${offer['capacity_per_day']}',
+                      ),
                     _InfoPill(
                       icon: Icons.sell_outlined,
                       text: price == 0
@@ -1864,7 +1897,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                     ),
                   ],
                 ),
-                if (available != null) ...[
+                if (available != null && !_isPublicCatalog) ...[
                   const SizedBox(height: 12),
                   Chip(
                     avatar: Icon(
@@ -1883,45 +1916,16 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                   Text(offer['description'].toString()),
                 ],
                 const SizedBox(height: 14),
-                if (widget.salesMode && available != null)
-                  _PassengerSale(
-                    key: ValueKey((offer['id'], _dayKey(_selectedDate!))),
-                    available: available,
-                    // Operators can be opened from the operational route
-                    // with managementMode=false; salesMode is the staff
-                    // capability flag and must still enable CPF lookup.
-                    lookupCustomer: widget.salesMode
-                        ? _lookupTourismCustomer
-                        : null,
-                    submit: (passengers, affiliate, action) async {
-                      final result = await _api.postAuthorized(
-                        '/tourism/reservations',
-                        {
-                          'offer_id': offer['id'],
-                          'scheduled_date': DateTime(
-                            _selectedDate!.year,
-                            _selectedDate!.month,
-                            _selectedDate!.day,
-                            12,
-                          ).toIso8601String(),
-                          'party_size': passengers.length,
-                          'passengers': passengers,
-                          if (widget.managementMode &&
-                              passengers.isNotEmpty &&
-                              (passengers.first['cpf'] ?? '').isNotEmpty)
-                            'customer_cpf': passengers.first['cpf'],
-                          if (affiliate.isNotEmpty) 'affiliate_code': affiliate,
-                          'booking_mode': action,
-                        },
-                        _token!,
-                      );
-                      if (!mounted) return;
-                      final reservation = Map<String, dynamic>.from(
-                        result['reservation'] as Map,
-                      );
-                      await _openTourismPaymentDialog(reservation);
-                      if (mounted) await _load();
-                    },
+                if (widget.salesMode)
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: available == null || available <= 0
+                          ? null
+                          : () => _createReservation(offer, staff: true),
+                      icon: const Icon(Icons.add_circle_outline),
+                      label: const Text('Criar nova reserva'),
+                    ),
                   )
                 else
                   Wrap(
@@ -2398,7 +2402,15 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
               ],
             );
             final detail = _referenceOfferPanel(context);
-            if (constraints.maxWidth >= 900) {
+            // Keep the two-pane layout on wide desktop screens. When Flutter
+            // reports a hinge/fold obstruction, use a single scrollable
+            // column so no card crosses the physical hinge on foldables.
+            final hasFoldObstruction = MediaQuery.displayFeaturesOf(context)
+                .any(
+                  (feature) =>
+                      feature.bounds.width > 0 || feature.bounds.height > 0,
+                );
+            if (constraints.maxWidth >= 1100 && !hasFoldObstruction) {
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -2470,16 +2482,17 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                       ),
                   ],
                 ),
-                TextButton.icon(
-                  onPressed: () async {
-                    setState(() => _selectedOffer = offer);
-                    await _loadCalendarAvailability();
-                    if (mounted) setState(() {});
-                  },
-                  icon: const Icon(Icons.event_available_outlined, size: 18),
-                  label: const Text('Ver disponibilidade deste passeio'),
-                ),
-                if (selectedAvailable != null)
+                if (!_isPublicCatalog)
+                  TextButton.icon(
+                    onPressed: () async {
+                      setState(() => _selectedOffer = offer);
+                      await _loadCalendarAvailability();
+                      if (mounted) setState(() {});
+                    },
+                    icon: const Icon(Icons.event_available_outlined, size: 18),
+                    label: const Text('Ver disponibilidade deste passeio'),
+                  ),
+                if (selectedAvailable != null && !_isPublicCatalog)
                   Align(
                     alignment: Alignment.centerRight,
                     child: Chip(
@@ -2501,12 +2514,13 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                     child: Text(offer['description'].toString()),
                   ),
                 const SizedBox(height: 8),
-                Text('Capacidade: ${offer['capacity_per_day']} pessoas/dia'),
+                if (!_isPublicCatalog && offer['capacity_per_day'] != null)
+                  Text('Capacidade: ${offer['capacity_per_day']} pessoas/dia'),
                 if (offer['fleet_id'] != null)
                   Text(
                     'Frota: ${_fleet.firstWhere((v) => v['id'] == offer['fleet_id'], orElse: () => {'name': 'veículo vinculado'})['name']}',
                   ),
-                if (fuelLiters > 0)
+                if (!_isPublicCatalog && fuelLiters > 0)
                   Text(
                     'Combustível estimado: ${fuelLiters.toStringAsFixed(0)} L/passeio',
                   ),
@@ -2523,7 +2537,9 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                         : _openReservation(offer),
                     icon: const Icon(Icons.calendar_month),
                     label: Text(
-                      widget.managementMode ? 'Criar reserva' : 'Pré-reservar',
+                      widget.managementMode || widget.salesMode
+                          ? 'Criar reserva'
+                          : 'Reservar',
                     ),
                   ),
                 ),
@@ -2591,7 +2607,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
             bottom: TabBar(
               tabs: [
                 const Tab(text: 'Calendário de passeios'),
-                Tab(text: _isManager ? 'Relatórios' : 'Minhas vendas'),
+                Tab(text: _isManager ? 'Gestão de reservas' : 'Minhas vendas'),
               ],
             ),
           ),

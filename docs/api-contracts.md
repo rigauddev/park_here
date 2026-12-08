@@ -17,6 +17,16 @@ na reserva e na lista de passageiros para a operação do passeio.
 
 Este arquivo registra os payloads que o app Flutter espera do backend. Sempre que endpoint, schema ou campo mudar, atualizar aqui junto com o codigo.
 
+## Afiliados do parceiro
+
+`GET /partners/affiliates` é a visão do parceiro sobre seus vínculos de
+indicação, independente do módulo (`tourism_company`, `vehicle_rental`,
+`parking` ou futuros serviços). O retorno contém `items` com afiliado, código,
+serviço, comissão, status e reservas convertidas, além de `summary` com totais
+de vínculos, aprovados, pendentes, reservas confirmadas e comissões a pagar.
+Essa rota não concede acesso à operação de guia nem à área do afiliado; exige
+gestor/operador autenticado do mesmo tenant.
+
 ## Frota de locação
 
 `PATCH /rentals/vehicles/{vehicle_id}/status?status=maintenance|blocked|available`

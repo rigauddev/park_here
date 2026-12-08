@@ -39,6 +39,7 @@ import '../../features/partner_management/providers/partner_profile_provider.dar
 import '../../features/sports/pages/sports_field_operations_page.dart';
 import '../../features/tourism/pages/tourism_services_page.dart';
 import '../../features/tourism/pages/tourism_operations_page.dart';
+import '../../features/tourism/pages/tourism_reservations_management_page.dart';
 import '../../features/partner_management/models/partner_profile_model.dart';
 import '../../features/partner_management/pages/partner_feature_access_page.dart';
 import '../../features/partner_management/widgets/cash_session_dialog.dart';
@@ -248,7 +249,12 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       area == _MainArea.hr ||
       area == _MainArea.profile ||
       area == _MainArea.wallet ||
-      area == _MainArea.help;
+      area == _MainArea.help ||
+      // Reservation/operation workspaces are available to partner users
+      // whose profile does not require an opened shift (for example a
+      // tourism operator assigned to a dayless schedule).
+      area == _MainArea.tourismReservations ||
+      area == _MainArea.tourismManagement;
 
   List<PartnerServiceUnit> _partnerServiceUnits() =>
       ref.read(partnerProfileProvider).asData?.value.serviceUnits ??
@@ -656,6 +662,30 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       case _MainArea.reservations:
         if (isGuide) return const GuideDashboardPage();
         if (isPartner) {
+          // Turismo has a dedicated reservations workspace. When the partner
+          // has a single tourism unit, open it directly so the old generic
+          // calendar/unit picker is not shown first. Mixed-service partners
+          // keep the picker because the user must choose the module/unit.
+          final tourismUnits = (partnerProfile?.serviceUnits ?? const [])
+              .where(
+                (unit) =>
+                    unit.serviceType == 'tourism_company' ||
+                    unit.serviceType == 'tourism',
+              )
+              .toList(growable: false);
+          final profileIsTourism =
+              partnerProfile?.serviceType == 'tourism_company' ||
+              partnerProfile?.serviceType == 'tourism' ||
+              (partnerProfile?.serviceTypes ?? const <String>[]).contains(
+                'tourism_company',
+              );
+          if (profileIsTourism && tourismUnits.length <= 1) {
+            return TourismReservationsManagementPage(
+              initialUnitId: tourismUnits.isEmpty
+                  ? null
+                  : tourismUnits.single.id,
+            );
+          }
           return const PartnerManagementHomePage(
             mode: PartnerServiceHubMode.reservations,
           );
@@ -739,7 +769,16 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       case _MainArea.tourismManagement:
         return const TourismOperationsPage();
       case _MainArea.tourismReservations:
-        return const TourismServicesPage(managementMode: true, salesMode: true);
+        final tourismUnit = (partnerProfile?.serviceUnits ?? const [])
+            .where(
+              (unit) =>
+                  unit.serviceType == 'tourism_company' ||
+                  unit.serviceType == 'tourism',
+            )
+            .firstOrNull;
+        return TourismReservationsManagementPage(
+          initialUnitId: tourismUnit?.id,
+        );
       case _MainArea.affiliateIndications:
         return const AffiliateIndicationsPage();
       case _MainArea.affiliateMarketplace:

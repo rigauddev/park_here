@@ -23,10 +23,35 @@ class PartnerOperatorsNotifier
     if (token == null) throw Exception('Sessao expirada. Entre novamente.');
 
     final data = await _api.getAuthorized('/partners/operators', token);
+    final managers = await _api.getAuthorized('/partners/managers', token);
     return [
       for (final item in data)
         PartnerOperatorModel.fromJson(item as Map<String, dynamic>),
+      for (final item in managers)
+        PartnerOperatorModel.fromJson(item as Map<String, dynamic>),
     ];
+  }
+
+  Future<void> createManager({
+    required String name,
+    required String email,
+    required String phone,
+    String? cpf,
+    required String password,
+    required bool acceptedTerms,
+  }) async {
+    final token = ref.read(authProvider).accessToken;
+    if (token == null) throw Exception('Sessao expirada. Entre novamente.');
+    await _api.postAuthorized('/partners/managers', {
+      'name': name,
+      'email': email,
+      'phone': phone,
+      if (cpf != null && cpf.trim().isNotEmpty) 'cpf': cpf.trim(),
+      'password': password,
+      'accepted_terms': acceptedTerms,
+    }, token);
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(fetch);
   }
 
   Future<void> createOperator({

@@ -14,6 +14,7 @@ import 'parking_dashboard_page.dart';
 import 'guide_affiliations_page.dart';
 import 'guide_dashboard_page.dart';
 import 'guide_requests_page.dart';
+import 'partner_affiliates_page.dart';
 import 'guide_services_page.dart';
 import 'partner_cash_report_page.dart';
 import 'partner_feature_access_page.dart';
@@ -25,6 +26,8 @@ import '../../rental/pages/rental_reservations_page.dart';
 import '../../sports/pages/sports_field_operations_page.dart';
 import '../../tourism/pages/tourism_operations_page.dart';
 import '../../tourism/pages/tourism_services_page.dart';
+import '../../tourism/pages/tourism_offers_management_page.dart';
+import '../../tourism/pages/tourism_reservations_management_page.dart';
 import '../../car_wash/car_wash_services_page.dart';
 
 enum PartnerServiceHubMode { management, operations, reservations }
@@ -304,7 +307,7 @@ class _PartnerManagementBody extends StatelessWidget {
             icon: Icons.handshake_outlined,
             title: 'Solicitações de guias',
             description: 'Aprove afiliações e defina a comissão por indicação.',
-            onTap: () => _open(context, const GuideRequestsPage()),
+            onTap: () => _open(context, const PartnerAffiliatesPage()),
             featureKey: 'guide_affiliations',
           ),
           _ManagementAction(
@@ -401,8 +404,7 @@ class _PartnerManagementBody extends StatelessWidget {
             icon: Icons.tour_outlined,
             title: 'Gestão do serviço',
             description: 'Passeios, calendário, capacidade e valores.',
-            onTap: () =>
-                _open(context, const TourismServicesPage(managementMode: true)),
+            onTap: () => _open(context, const TourismOffersManagementPage()),
             featureKey: 'services_management',
           ),
           _ManagementAction(
@@ -410,7 +412,7 @@ class _PartnerManagementBody extends StatelessWidget {
             title: 'Reservas de passeios',
             description: 'Solicitações recebidas e confirmações pelo WhatsApp.',
             onTap: () =>
-                _open(context, const TourismServicesPage(managementMode: true)),
+                _open(context, const TourismReservationsManagementPage()),
             featureKey: 'parking_operations',
           ),
           _ManagementAction(
@@ -429,10 +431,9 @@ class _PartnerManagementBody extends StatelessWidget {
           ),
           _ManagementAction(
             icon: Icons.handshake_outlined,
-            title: 'Afiliados',
-            description: 'Configure indicações e comissões dos passeios.',
-            onTap: () =>
-                _open(context, const TourismServicesPage(managementMode: true)),
+            title: 'Afiliados e guias',
+            description: 'Aprove indicações e configure as comissões.',
+            onTap: () => _open(context, const PartnerAffiliatesPage()),
             featureKey: 'guide_affiliations',
           ),
         ];

@@ -152,23 +152,31 @@ class _PassengerSaleState extends State<_PassengerSale> {
           'Informe o CPF primeiro para localizar um cliente já cadastrado. Se não houver cadastro, preencha os dados para o pré-cadastro.',
         ),
         const SizedBox(height: 8),
-        Row(
-          children: [
-            const Expanded(child: Text('Número de participantes')),
-            IconButton(
-              onPressed: busy || passengers.length <= 1
-                  ? null
-                  : () => setState(passengers.removeLast),
-              icon: const Icon(Icons.remove),
+        if (passengers.length > 1)
+          Row(
+            children: [
+              const Expanded(child: Text('Número de participantes')),
+              IconButton(
+                onPressed: busy ? null : () => setState(passengers.removeLast),
+                icon: const Icon(Icons.remove),
+                tooltip: 'Remover passageiro',
+              ),
+              Text('${passengers.length}'),
+            ],
+          ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: busy || passengers.length >= widget.available
+                ? null
+                : () => setState(() => passengers.add({})),
+            icon: const Icon(Icons.person_add_alt_1_outlined),
+            label: Text(
+              passengers.length == 1
+                  ? 'Adicionar passageiro'
+                  : 'Adicionar outro passageiro',
             ),
-            Text('${passengers.length}'),
-            IconButton(
-              onPressed: busy || passengers.length >= widget.available
-                  ? null
-                  : () => setState(() => passengers.add({})),
-              icon: const Icon(Icons.add),
-            ),
-          ],
+          ),
         ),
         for (final (index, p) in passengers.indexed) ...[
           Text(

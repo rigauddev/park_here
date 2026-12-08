@@ -1456,6 +1456,91 @@ async def affiliate_dashboard(
     }
 
 
+@router.get('/affiliates')
+async def partner_affiliates(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return the affiliate relationships owned by the signed-in partner.
+
+    This is intentionally service-type agnostic.  A tourism, rental, parking
+    or future service unit uses the same partner workspace; guide-only data is
+    not mixed into this response.
+    """
+    if current_user.role not in {
+        UserRoleEnum.PARTNER_MANAGER,
+        UserRoleEnum.OPERATOR,
+        UserRoleEnum.SUPER_ADMIN,
+    }:
+        raise HTTPException(status_code=403, detail='Partner access required')
+
+    links = (await db.execute(
+        select(AffiliateServiceLink, User)
+        .join(User, User.id == AffiliateServiceLink.affiliate_user_id)
+        .where(
+            AffiliateServiceLink.partner_tenant_id == current_user.tenant_id,
+            AffiliateServiceLink.deleted_at.is_(None),
+        )
+        .order_by(AffiliateServiceLink.created_at.desc())
+    )).all()
+    rows = []
+    for link, affiliate in links:
+        name = 'Serviço parceiro'
+        if link.service_type == 'tourism_company':
+            unit = await db.get(TourismUnit, link.service_unit_id)
+            name = unit.name if unit else name
+        elif link.service_type == 'vehicle_rental':
+            company = await db.get(RentalCompany, link.service_unit_id)
+            name = company.name if company else name
+        elif link.service_type == 'parking':
+            parking = await db.get(Parking, link.service_unit_id)
+            name = parking.name if parking else name
+
+        code = affiliate.id
+        profile = await db.scalar(select(PartnerProfile).where(
+            PartnerProfile.tenant_id == affiliate.tenant_id,
+        ))
+        affiliate_code = profile.affiliate_code if profile else None
+        converted = 0
+        commission = 0.0
+        if affiliate_code:
+            converted = int(await db.scalar(select(func.count(TourismReservation.id)).where(
+                TourismReservation.affiliate_code == affiliate_code,
+                TourismReservation.payment_status == 'paid',
+            )) or 0)
+            commission = float(await db.scalar(select(func.coalesce(
+                func.sum(TourismReservation.affiliate_commission_amount), 0
+            )).where(
+                TourismReservation.affiliate_code == affiliate_code,
+                TourismReservation.payment_status == 'paid',
+            )) or 0)
+        rows.append({
+            'id': link.id,
+            'affiliate_name': affiliate.name,
+            'affiliate_email': affiliate.email,
+            'affiliate_code': affiliate_code,
+            'service_type': link.service_type,
+            'service_unit_id': link.service_unit_id,
+            'service_name': name,
+            'status': link.status,
+            'commission_type': link.commission_type,
+            'commission_value': float(link.commission_value or 0),
+            'converted_reservations': converted,
+            'commission_to_pay': round(commission, 2),
+            'created_at': link.created_at.isoformat() if link.created_at else None,
+        })
+    return {
+        'items': rows,
+        'summary': {
+            'total_affiliates': len({row['affiliate_code'] or row['affiliate_email'] for row in rows}),
+            'approved': sum(row['status'] == 'approved' for row in rows),
+            'pending': sum(row['status'] == 'pending' for row in rows),
+            'converted_reservations': sum(row['converted_reservations'] for row in rows),
+            'commission_to_pay': round(sum(row['commission_to_pay'] for row in rows), 2),
+        },
+    }
+
+
 @router.get('/guide/parkings')
 async def guide_parkings(
     city: str | None = Query(default=None, min_length=2),

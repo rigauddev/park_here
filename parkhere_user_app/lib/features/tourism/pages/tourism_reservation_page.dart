@@ -342,7 +342,7 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
                       ? 'Consulte as datas disponíveis'
                       : remaining == 0
                       ? 'Data lotada · lista de espera'
-                      : '$remaining vaga(s) disponível(is)',
+                      : 'Data disponível para reserva',
                 ),
                 trailing: TextButton(
                   onPressed: loading ? null : chooseDate,
@@ -360,7 +360,7 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
                         (item) => DropdownMenuItem(
                           value: item['id']?.toString(),
                           child: Text(
-                            '${DateTime.tryParse(item['departure_at']?.toString() ?? '')?.hour.toString().padLeft(2, '0') ?? '--'}:${DateTime.tryParse(item['departure_at']?.toString() ?? '')?.minute.toString().padLeft(2, '0') ?? '--'} · ${item['fleet_name'] ?? 'Transporte a definir'} · ${item['remaining']} vaga(s)',
+                            '${DateTime.tryParse(item['departure_at']?.toString() ?? '')?.hour.toString().padLeft(2, '0') ?? '--'}:${DateTime.tryParse(item['departure_at']?.toString() ?? '')?.minute.toString().padLeft(2, '0') ?? '--'} · ${item['fleet_name'] ?? 'Transporte a definir'}',
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
@@ -401,24 +401,33 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
                     '$peopleCount',
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
-                  IconButton(
-                    onPressed: remaining >= 0 && peopleCount >= remaining
-                        ? null
-                        : () => setState(() {
-                            peopleCount++;
-                            passengers.add([
-                              TextEditingController(),
-                              TextEditingController(),
-                              TextEditingController(),
-                              TextEditingController(),
-                              TextEditingController(),
-                            ]);
-                            lifeVestRequested.add(false);
-                            phoneCountryCodes.add('+55');
-                          }),
-                    icon: const Icon(Icons.add_circle_outline),
-                  ),
                 ],
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed:
+                      loading || remaining == 0 || peopleCount >= remaining
+                      ? null
+                      : () => setState(() {
+                          peopleCount++;
+                          passengers.add([
+                            TextEditingController(),
+                            TextEditingController(),
+                            TextEditingController(),
+                            TextEditingController(),
+                            TextEditingController(),
+                          ]);
+                          lifeVestRequested.add(false);
+                          phoneCountryCodes.add('+55');
+                        }),
+                  icon: const Icon(Icons.person_add_alt_1_outlined),
+                  label: Text(
+                    peopleCount == 1
+                        ? 'Adicionar passageiro'
+                        : 'Adicionar outro passageiro',
+                  ),
+                ),
               ),
               ...passengers.asMap().entries.map((entry) {
                 final fields = entry.value;

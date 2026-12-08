@@ -29,7 +29,9 @@ navegação do aplicativo.
 
 ## Regras de reserva
 
-1. O cliente vê somente datas e saídas que tenham vagas.
+1. O cliente vê somente datas e saídas que tenham vagas, sem a quantidade
+   numérica de vagas no catálogo público. A equipe interna vê os números para
+   planejar a operação.
 2. Uma saída tem veículo/embarcação, data, hora e capacidade própria; quatro
    barcos para o mesmo passeio são quatro saídas independentes.
 3. A quantidade selecionável é limitada ao saldo daquela saída. Ao acabar,
@@ -85,3 +87,22 @@ flowchart LR
 O operador não passa por aprovação da própria reserva e não precisa sair para
 encontrá-la novamente na lista. A confirmação definitiva depende do registro
 do pagamento simulado.
+
+## Entrada no painel do parceiro
+
+O item **Reservas** do menu principal abre diretamente esta jornada quando o
+parceiro possui uma única unidade turística. A tela reúne o calendário, os
+passeios/saídas do dia e o botão **Criar reserva**, que abre a reserva assistida.
+Quando o parceiro possui unidades de módulos diferentes, o seletor de unidade é
+mantido para evitar misturar turismo com outro serviço.
+
+## Cargos dos usuários do parceiro
+
+O cadastro de usuários do parceiro usa os cargos existentes no domínio:
+
+- **Gestor:** gerencia a unidade, configura passeios e acessa relatórios;
+- **Operador:** cria e acompanha reservas conforme as permissões atribuídas.
+
+O gestor pode criar até quatro usuários gestores. O cargo Operador continua com
+comissão, salário, permissões e regra de abertura de turno; esses campos não são
+exibidos para Gestor.

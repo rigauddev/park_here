@@ -155,7 +155,7 @@ class PartnerUsersPage extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Usuarios'),
+        title: const Text('Usuários do parceiro'),
         actions: [
           IconButton(
             tooltip: 'Regras e perfis',
@@ -175,7 +175,7 @@ class PartnerUsersPage extends ConsumerWidget {
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _openCreateOperator(context, ref),
         icon: const Icon(Icons.person_add_alt_1),
-        label: const Text('Operador'),
+        label: const Text('Adicionar usuário'),
       ),
       body: operators.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -190,7 +190,7 @@ class PartnerUsersPage extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
             children: [
               _LimitCard(
-                count: items.length,
+                count: items.where((item) => item.role == 'operator').length,
                 onRequest: () => _openPackageRequest(context, ref),
               ),
               const SizedBox(height: 14),
@@ -494,7 +494,7 @@ class _OperatorCard extends StatelessWidget {
         ),
         title: Text(operator.name),
         subtitle: Text(
-          '${operator.email}\n${operator.phone ?? "Sem telefone"}',
+          '${operator.role == 'partner_manager' ? 'Gestor' : 'Operador'} · ${operator.email}\n${operator.phone ?? "Sem telefone"}',
         ),
         isThreeLine: true,
         onTap: onConfigure,
@@ -929,6 +929,7 @@ class _CreateOperatorDialogState extends ConsumerState<_CreateOperatorDialog> {
   final selectedPermissions = <String>{..._operatorPermissionLabels.keys};
   bool acceptedTerms = false;
   bool requiresShift = true;
+  String cargo = 'operator';
   bool isSaving = false;
 
   @override
@@ -946,7 +947,7 @@ class _CreateOperatorDialogState extends ConsumerState<_CreateOperatorDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Novo operador'),
+      title: const Text('Novo usuário do parceiro'),
       content: SingleChildScrollView(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 460),
@@ -960,6 +961,27 @@ class _CreateOperatorDialogState extends ConsumerState<_CreateOperatorDialog> {
                   decoration: const InputDecoration(labelText: 'Nome'),
                   validator: (value) =>
                       FormValidators.required(value, field: 'Nome'),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: cargo,
+                  decoration: const InputDecoration(
+                    labelText: 'Cargo',
+                    helperText: 'Define o perfil de acesso do usuário.',
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'operator',
+                      child: Text('Operador'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'partner_manager',
+                      child: Text('Gestor'),
+                    ),
+                  ],
+                  onChanged: isSaving
+                      ? null
+                      : (value) => setState(() => cargo = value ?? 'operator'),
                 ),
                 const SizedBox(height: 10),
                 TextFormField(
@@ -994,63 +1016,68 @@ class _CreateOperatorDialogState extends ConsumerState<_CreateOperatorDialog> {
                   validator: FormValidators.password,
                 ),
                 const SizedBox(height: 10),
-                TextFormField(
-                  controller: commissionController,
-                  decoration: const InputDecoration(
-                    labelText: 'Comissão (%) — opcional',
-                    helperText: 'Valor usado no cálculo da folha do operador',
+                if (cargo == 'operator') ...[
+                  TextFormField(
+                    controller: commissionController,
+                    decoration: const InputDecoration(
+                      labelText: 'Comissão (%) — opcional',
+                      helperText: 'Valor usado no cálculo da folha do operador',
+                    ),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    validator: (value) {
+                      if (value == null || value.trim().isEmpty) return null;
+                      final parsed = double.tryParse(
+                        value.replaceAll(',', '.'),
+                      );
+                      return parsed == null || parsed < 0 || parsed > 100
+                          ? 'Informe um percentual entre 0 e 100'
+                          : null;
+                    },
                   ),
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: salaryController,
+                    decoration: const InputDecoration(
+                      labelText: 'Salário mensal (R\$) — opcional',
+                    ),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    validator: (value) {
+                      if (value == null || value.trim().isEmpty) return null;
+                      final parsed = double.tryParse(
+                        value.replaceAll(',', '.'),
+                      );
+                      return parsed == null || parsed < 0
+                          ? 'Informe um valor válido'
+                          : null;
+                    },
                   ),
-                  validator: (value) {
-                    if (value == null || value.trim().isEmpty) return null;
-                    final parsed = double.tryParse(value.replaceAll(',', '.'));
-                    return parsed == null || parsed < 0 || parsed > 100
-                        ? 'Informe um percentual entre 0 e 100'
-                        : null;
-                  },
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: salaryController,
-                  decoration: const InputDecoration(
-                    labelText: 'Salário mensal (R\$) — opcional',
+                  const SizedBox(height: 14),
+                  _PermissionMatrixWidget(
+                    selectedPermissions: selectedPermissions,
+                    enabled: !isSaving,
+                    onChanged: (newSet) => setState(() {
+                      selectedPermissions
+                        ..clear()
+                        ..addAll(newSet);
+                    }),
                   ),
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
+                  const SizedBox(height: 12),
+                  SwitchListTile(
+                    value: requiresShift,
+                    onChanged: isSaving
+                        ? null
+                        : (value) => setState(() => requiresShift = value),
+                    title: const Text('Exigir abertura de turno'),
+                    subtitle: const Text(
+                      'Desative para liberar as funções sem exigir escala ou caixa aberto.',
+                    ),
+                    contentPadding: EdgeInsets.zero,
                   ),
-                  validator: (value) {
-                    if (value == null || value.trim().isEmpty) return null;
-                    final parsed = double.tryParse(value.replaceAll(',', '.'));
-                    return parsed == null || parsed < 0
-                        ? 'Informe um valor válido'
-                        : null;
-                  },
-                ),
-                const SizedBox(height: 14),
-                _PermissionMatrixWidget(
-                  selectedPermissions: selectedPermissions,
-                  enabled: !isSaving,
-                  onChanged: (newSet) {
-                    setState(() {
-                      selectedPermissions.clear();
-                      selectedPermissions.addAll(newSet);
-                    });
-                  },
-                ),
-                const SizedBox(height: 12),
-                SwitchListTile(
-                  value: requiresShift,
-                  onChanged: isSaving
-                      ? null
-                      : (value) => setState(() => requiresShift = value),
-                  title: const Text('Exigir abertura de turno'),
-                  subtitle: const Text(
-                    'Desative para liberar as funções atribuídas sem exigir escala ou caixa aberto.',
-                  ),
-                  contentPadding: EdgeInsets.zero,
-                ),
+                ],
                 CheckboxListTile(
                   value: acceptedTerms,
                   onChanged: (value) =>
@@ -1091,40 +1118,48 @@ class _CreateOperatorDialogState extends ConsumerState<_CreateOperatorDialog> {
     if (!(formKey.currentState?.validate() ?? false)) return;
 
     if (!acceptedTerms) {
-      await _message('Aceite os termos para criar o operador.');
+      await _message('Aceite os termos para criar o usuário.');
       return;
     }
 
-    if (selectedPermissions.isEmpty) {
+    if (cargo == 'operator' && selectedPermissions.isEmpty) {
       await _message('Selecione ao menos uma permissao para o operador.');
       return;
     }
 
     setState(() => isSaving = true);
     try {
-      await ref
-          .read(partnerOperatorsProvider.notifier)
-          .createOperator(
-            name: nameController.text.trim(),
-            email: emailController.text.trim(),
-            phone: phoneController.text.trim(),
-            cpf: cpfController.text.trim(),
-            password: passwordController.text.trim(),
-            acceptedTerms: acceptedTerms,
-            permissions: selectedPermissions.toList()..sort(),
-            requiresShift: requiresShift,
-            commissionType: 'percentage',
-            commissionValue: commissionController.text.trim().isEmpty
-                ? null
-                : double.parse(
-                    commissionController.text.trim().replaceAll(',', '.'),
-                  ),
-            salaryAmount: salaryController.text.trim().isEmpty
-                ? null
-                : double.parse(
-                    salaryController.text.trim().replaceAll(',', '.'),
-                  ),
-          );
+      final notifier = ref.read(partnerOperatorsProvider.notifier);
+      if (cargo == 'partner_manager') {
+        await notifier.createManager(
+          name: nameController.text.trim(),
+          email: emailController.text.trim(),
+          phone: phoneController.text.trim(),
+          cpf: cpfController.text.trim(),
+          password: passwordController.text.trim(),
+          acceptedTerms: acceptedTerms,
+        );
+      } else {
+        await notifier.createOperator(
+          name: nameController.text.trim(),
+          email: emailController.text.trim(),
+          phone: phoneController.text.trim(),
+          cpf: cpfController.text.trim(),
+          password: passwordController.text.trim(),
+          acceptedTerms: acceptedTerms,
+          permissions: selectedPermissions.toList()..sort(),
+          requiresShift: requiresShift,
+          commissionType: 'percentage',
+          commissionValue: commissionController.text.trim().isEmpty
+              ? null
+              : double.parse(
+                  commissionController.text.trim().replaceAll(',', '.'),
+                ),
+          salaryAmount: salaryController.text.trim().isEmpty
+              ? null
+              : double.parse(salaryController.text.trim().replaceAll(',', '.')),
+        );
+      }
       if (!mounted) return;
       Navigator.pop(context);
     } catch (error) {
