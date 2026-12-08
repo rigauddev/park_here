@@ -1362,7 +1362,9 @@ class _WebMenu extends ConsumerWidget {
       groups.putIfAbsent(unit.serviceType, () => []).add(unit);
     }
     for (final entry in groups.entries) {
-      final label = entry.value.length == 1
+      final label = (entry.key == 'tourism_company' || entry.key == 'tourism')
+          ? 'Turismo'
+          : entry.value.length == 1
           ? entry.value.first.name
           : _operationalServiceLabel(entry.key);
       final items = <_MenuItem>[];
@@ -1761,7 +1763,9 @@ class _MobileDrawer extends StatelessWidget {
       groups.putIfAbsent(unit.serviceType, () => []).add(unit);
     }
     for (final entry in groups.entries) {
-      final label = entry.value.length == 1
+      final label = (entry.key == 'tourism_company' || entry.key == 'tourism')
+          ? 'Turismo'
+          : entry.value.length == 1
           ? entry.value.first.name
           : _operationalServiceLabel(entry.key);
       final items = <_MobileMenuItem>[];
