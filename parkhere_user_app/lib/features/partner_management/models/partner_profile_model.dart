@@ -51,7 +51,10 @@ class PartnerServiceUnit {
     'tour_guide' => 'Guia turístico',
     'affiliate' => 'Afiliado',
     'sports_field' => 'Campos esportivos',
-    'tourism_company' => 'Serviços turísticos',
+    // The drawer/category name is intentionally the same for agencies and
+    // guides: the partner unit remains `tourism_company` internally, while
+    // the user-facing service category is simply Turismo.
+    'tourism_company' => 'Turismo',
     _ => serviceType,
   };
 }
