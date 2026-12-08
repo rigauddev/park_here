@@ -51,6 +51,12 @@ class TourismOffer(BaseModel):
     provider_type = Column(String(20), nullable=False, default="own")
     provider_name = Column(String(160), nullable=True)
     agency_commission_per_person = Column(Float, nullable=False, default=0)
+    # Commission paid to the affiliate who originated a confirmed booking.
+    # It belongs to the offer (not to the approval request), so each tour can
+    # have its own commercial rule while the unit-level value remains a
+    # backwards-compatible default.
+    affiliate_commission_type = Column(String(20), nullable=False, default="percentage")
+    affiliate_commission_value = Column(Float, nullable=False, default=0)
     # Commercial breakdown used when an agency resells a partner offer. The
     # legacy ``price`` and commission fields remain compatible with existing
     # reservations; these snapshots make the cost/sale/margin explicit.

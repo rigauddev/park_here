@@ -1079,6 +1079,8 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
     final price = TextEditingController(text: '0');
     final providerName = TextEditingController();
     final agencyCommission = TextEditingController();
+    final affiliateCommission = TextEditingController(text: '0');
+    final affiliateType = ValueNotifier<String>('percentage');
     final partnerCost = TextEditingController();
     final passagePrice = TextEditingController();
     final transferPrice = TextEditingController();
@@ -1234,6 +1236,56 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                         ],
                       ],
                     ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Comissão do afiliado',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  ValueListenableBuilder<String>(
+                    valueListenable: affiliateType,
+                    builder: (context, type, _) => Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            initialValue: type,
+                            decoration: const InputDecoration(
+                              labelText: 'Tipo',
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                value: 'percentage',
+                                child: Text('Porcentagem'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'fixed',
+                                child: Text('Valor fixo'),
+                              ),
+                            ],
+                            onChanged: (value) =>
+                                affiliateType.value = value ?? type,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextField(
+                            controller: affiliateCommission,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: InputDecoration(
+                              labelText: type == 'fixed'
+                                  ? 'Valor (R\$)'
+                                  : 'Valor (%)',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Text(
+                    'Regra aplicada somente quando a indicação virar reserva.',
+                    style: TextStyle(fontSize: 12),
                   ),
                   TextField(
                     controller: duration,
@@ -1491,6 +1543,9 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
       'agency_commission_per_person': providerType.value == 'partner'
           ? double.tryParse(agencyCommission.text.replaceAll(',', '.'))
           : null,
+      'affiliate_commission_type': affiliateType.value,
+      'affiliate_commission_value':
+          double.tryParse(affiliateCommission.text.replaceAll(',', '.')) ?? 0,
       'partner_cost_per_person': providerType.value == 'partner'
           ? double.tryParse(partnerCost.text.replaceAll(',', '.'))
           : null,
@@ -2058,6 +2113,109 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
       'operator_commission_type': operatorType,
       'operator_commission_value':
           double.tryParse(operator.text.replaceAll(',', '.')) ?? 0,
+    }, _token!);
+    await _load();
+  }
+
+  Future<void> _configureService() async {
+    if (_token == null || _selected == null || !_isManager) return;
+    final unit = _selected!;
+    final name = TextEditingController(text: unit['name']?.toString() ?? '');
+    final responsible = TextEditingController(
+      text: unit['responsible_name']?.toString() ?? '',
+    );
+    final address = TextEditingController(
+      text: unit['address']?.toString() ?? '',
+    );
+    final city = TextEditingController(text: unit['city']?.toString() ?? '');
+    final phone = TextEditingController(
+      text: unit['whatsapp_phone']?.toString() ?? '',
+    );
+    final description = TextEditingController(
+      text: unit['description']?.toString() ?? '',
+    );
+    var accepts = unit['accepts_affiliates'] == true;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: const Text('Configurações do serviço turístico'),
+          content: SizedBox(
+            width: 560,
+            child: SingleChildScrollView(
+              child: Column(
+                children: [
+                  TextField(
+                    controller: name,
+                    decoration: const InputDecoration(
+                      labelText: 'Nome do serviço',
+                    ),
+                  ),
+                  TextField(
+                    controller: responsible,
+                    decoration: const InputDecoration(labelText: 'Responsável'),
+                  ),
+                  TextField(
+                    controller: address,
+                    decoration: const InputDecoration(labelText: 'Endereço'),
+                  ),
+                  TextField(
+                    controller: city,
+                    decoration: const InputDecoration(labelText: 'Cidade'),
+                  ),
+                  TextField(
+                    controller: phone,
+                    decoration: const InputDecoration(labelText: 'WhatsApp'),
+                  ),
+                  TextField(
+                    controller: description,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Descrição pública',
+                    ),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: accepts,
+                    onChanged: (value) => setState(() => accepts = value),
+                    title: const Text('Aceitar afiliados neste serviço'),
+                  ),
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Horário de funcionamento é mantido na configuração da unidade.',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Salvar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved != true || !mounted) return;
+    await _api.putAuthorized('/tourism/units/${unit['id']}', {
+      'name': name.text.trim(),
+      'responsible_name': responsible.text.trim().isEmpty
+          ? null
+          : responsible.text.trim(),
+      'address': address.text.trim().isEmpty ? null : address.text.trim(),
+      'city': city.text.trim().isEmpty ? null : city.text.trim(),
+      'whatsapp_phone': phone.text.trim().isEmpty ? null : phone.text.trim(),
+      'description': description.text.trim().isEmpty
+          ? null
+          : description.text.trim(),
+      'accepts_affiliates': accepts,
     }, _token!);
     await _load();
   }
@@ -2647,6 +2805,12 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
               onPressed: _configureCommissions,
               icon: const Icon(Icons.percent),
               tooltip: 'Comissões',
+            ),
+          if (widget.managementMode && _isManager)
+            IconButton(
+              onPressed: _configureService,
+              icon: const Icon(Icons.settings_outlined),
+              tooltip: 'Configurações do serviço',
             ),
           if (widget.managementMode && _isManager)
             IconButton(

@@ -1549,15 +1549,13 @@ async def partner_affiliates(
 @router.post('/affiliates/{link_id}/approve')
 async def approve_partner_affiliate(
     link_id: str,
-    data: AffiliateApprovalInput,
+    data: AffiliateApprovalInput | None = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """Approve a generic affiliate relationship for this partner tenant."""
     if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN}:
         raise HTTPException(status_code=403, detail='Only a partner manager can approve affiliates')
-    if data.commission_type == 'percentage' and data.commission_value > 100:
-        raise HTTPException(status_code=422, detail='Percentage commission cannot exceed 100')
     link = await db.scalar(select(AffiliateServiceLink).where(
         AffiliateServiceLink.id == link_id,
         AffiliateServiceLink.partner_tenant_id == current_user.tenant_id,
@@ -1566,8 +1564,9 @@ async def approve_partner_affiliate(
     if link is None:
         raise HTTPException(status_code=404, detail='Affiliate request not found')
     link.status = 'approved'
-    link.commission_type = data.commission_type
-    link.commission_value = str(data.commission_value)
+    # Commission is defined on each service/offer.  Keep the legacy columns
+    # untouched so old links remain readable, but never let approval override
+    # the commercial rule configured by the partner.
     await db.commit()
     return {
         'id': link.id,

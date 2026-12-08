@@ -27,6 +27,15 @@ de vínculos, aprovados, pendentes, reservas confirmadas e comissões a pagar.
 Essa rota não concede acesso à operação de guia nem à área do afiliado; exige
 gestor/operador autenticado do mesmo tenant.
 
+`POST /partners/affiliates/{link_id}/approve` somente aceita o vínculo. A
+comissão não é definida na aprovação: ela é configurada pelo gestor no
+serviço/oferta (por exemplo, `affiliate_commission_type` e
+`affiliate_commission_value` no `POST /tourism/offers`) e acompanha cada
+reserva convertida. O body da aprovação é opcional para compatibilidade.
+
+`TourismOffer` retorna esses dois campos no payload. Ofertas antigas sem valor
+por oferta usam a comissão padrão da unidade até serem editadas.
+
 ## Frota de locação
 
 `PATCH /rentals/vehicles/{vehicle_id}/status?status=maintenance|blocked|available`

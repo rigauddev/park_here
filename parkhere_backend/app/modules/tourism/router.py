@@ -67,6 +67,20 @@ class UnitCreate(BaseModel):
     allow_operator_unpaid_confirmation: bool = False
 
 
+class UnitUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=160)
+    responsible_name: str | None = Field(default=None, max_length=160)
+    address: str | None = Field(default=None, max_length=240)
+    city: str | None = Field(default=None, max_length=120)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    whatsapp_phone: str | None = None
+    logo_url: str | None = None
+    description: str | None = None
+    operating_hours: dict | None = None
+    accepts_affiliates: bool | None = None
+
+
 class OfferCreate(BaseModel):
     unit_id: str
     name: str = Field(min_length=2, max_length=160)
@@ -76,6 +90,8 @@ class OfferCreate(BaseModel):
     provider_type: str = Field(default="own", pattern=r"^(own|partner)$")
     provider_name: str | None = Field(default=None, max_length=160)
     agency_commission_per_person: float | None = Field(default=None, ge=0)
+    affiliate_commission_type: str = Field(default="percentage", pattern=r"^(percentage|fixed)$")
+    affiliate_commission_value: float = Field(default=0, ge=0)
     partner_cost_per_person: float | None = Field(default=None, ge=0)
     passage_price: float | None = Field(default=None, ge=0)
     transfer_price: float | None = Field(default=None, ge=0)
@@ -297,6 +313,8 @@ def _offer_payload(row: TourismOffer) -> dict:
             "description": row.description, "price": row.price,
             "provider_type": row.provider_type or "own", "provider_name": row.provider_name,
             "agency_commission_per_person": row.agency_commission_per_person or 0,
+            "affiliate_commission_type": row.affiliate_commission_type or "percentage",
+            "affiliate_commission_value": row.affiliate_commission_value or 0,
             "partner_cost_per_person": row.partner_cost_per_person,
             "passage_price": row.passage_price,
             "transfer_price": row.transfer_price,
@@ -424,8 +442,15 @@ def _reservation_commissions(
     """
     provider_amount, agency_amount = _reservation_split(offer, amount, party_size)
     commission_base = agency_amount
+    affiliate_type = offer.affiliate_commission_type or unit.affiliate_commission_type
+    affiliate_value = offer.affiliate_commission_value
+    # Existing offers created before per-offer commissions were introduced
+    # keep using the unit default until the manager edits them.
+    if not affiliate_value:
+        affiliate_type = unit.affiliate_commission_type
+        affiliate_value = unit.affiliate_commission_value
     affiliate_amount = (
-        _commission_for_base(unit.affiliate_commission_type, unit.affiliate_commission_value, commission_base)
+        _commission_for_base(affiliate_type, affiliate_value, commission_base)
         if affiliate_code else 0.0
     )
     operator_amount = (
@@ -791,6 +816,26 @@ async def configure_commissions(
     return _unit_payload(unit)
 
 
+@router.put("/units/{unit_id}")
+async def update_unit(
+    unit_id: str,
+    data: UnitUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Update the common service settings shared by every tourism unit."""
+    unit = await _unit_for_user(db, unit_id, current_user)
+    if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN}:
+        raise HTTPException(status_code=403, detail="Somente o gestor pode editar o serviço")
+    for key, value in data.model_dump(exclude_unset=True).items():
+        if key == "operating_hours":
+            value = json.dumps(value or {})
+        setattr(unit, key, value)
+    await db.commit()
+    await db.refresh(unit)
+    return _unit_payload(unit)
+
+
 @router.put("/units/{unit_id}/reservation-policy")
 async def configure_reservation_policy(
     unit_id: str,
@@ -962,6 +1007,8 @@ async def create_offer(data: OfferCreate, db: AsyncSession = Depends(get_db), cu
         raise HTTPException(status_code=403, detail="Somente o gestor pode cadastrar passeios")
     if data.reservation_fee_mode == "percentage" and data.reservation_fee_value > 100:
         raise HTTPException(status_code=422, detail="A taxa percentual não pode exceder 100%")
+    if data.affiliate_commission_type == "percentage" and data.affiliate_commission_value > 100:
+        raise HTTPException(status_code=422, detail="A comissão percentual do afiliado não pode exceder 100%")
     provider_name = (data.provider_name or "").strip() or None
     if data.provider_type == "partner" and not provider_name:
         raise HTTPException(status_code=422, detail="Informe o parceiro que executará o passeio")
@@ -1013,6 +1060,8 @@ async def create_offer(data: OfferCreate, db: AsyncSession = Depends(get_db), cu
     row = TourismOffer(unit_id=unit.id, name=data.name.strip(), offer_type=data.offer_type.strip(), description=data.description,
                        price=data.price, provider_type=data.provider_type, provider_name=provider_name,
                        agency_commission_per_person=agency_commission,
+                       affiliate_commission_type=data.affiliate_commission_type,
+                       affiliate_commission_value=data.affiliate_commission_value,
                        partner_cost_per_person=data.partner_cost_per_person,
                        passage_price=data.passage_price,
                        transfer_price=data.transfer_price,
@@ -1071,6 +1120,8 @@ async def clone_offer(
         provider_type=source.provider_type,
         provider_name=source.provider_name,
         agency_commission_per_person=source.agency_commission_per_person,
+        affiliate_commission_type=source.affiliate_commission_type,
+        affiliate_commission_value=source.affiliate_commission_value,
         partner_cost_per_person=source.partner_cost_per_person,
         passage_price=source.passage_price,
         transfer_price=source.transfer_price,

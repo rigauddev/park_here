@@ -295,65 +295,33 @@ class _PartnerAffiliatesPageState extends ConsumerState<PartnerAffiliatesPage>
   }
 
   Future<void> _approve(Map<String, dynamic> item) async {
-    final value = TextEditingController(text: '1');
-    var type = 'percentage';
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Aceitar afiliado'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<String>(
-                initialValue: type,
-                items: const [
-                  DropdownMenuItem(
-                    value: 'percentage',
-                    child: Text('Percentual (%)'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'fixed',
-                    child: Text('Valor fixo (R\$)'),
-                  ),
-                ],
-                onChanged: (value) =>
-                    setDialogState(() => type = value ?? type),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: value,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: const InputDecoration(
-                  labelText: 'Comissão',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Aceitar'),
-            ),
-          ],
+      builder: (context) => AlertDialog(
+        title: const Text('Aceitar afiliado'),
+        content: const Text(
+          'A comissão não é definida nesta aprovação. Ela vem da configuração de cada serviço divulgado.',
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Aceitar'),
+          ),
+        ],
       ),
     );
     if (confirmed != true || !mounted) return;
     final token = ref.read(authProvider).accessToken;
-    final amount = double.tryParse(value.text.replaceAll(',', '.'));
-    if (token == null || amount == null || amount < 0) return;
-    await _api.postAuthorized('/partners/affiliates/${item['id']}/approve', {
-      'commission_type': type,
-      'commission_value': amount,
-    }, token);
+    if (token == null) return;
+    await _api.postAuthorized(
+      '/partners/affiliates/${item['id']}/approve',
+      {},
+      token,
+    );
     await _load();
   }
 
