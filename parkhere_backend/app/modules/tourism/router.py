@@ -18,6 +18,7 @@ from app.modules.users.models.user_model import User
 from app.modules.users.models.user_model_role_enum import UserRoleEnum
 from app.modules.users.customer_onboarding_service import CustomerOnboardingService
 from app.modules.partners.models import PartnerProfile
+from app.modules.partners.affiliate_models import AffiliateServiceLink
 from app.modules.partners.operator_service_assignment_models import OperatorServiceAssignment
 from .models import (
     TourismDeparture,
@@ -184,6 +185,7 @@ class ReservationCreate(BaseModel):
     payment_method: str = Field(default="pix", pattern=r"^(pix|credit_card|debit_card|in_person)$")
     passengers: list[dict] = Field(default_factory=list, max_length=100)
     affiliate_code: str | None = Field(default=None, max_length=40)
+    ref_link: str | None = Field(default=None, max_length=36)
     promotion_code: str | None = Field(default=None, max_length=40)
 
 
@@ -603,6 +605,7 @@ def _reservation_payload(
             "reservation_number": row.reservation_number or row.id[:8].upper(),
             "fleet_id": row.fleet_id, "fuel_liters_used": row.fuel_liters_used,
             "affiliate_code": row.affiliate_code,
+            "affiliate_link_id": row.affiliate_link_id,
             "affiliate_commission_amount": row.affiliate_commission_amount,
             "operator_commission_amount": row.operator_commission_amount,
             "provider_payout_amount": row.provider_payout_amount,
@@ -901,7 +904,16 @@ async def affiliate_link(
     code = affiliate_code.strip().upper()
     if affiliate_profile.affiliate_code and code != affiliate_profile.affiliate_code:
         raise HTTPException(status_code=403, detail="Código de indicação não pertence ao afiliado")
-    link = f"https://app.servicehub.test/tourism/{row.id}?affiliate={urllib.parse.quote(code)}"
+    referral = await db.scalar(select(AffiliateServiceLink).where(
+        AffiliateServiceLink.service_type == "tourism_company",
+        AffiliateServiceLink.service_unit_id == row.unit_id,
+        AffiliateServiceLink.partner_tenant_id == unit.tenant_id,
+        AffiliateServiceLink.status == "approved",
+        AffiliateServiceLink.deleted_at.is_(None),
+        AffiliateServiceLink.affiliate_user_id == current_user.id,
+    ))
+    ref_query = f"&ref_link={urllib.parse.quote(referral.id)}" if referral else ""
+    link = f"https://app.servicehub.test/tourism/{row.id}?affiliate={urllib.parse.quote(code)}{ref_query}"
     message = (
         f"Olá! Fui indicado pelo afiliado {code}. Tenho interesse no passeio "
         f"{row.name}. Link para detalhes: {link}"
@@ -910,6 +922,7 @@ async def affiliate_link(
     return {
         "offer_id": row.id,
         "affiliate_code": code,
+        "ref_link": referral.id if referral else None,
         "link": link,
         "whatsapp_url": f"https://wa.me/{phone}?text={urllib.parse.quote(message)}" if phone else None,
         "message": message,
@@ -1608,6 +1621,30 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
     offer = await db.scalar(select(TourismOffer).where(TourismOffer.id == data.offer_id, TourismOffer.is_active.is_(True)).with_for_update())
     if offer is None: raise HTTPException(status_code=404, detail="Passeio não encontrado")
     unit = await _unit_for_user(db, offer.unit_id, current_user)
+    # A public referral URL carries ref_link even when the customer forgets to
+    # type the affiliate code. Resolve it server-side and keep the link id on
+    # the reservation for auditable commission settlement.
+    effective_affiliate_code = data.affiliate_code.strip().upper() if data.affiliate_code else None
+    affiliate_link_id = None
+    if data.ref_link:
+        referral = await db.scalar(select(AffiliateServiceLink).where(
+            AffiliateServiceLink.id == data.ref_link,
+            AffiliateServiceLink.service_type == "tourism_company",
+            AffiliateServiceLink.service_unit_id == offer.unit_id,
+            AffiliateServiceLink.status == "approved",
+            AffiliateServiceLink.deleted_at.is_(None),
+        ))
+        if referral is None:
+            raise HTTPException(status_code=422, detail="Link de indicação inválido ou expirado")
+        ref_user = await db.get(User, referral.affiliate_user_id)
+        ref_profile = await db.scalar(select(PartnerProfile).where(
+            PartnerProfile.tenant_id == ref_user.tenant_id if ref_user else False,
+            PartnerProfile.service_type.in_(("affiliate", "tour_guide")),
+        )) if ref_user else None
+        if ref_profile is None or not ref_profile.affiliate_code:
+            raise HTTPException(status_code=422, detail="Afiliado não está habilitado para receber indicações")
+        effective_affiliate_code = ref_profile.affiliate_code
+        affiliate_link_id = referral.id
     customer_id: str | None = current_user.id
     customer = current_user if current_user.role == UserRoleEnum.CUSTOMER else None
     if is_staff:
@@ -1694,7 +1731,7 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
         agreed_amount,
         data.party_size,
         seller_id=current_user.id if is_staff else None,
-        affiliate_code=data.affiliate_code,
+        affiliate_code=effective_affiliate_code,
     )
     row = TourismReservation(tenant_id=unit.tenant_id, unit_id=unit.id, offer_id=offer.id,
         customer_user_id=customer_id, seller_id=current_user.id if is_staff else None, scheduled_date=scheduled_date, departure_id=departure.id if departure else None, party_size=data.party_size,
@@ -1704,7 +1741,8 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
         payment_mode="full" if data.booking_mode in {"pay", "reservation"} else None,
         reservation_number=short_number,
         fleet_id=departure.fleet_id if departure else offer.fleet_id,
-        affiliate_code=data.affiliate_code, affiliate_commission_amount=affiliate_amount,
+        affiliate_code=effective_affiliate_code, affiliate_link_id=affiliate_link_id,
+        affiliate_commission_amount=affiliate_amount,
         operator_commission_amount=operator_amount)
     row.provider_payout_amount = provider_amount
     row.agency_commission_amount = agency_amount
@@ -1715,7 +1753,7 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
         cpf=passenger["cpf"], phone=passenger["phone"], email=passenger["email"],
         life_vest_requested=passenger["life_vest_requested"], payment_amount=offer.price,
         payment_status="pending", seller_id=current_user.id if is_staff else None,
-        affiliate_code=data.affiliate_code, promotion_code=data.promotion_code,
+        affiliate_code=effective_affiliate_code, promotion_code=data.promotion_code,
         checkin_code=f"TP-{secrets.token_hex(5).upper()}",
     ) for passenger in passengers]
     db.add_all(participant_rows)

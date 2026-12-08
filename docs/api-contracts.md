@@ -2623,3 +2623,12 @@ customer reservation awaiting payment confirmation. Customers cannot submit
 managers may submit `reservation` or `pre_reservation` and complete the flow
 without an approval step. Staff CPF lookup is global by exact CPF because
 customer accounts are shared across partner tenants.
+
+### Atribuição de indicação
+
+Links públicos carregam `affiliate` e `ref_link`. O cliente não precisa digitar
+o código: ao criar a reserva, `ref_link` é validado contra um vínculo aprovado
+do afiliado com o módulo e o backend grava `affiliate_link_id` e o código
+efetivo na reserva. Assim a indicação continua atribuída mesmo quando o código
+foi esquecido. O código digitado continua disponível para links compartilhados
+fora da plataforma; nunca é aceito sem validação do vínculo aprovado.

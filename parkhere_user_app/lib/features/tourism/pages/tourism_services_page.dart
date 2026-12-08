@@ -387,6 +387,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
     final affiliateCode = TextEditingController(
       text: Uri.base.queryParameters['affiliate']?.trim().toUpperCase() ?? '',
     );
+    final referralLink = Uri.base.queryParameters['ref_link']?.trim() ?? '';
     final promotionCode = TextEditingController();
     final passengerFields = <List<TextEditingController>>[
       [
@@ -718,6 +719,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
         'answers': const <String, dynamic>{},
         'passengers': values.$3,
         if (values.$4.isNotEmpty) 'affiliate_code': values.$4,
+        if (referralLink.isNotEmpty) 'ref_link': referralLink,
         if (values.$5.isNotEmpty) 'promotion_code': values.$5,
         if (values.$6 != null) 'departure_id': values.$6,
         if (!staff && values.$2 == 'pay') 'payment_method': values.$7,

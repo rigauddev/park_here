@@ -25,6 +25,10 @@ class AffiliateServiceLink(BaseModel):
     partner_tenant_id = Column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
     service_type = Column(String(40), nullable=False, index=True)
     service_unit_id = Column(String(36), nullable=False, index=True)
+    # Optional offer-level target. The relationship remains valid for the
+    # whole module when null, while tourism links can point directly to one
+    # published offer for deterministic attribution.
+    offer_id = Column(String(36), nullable=True, index=True)
     status = Column(String(20), nullable=False, default="pending", index=True)
     commission_type = Column(String(20), nullable=False, default="percentage")
     commission_value = Column(String(30), nullable=False, default="0")

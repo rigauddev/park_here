@@ -133,6 +133,7 @@ class TourismReservation(BaseModel):
     checkin_at = Column(DateTime(timezone=True), nullable=True)
     checkin_by_id = Column(String(36), ForeignKey("users.id"), nullable=True)
     affiliate_code = Column(String(40), nullable=True, index=True)
+    affiliate_link_id = Column(String(36), nullable=True, index=True)
     affiliate_commission_amount = Column(Float, nullable=False, default=0)
     operator_commission_amount = Column(Float, nullable=False, default=0)
     provider_payout_amount = Column(Float, nullable=False, default=0)
