@@ -26,6 +26,12 @@ validada em uma janela redimensionável antes da publicação.
 
 ## Telas de gestão
 
+- [Tela de Reservas](tourism-reservations-page.html): calendário, saídas e
+  tabela de reservas.
+- [Gestão de passeios](tourism-offers-management.html): tabela de passeios e
+  detalhe editável, incluindo comissão do afiliado.
+- [Afiliados do parceiro](partner-affiliates.html): duas tabelas separadas,
+  afiliados ativos e solicitações de afiliação.
 - [Gestão de reservas turísticas](tourism-reservations-management.md): entrada
   única do menu Reservas, com calendário, tabela e criação assistida.
 - [Afiliados do parceiro](partner-affiliates-management.md): tabela de

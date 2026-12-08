@@ -114,6 +114,11 @@ class AttendanceInput(BaseModel):
     notes: str | None = None
 
 
+class AffiliateApprovalInput(BaseModel):
+    commission_type: str = Field(default='percentage', pattern=r'^(percentage|fixed)$')
+    commission_value: float = Field(default=0, ge=0)
+
+
 def _hr_manager(user: User) -> bool:
     return user.role in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN}
 
@@ -1538,6 +1543,37 @@ async def partner_affiliates(
             'converted_reservations': sum(row['converted_reservations'] for row in rows),
             'commission_to_pay': round(sum(row['commission_to_pay'] for row in rows), 2),
         },
+    }
+
+
+@router.post('/affiliates/{link_id}/approve')
+async def approve_partner_affiliate(
+    link_id: str,
+    data: AffiliateApprovalInput,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Approve a generic affiliate relationship for this partner tenant."""
+    if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN}:
+        raise HTTPException(status_code=403, detail='Only a partner manager can approve affiliates')
+    if data.commission_type == 'percentage' and data.commission_value > 100:
+        raise HTTPException(status_code=422, detail='Percentage commission cannot exceed 100')
+    link = await db.scalar(select(AffiliateServiceLink).where(
+        AffiliateServiceLink.id == link_id,
+        AffiliateServiceLink.partner_tenant_id == current_user.tenant_id,
+        AffiliateServiceLink.deleted_at.is_(None),
+    ))
+    if link is None:
+        raise HTTPException(status_code=404, detail='Affiliate request not found')
+    link.status = 'approved'
+    link.commission_type = data.commission_type
+    link.commission_value = str(data.commission_value)
+    await db.commit()
+    return {
+        'id': link.id,
+        'status': link.status,
+        'commission_type': link.commission_type,
+        'commission_value': float(link.commission_value),
     }
 
 

@@ -16,7 +16,7 @@ class PartnerAffiliatesPage extends ConsumerStatefulWidget {
 class _PartnerAffiliatesPageState extends ConsumerState<PartnerAffiliatesPage>
     with SingleTickerProviderStateMixin {
   final _api = ApiService();
-  late final TabController _tabs = TabController(length: 3, vsync: this);
+  late final TabController _tabs = TabController(length: 2, vsync: this);
   bool _loading = true;
   String? _error;
   List<Map<String, dynamic>> _items = const [];
@@ -183,7 +183,6 @@ class _PartnerAffiliatesPageState extends ConsumerState<PartnerAffiliatesPage>
             tabs: const [
               Tab(text: 'Afiliados'),
               Tab(text: 'Solicitações'),
-              Tab(text: 'Dashboard'),
             ],
           ),
         ),
@@ -192,7 +191,10 @@ class _PartnerAffiliatesPageState extends ConsumerState<PartnerAffiliatesPage>
   }
 
   Widget _affiliateTable() {
-    if (_items.isEmpty) {
+    final active = _items
+        .where((item) => item['status'] == 'approved')
+        .toList();
+    if (active.isEmpty) {
       return const Card(
         child: Padding(
           padding: EdgeInsets.all(28),
@@ -214,7 +216,7 @@ class _PartnerAffiliatesPageState extends ConsumerState<PartnerAffiliatesPage>
             DataColumn(label: Text('Reservas')),
             DataColumn(label: Text('Status')),
           ],
-          rows: _items.map((item) {
+          rows: active.map((item) {
             final status = item['status']?.toString() ?? '';
             final type = item['commission_type'] == 'fixed' ? 'fixa' : '%';
             return DataRow(
@@ -282,55 +284,77 @@ class _PartnerAffiliatesPageState extends ConsumerState<PartnerAffiliatesPage>
               '${item['affiliate_email'] ?? ''}\n${item['service_name'] ?? ''}',
             ),
             isThreeLine: true,
-            trailing: const Chip(label: Text('Pendente')),
+            trailing: FilledButton(
+              onPressed: () => _approve(item),
+              child: const Text('Aceitar'),
+            ),
           ),
         );
       }).toList(),
     );
   }
 
-  Widget _dashboard() {
-    final converted = ((_summary['converted_reservations'] as num?) ?? 0);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Row(
-              children: [
-                Icon(Icons.insights_outlined, color: Colors.blue),
-                SizedBox(width: 8),
-                Text(
-                  'Desempenho das indicações',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+  Future<void> _approve(Map<String, dynamic> item) async {
+    final value = TextEditingController(text: '1');
+    var type = 'percentage';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Aceitar afiliado'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: type,
+                items: const [
+                  DropdownMenuItem(
+                    value: 'percentage',
+                    child: Text('Percentual (%)'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'fixed',
+                    child: Text('Valor fixo (R\$)'),
+                  ),
+                ],
+                onChanged: (value) =>
+                    setDialogState(() => type = value ?? type),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: value,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
                 ),
-              ],
+                decoration: const InputDecoration(
+                  labelText: 'Comissão',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancelar'),
             ),
-            const SizedBox(height: 8),
-            const Text(
-              'Visão consolidada de conversão e comissões por serviço.',
-            ),
-            const SizedBox(height: 20),
-            LinearProgressIndicator(
-              value: converted > 0 ? .72 : 0,
-              minHeight: 10,
-              borderRadius: const BorderRadius.all(Radius.circular(8)),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '$converted reservas confirmadas',
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'O dashboard detalhado pode ser habilitado como recurso pago do parceiro.',
-              style: TextStyle(color: Colors.blueGrey),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Aceitar'),
             ),
           ],
         ),
       ),
     );
+    if (confirmed != true || !mounted) return;
+    final token = ref.read(authProvider).accessToken;
+    final amount = double.tryParse(value.text.replaceAll(',', '.'));
+    if (token == null || amount == null || amount < 0) return;
+    await _api.postAuthorized('/partners/affiliates/${item['id']}/approve', {
+      'commission_type': type,
+      'commission_value': amount,
+    }, token);
+    await _load();
   }
 
   @override
@@ -354,7 +378,7 @@ class _PartnerAffiliatesPageState extends ConsumerState<PartnerAffiliatesPage>
               height: 460,
               child: TabBarView(
                 controller: _tabs,
-                children: [_affiliateTable(), _requests(), _dashboard()],
+                children: [_affiliateTable(), _requests()],
               ),
             ),
           ],
