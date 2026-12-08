@@ -1,5 +1,13 @@
 # Protótipos ServiceHub
 
+## Vocabulário usado nas telas
+
+Conta/parceiro é a empresa. Módulo/unidade é o tipo de serviço contratado
+(por exemplo, Agência de turismo ou Estacionamento). Serviço/oferta é o item
+vendido pela unidade (por exemplo, Volta à Ilha). A tabela de afiliados deve
+sempre distinguir os três níveis; comissão de oferta é diferente de taxa da
+plataforma.
+
 Os arquivos desta pasta são referências de apresentação e de implementação.
 Eles descrevem a composição visual, os estados e o fluxo antes da replicação
 no Flutter.
@@ -30,6 +38,9 @@ validada em uma janela redimensionável antes da publicação.
   tabela de reservas.
 - [Gestão de passeios](tourism-offers-management.html): tabela de passeios e
   detalhe editável, incluindo comissão do afiliado.
+- [Gestão de ofertas (campos completos)](tourism-offers-management-v2.html):
+  referência atualizada com executor, cobrança por pessoa/reserva, comissões,
+  transporte, combustível e itinerário estruturado.
 - [Afiliados do parceiro](partner-affiliates.html): duas tabelas separadas,
   afiliados ativos e solicitações de afiliação.
 - [Gestão de reservas turísticas](tourism-reservations-management.md): entrada

@@ -1916,6 +1916,7 @@ confirmar o pagamento de modo autenticado, sem alterar o contrato da tela.
   capacidade restante por data; datas com valor `0` devem ser exibidas como
   fechadas e oferecer entrada na lista de espera.
 - `POST /tourism/offers` cria uma oferta com `name`, `description`, `price`,
+  `pricing_mode` (`per_person` ou `per_reservation`),
   `duration_minutes`, `capacity_per_day`, `photos`, `questionnaire` e a
   política opcional `reservation_fee_mode`/`reservation_fee_value`. Quando a
   oferta usa `none`, vale a política da unidade; `none` em ambos deixa a taxa

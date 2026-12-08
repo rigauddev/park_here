@@ -1077,6 +1077,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
     ];
     final selectedType = ValueNotifier<String>('Passeio');
     final price = TextEditingController(text: '0');
+    final pricingMode = ValueNotifier<String>('per_person');
     final providerName = TextEditingController();
     final agencyCommission = TextEditingController();
     final affiliateCommission = TextEditingController(text: '0');
@@ -1187,6 +1188,28 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                     ),
                   ),
                   ValueListenableBuilder<String>(
+                    valueListenable: pricingMode,
+                    builder: (context, value, _) => DropdownButtonFormField<String>(
+                      value: value,
+                      decoration: const InputDecoration(
+                        labelText: 'Forma de cobrança',
+                        helperText:
+                            'Escolha se o valor é por passageiro ou pela reserva inteira.',
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'per_person',
+                          child: Text('Por pessoa'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'per_reservation',
+                          child: Text('Por reserva'),
+                        ),
+                      ],
+                      onChanged: (next) => pricingMode.value = next ?? value,
+                    ),
+                  ),
+                  ValueListenableBuilder<String>(
                     valueListenable: providerType,
                     builder: (context, selectedProvider, _) => Column(
                       children: [
@@ -1208,17 +1231,17 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                           onChanged: (value) =>
                               providerType.value = value ?? 'own',
                         ),
-                        TextField(
-                          controller: agencyCommission,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Comissão da agência por pessoa',
-                            prefixText: 'R\$ ',
-                            helperText:
-                                'O restante do valor fica com o executor parceiro.',
-                          ),
-                        ),
                         if (selectedProvider == 'partner') ...[
+                          TextField(
+                            controller: agencyCommission,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Comissão da agência por pessoa',
+                              prefixText: 'R\$ ',
+                              helperText:
+                                  'Margem da agência na venda do passeio do parceiro.',
+                            ),
+                          ),
                           TextField(
                             controller: providerName,
                             decoration: const InputDecoration(
@@ -1536,6 +1559,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
       'offer_type': selectedType.value,
       'description': description.text.trim(),
       'price': double.tryParse(price.text.replaceAll(',', '.')) ?? 0,
+      'pricing_mode': pricingMode.value,
       'provider_type': providerType.value,
       'provider_name': providerName.text.trim().isEmpty
           ? null

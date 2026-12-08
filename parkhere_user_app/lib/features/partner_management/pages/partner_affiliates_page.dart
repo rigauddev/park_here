@@ -211,6 +211,8 @@ class _PartnerAffiliatesPageState extends ConsumerState<PartnerAffiliatesPage>
         child: DataTable(
           columns: const [
             DataColumn(label: Text('Afiliado')),
+            DataColumn(label: Text('Parceiro')),
+            DataColumn(label: Text('Tipo de serviço')),
             DataColumn(label: Text('Serviço')),
             DataColumn(label: Text('Comissão')),
             DataColumn(label: Text('Reservas')),
@@ -237,6 +239,8 @@ class _PartnerAffiliatesPageState extends ConsumerState<PartnerAffiliatesPage>
                     ],
                   ),
                 ),
+                DataCell(Text(item['partner_name']?.toString() ?? '—')),
+                DataCell(Text(item['module_name']?.toString() ?? '—')),
                 DataCell(Text(item['service_name']?.toString() ?? '—')),
                 DataCell(Text('${item['commission_value'] ?? 0} $type')),
                 DataCell(

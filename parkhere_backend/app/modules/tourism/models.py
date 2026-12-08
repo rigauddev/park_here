@@ -45,6 +45,7 @@ class TourismOffer(BaseModel):
     offer_type = Column(String(40), nullable=False, default="passeio")
     description = Column(Text, nullable=True)
     price = Column(Float, nullable=False, default=0)
+    pricing_mode = Column(String(20), nullable=False, default="per_person")
     # Oferta própria é executada pela agência; oferta parceira é vendida pela
     # agência e executada por um terceiro. Os valores são copiados para cada
     # reserva para que alterações futuras não reescrevam o histórico.

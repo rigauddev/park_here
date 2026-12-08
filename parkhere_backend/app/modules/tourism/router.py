@@ -87,6 +87,7 @@ class OfferCreate(BaseModel):
     offer_type: str = Field(default="passeio", min_length=2, max_length=40)
     description: str | None = None
     price: float = Field(default=0, ge=0)
+    pricing_mode: str = Field(default="per_person", pattern=r"^(per_person|per_reservation)$")
     provider_type: str = Field(default="own", pattern=r"^(own|partner)$")
     provider_name: str | None = Field(default=None, max_length=160)
     agency_commission_per_person: float | None = Field(default=None, ge=0)
@@ -311,6 +312,7 @@ def _offer_payload(row: TourismOffer) -> dict:
         fleet_ids = [row.fleet_id]
     return {"id": row.id, "unit_id": row.unit_id, "name": row.name, "offer_type": row.offer_type,
             "description": row.description, "price": row.price,
+            "pricing_mode": row.pricing_mode or "per_person",
             "provider_type": row.provider_type or "own", "provider_name": row.provider_name,
             "agency_commission_per_person": row.agency_commission_per_person or 0,
             "affiliate_commission_type": row.affiliate_commission_type or "percentage",
@@ -410,10 +412,11 @@ def _reservation_split(offer: TourismOffer, amount: float, party_size: int) -> t
     sale_amount = round(max(0, amount), 2)
     if (offer.provider_type or "own") == "own":
         return 0.0, sale_amount
-    provider_per_person = max(
+    unit_multiplier = party_size if (offer.pricing_mode or "per_person") == "per_person" else 1
+    provider_per_unit = max(
         0.0, (offer.price or 0) - (offer.agency_commission_per_person or 0)
     )
-    provider_amount = round(min(sale_amount, provider_per_person * party_size), 2)
+    provider_amount = round(min(sale_amount, provider_per_unit * unit_multiplier), 2)
     return provider_amount, round(max(0, sale_amount - provider_amount), 2)
 
 
@@ -1058,7 +1061,8 @@ async def create_offer(data: OfferCreate, db: AsyncSession = Depends(get_db), cu
             "estimated_minutes": max(0, int(item.get("estimated_minutes") or 0)),
         })
     row = TourismOffer(unit_id=unit.id, name=data.name.strip(), offer_type=data.offer_type.strip(), description=data.description,
-                       price=data.price, provider_type=data.provider_type, provider_name=provider_name,
+                       price=data.price, pricing_mode=data.pricing_mode,
+                       provider_type=data.provider_type, provider_name=provider_name,
                        agency_commission_per_person=agency_commission,
                        affiliate_commission_type=data.affiliate_commission_type,
                        affiliate_commission_value=data.affiliate_commission_value,
@@ -1117,6 +1121,7 @@ async def clone_offer(
         offer_type=source.offer_type,
         description=source.description,
         price=source.price,
+        pricing_mode=source.pricing_mode or "per_person",
         provider_type=source.provider_type,
         provider_name=source.provider_name,
         agency_commission_per_person=source.agency_commission_per_person,
@@ -1672,7 +1677,7 @@ async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends
     # mode on the next step.
     # Every pre-reservation has a server-calculated commercial total. Payment
     # can happen later, but the amount is never supplied by the client.
-    agreed_amount = offer.price * data.party_size
+    agreed_amount = offer.price * (data.party_size if (offer.pricing_mode or "per_person") == "per_person" else 1)
     fee_mode = offer.reservation_fee_mode if offer.reservation_fee_mode != "none" else unit.reservation_fee_mode
     fee_value = offer.reservation_fee_value if offer.reservation_fee_mode != "none" else unit.reservation_fee_value
     if fee_mode == "fixed":

@@ -1488,6 +1488,18 @@ async def partner_affiliates(
         )
         .order_by(AffiliateServiceLink.created_at.desc())
     )).all()
+    partner_profile = await db.scalar(select(PartnerProfile).where(
+        PartnerProfile.tenant_id == current_user.tenant_id,
+    ))
+    partner_name = partner_profile.company_name if partner_profile else "Parceiro"
+    module_labels = {
+        "tourism_company": "Agência de turismo",
+        "tourism_guide": "Turismo / guia",
+        "vehicle_rental": "Locação de veículos",
+        "parking": "Estacionamento",
+        "sports_fields": "Campos e quadras",
+        "car_wash": "Lava-jato",
+    }
     rows = []
     for link, affiliate in links:
         name = 'Serviço parceiro'
@@ -1524,7 +1536,9 @@ async def partner_affiliates(
             'affiliate_name': affiliate.name,
             'affiliate_email': affiliate.email,
             'affiliate_code': affiliate_code,
+            'partner_name': partner_name,
             'service_type': link.service_type,
+            'module_name': module_labels.get(link.service_type, link.service_type),
             'service_unit_id': link.service_unit_id,
             'service_name': name,
             'status': link.status,

@@ -44,6 +44,23 @@ unidades, usuários, permissões, reservas e relatórios próprios, enquanto o
 gestor pode consultar um consolidado da conta e também filtrar por serviço,
 matriz ou filial.
 
+### Vocabulário obrigatório de contas
+
+- **Conta/parceiro**: a empresa contratante, por exemplo *This is Morro*.
+- **Módulo/unidade**: um tipo de operação dentro da conta, por exemplo
+  *Agência de turismo* (matriz) ou *Estacionamento* (filial). O módulo tem
+  endereço, horário, taxas e usuários próprios e é a unidade usada nos filtros.
+- **Serviço/oferta**: o que aquela unidade vende ou agenda, por exemplo
+  *Volta à Ilha*, uma passagem, um transfer ou uma vaga.
+
+Nunca usar “serviço” para nomear o módulo. Uma conta pode ter vários módulos
+ativos; as telas operacionais e as configurações são separadas por módulo, e
+financeiro/dashboard podem consolidar a conta ou filtrar uma unidade.
+
+Taxas são cobranças da plataforma (cliente/parceiro). Comissões são repasses a
+operadores, afiliados ou guias. A comissão configurada na oferta tem prioridade
+sobre o fallback da unidade e nunca substitui a taxa global da plataforma.
+
 ## Validacao De Parceiros
 
 Antes de publicar um parceiro, a plataforma deve coletar e revisar:
