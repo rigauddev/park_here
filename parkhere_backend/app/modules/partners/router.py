@@ -1504,9 +1504,18 @@ async def partner_affiliates(
     rows = []
     for link, affiliate in links:
         name = 'Serviço parceiro'
+        offer_name = None
         if link.service_type == 'tourism_company':
             unit = await db.get(TourismUnit, link.service_unit_id)
             name = unit.name if unit else name
+            # A tourism affiliate may be approved for a specific offer.  The
+            # table must show the promoted offer (for example, “Volta à Ilha”)
+            # instead of repeating the partner/unit name.
+            if link.offer_id:
+                offer = await db.get(TourismOffer, link.offer_id)
+                if offer and offer.unit_id == link.service_unit_id:
+                    name = offer.name
+                    offer_name = offer.name
         elif link.service_type == 'vehicle_rental':
             company = await db.get(RentalCompany, link.service_unit_id)
             name = company.name if company else name
@@ -1542,6 +1551,7 @@ async def partner_affiliates(
             'module_name': module_labels.get(link.service_type, link.service_type),
             'service_unit_id': link.service_unit_id,
             'offer_id': link.offer_id,
+            'offer_name': offer_name,
             'service_name': name,
             'status': link.status,
             'commission_type': link.commission_type,

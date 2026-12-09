@@ -22,7 +22,7 @@ Este arquivo registra os payloads que o app Flutter espera do backend. Sempre qu
 `GET /partners/affiliates` é a visão do parceiro sobre seus vínculos de
 indicação, independente do módulo (`tourism_company`, `vehicle_rental`,
 `parking` ou futuros serviços). O retorno contém `items` com afiliado, código,
-serviço, comissão, status e reservas convertidas, além de `summary` com totais
+serviço/oferta, comissão, status e reservas convertidas, além de `summary` com totais
 de vínculos, aprovados, pendentes, reservas confirmadas e comissões a pagar.
 Essa rota não concede acesso à operação de guia nem à área do afiliado; exige
 gestor/operador autenticado do mesmo tenant.
@@ -35,6 +35,10 @@ reserva convertida. O body da aprovação é opcional para compatibilidade.
 
 `TourismOffer` retorna esses dois campos no payload. Ofertas antigas sem valor
 por oferta usam a comissão padrão da unidade até serem editadas.
+
+Para vínculos turísticos com `offer_id`, `offer_name` contém o nome da oferta
+divulgada (por exemplo, `Volta à Ilha`). Quando o vínculo é do módulo inteiro,
+`offer_name` é nulo e `service_name` identifica a unidade parceira.
 
 ## Frota de locação
 

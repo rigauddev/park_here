@@ -109,7 +109,7 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
       if (mounted) {
         setState(() {
           _loadError =
-              'Sessão administrativa ausente. Entre novamente em /admin.';
+              'Sessão administrativa ausente. Entre novamente em /painel.';
           _loading = false;
         });
       }

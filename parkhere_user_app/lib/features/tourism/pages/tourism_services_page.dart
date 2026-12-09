@@ -2394,68 +2394,6 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
     if (mounted) await _load();
   }
 
-  Future<void> _createStaffReservation() async {
-    if (_token == null || _offers.isEmpty) return;
-    final customer = TextEditingController();
-    final people = TextEditingController(text: '1');
-    final date = await showDatePicker(
-      context: context,
-      firstDate: DateTime.now(),
-      lastDate: DateTime.now().add(const Duration(days: 365)),
-      initialDate: DateTime.now().add(const Duration(days: 1)),
-    );
-    if (date == null || !mounted) return;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Criar reserva para cliente'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Passeio: ${_offers.first['name']}'),
-            TextField(
-              controller: customer,
-              decoration: const InputDecoration(labelText: 'ID do cliente'),
-            ),
-            TextField(
-              controller: people,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Quantidade de pessoas',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Criar'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || customer.text.trim().isEmpty) return;
-    try {
-      await _api.postAuthorized('/tourism/reservations', {
-        'offer_id': _offers.first['id'],
-        'scheduled_date': date.toIso8601String(),
-        'party_size': int.tryParse(people.text) ?? 1,
-        'customer_user_id': customer.text.trim(),
-        'answers': {},
-      }, _token!);
-      _load();
-    } catch (error) {
-      if (mounted)
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Não foi possível criar: $error')),
-        );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final children = <Widget>[];
@@ -2865,12 +2803,6 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
               ),
               icon: const Icon(Icons.directions_boat_outlined),
               tooltip: 'Frota e manutenção',
-            ),
-          if (widget.managementMode)
-            IconButton(
-              onPressed: _createStaffReservation,
-              icon: const Icon(Icons.event_available_outlined),
-              tooltip: 'Criar reserva para cliente',
             ),
           IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
         ],

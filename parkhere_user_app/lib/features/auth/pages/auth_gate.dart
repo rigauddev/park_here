@@ -25,9 +25,9 @@ class AuthGate extends ConsumerWidget {
       return FirstAccessActivationPage(activationToken: activationToken);
     }
 
-    // Acesso administrativo somente pela rota interna /admin. O link não é
+    // Acesso administrativo somente pela rota interna /painel. O link não é
     // exposto na tela pública do cliente.
-    if (Uri.base.path == '/admin' && auth.status != AuthStatus.authenticated) {
+    if (Uri.base.path == '/painel' && auth.status != AuthStatus.authenticated) {
       return const AdminLoginPage();
     }
 

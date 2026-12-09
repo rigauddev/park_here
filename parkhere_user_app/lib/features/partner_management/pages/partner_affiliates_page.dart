@@ -241,7 +241,12 @@ class _PartnerAffiliatesPageState extends ConsumerState<PartnerAffiliatesPage>
                 ),
                 DataCell(Text(item['partner_name']?.toString() ?? '—')),
                 DataCell(Text(item['module_name']?.toString() ?? '—')),
-                DataCell(Text(item['service_name']?.toString() ?? '—')),
+                DataCell(
+                  Text(
+                    (item['offer_name'] ?? item['service_name'] ?? '—')
+                        .toString(),
+                  ),
+                ),
                 DataCell(Text('${item['commission_value'] ?? 0} $type')),
                 DataCell(
                   Text(item['converted_reservations']?.toString() ?? '0'),

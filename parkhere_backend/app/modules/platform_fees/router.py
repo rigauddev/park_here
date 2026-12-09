@@ -375,7 +375,18 @@ async def list_platform_fees(
     current_user: User = Depends(get_current_user),
 ):
     _ensure_admin(current_user)
-    rows = (await db.scalars(select(PlatformFee).order_by(PlatformFee.service_type))).all()
+    # Module-specific reservation rows are legacy aliases. They resolve to
+    # the canonical customer/partner reservation policy in the calculator,
+    # but must not be shown as additional administrative fees in the panel.
+    legacy_reservation_types = (
+        'vehicle_rental_customer', 'vehicle_rental_partner',
+        'tourism_customer', 'tourism_partner',
+    )
+    rows = (await db.scalars(
+        select(PlatformFee)
+        .where(~PlatformFee.service_type.in_(legacy_reservation_types))
+        .order_by(PlatformFee.service_type)
+    )).all()
     return [_fee_payload(row) for row in rows]
 
 

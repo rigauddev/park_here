@@ -1698,12 +1698,9 @@ async def seed_homologation_valenca(include_demo_reservations: bool = False):
             ("parking", "percentage", 0, 1),
             ("additional_services", "percentage", 0, 5),
             ("guide_commission", "percentage", 0, 10),
-            # Locação: a taxa do cliente entra no total pago; a taxa do
-            # parceiro é retida do repasse, ambas congeladas na reserva.
-            ("vehicle_rental_customer", "percentage", 0, 1),
-            ("vehicle_rental_partner", "percentage", 0, 3),
-            ("tourism_customer", "percentage", 0, 1),
-            ("tourism_partner", "percentage", 0, 3),
+            # Todas as reservas usam as duas taxas canônicas abaixo: 1% para
+            # o cliente e 3% para o parceiro. Não criar taxas por módulo,
+            # pois elas aparecem duplicadas no painel.
             ("reservation_customer", "percentage", 0, 1),
             ("reservation_partner", "percentage", 0, 3),
             ("cancellation", "fixed", 5, 0),
@@ -1713,12 +1710,12 @@ async def seed_homologation_valenca(include_demo_reservations: bool = False):
                                fixed_amount=fixed, percentage=percentage,
                                min_fee=0, is_active=True))
         db.add_all([
-            PartnerPlatformFee(tenant_id=rental_tenant.id, service_type="vehicle_rental_customer", fee_mode="percentage", percentage=1, fixed_amount=0, min_fee=0, is_active=True),
-            PartnerPlatformFee(tenant_id=rental_tenant.id, service_type="vehicle_rental_partner", fee_mode="percentage", percentage=3, fixed_amount=0, min_fee=0, is_active=True),
-            PartnerPlatformFee(tenant_id=hybrid_tenant.id, service_type="vehicle_rental_customer", fee_mode="percentage", percentage=1, fixed_amount=0, min_fee=0, is_active=True),
-            PartnerPlatformFee(tenant_id=hybrid_tenant.id, service_type="vehicle_rental_partner", fee_mode="percentage", percentage=3, fixed_amount=0, min_fee=0, is_active=True),
-            PartnerPlatformFee(tenant_id=tourism_tenant.id, service_type="tourism_customer", fee_mode="percentage", percentage=1, fixed_amount=0, min_fee=0, is_active=True),
-            PartnerPlatformFee(tenant_id=tourism_tenant.id, service_type="tourism_partner", fee_mode="percentage", percentage=3, fixed_amount=0, min_fee=0, is_active=True),
+            PartnerPlatformFee(tenant_id=rental_tenant.id, service_type="reservation_customer", fee_mode="percentage", percentage=1, fixed_amount=0, min_fee=0, is_active=True),
+            PartnerPlatformFee(tenant_id=rental_tenant.id, service_type="reservation_partner", fee_mode="percentage", percentage=3, fixed_amount=0, min_fee=0, is_active=True),
+            PartnerPlatformFee(tenant_id=hybrid_tenant.id, service_type="reservation_customer", fee_mode="percentage", percentage=1, fixed_amount=0, min_fee=0, is_active=True),
+            PartnerPlatformFee(tenant_id=hybrid_tenant.id, service_type="reservation_partner", fee_mode="percentage", percentage=3, fixed_amount=0, min_fee=0, is_active=True),
+            PartnerPlatformFee(tenant_id=tourism_tenant.id, service_type="reservation_customer", fee_mode="percentage", percentage=1, fixed_amount=0, min_fee=0, is_active=True),
+            PartnerPlatformFee(tenant_id=tourism_tenant.id, service_type="reservation_partner", fee_mode="percentage", percentage=3, fixed_amount=0, min_fee=0, is_active=True),
         ])
         for feature in ("financial_management", "dashboard", "convenience_management"):
             db.add(PartnerFeatureEntitlement(tenant_id=tenant.id, feature_key=feature,
@@ -3619,34 +3616,6 @@ async def ensure_platform_fees(db, commit=True):
             "min_fee": 0,
             "max_fee": None,
         },
-        "vehicle_rental_customer": {
-            "fee_mode": "percentage",
-            "fixed_amount": 0,
-            "percentage": 1,
-            "min_fee": 0,
-            "max_fee": None,
-        },
-        "vehicle_rental_partner": {
-            "fee_mode": "percentage",
-            "fixed_amount": 0,
-            "percentage": 3,
-            "min_fee": 0,
-            "max_fee": None,
-        },
-        "tourism_customer": {
-            "fee_mode": "percentage",
-            "fixed_amount": 0,
-            "percentage": 1,
-            "min_fee": 0,
-            "max_fee": None,
-        },
-        "tourism_partner": {
-            "fee_mode": "percentage",
-            "fixed_amount": 0,
-            "percentage": 3,
-            "min_fee": 0,
-            "max_fee": None,
-        },
         "guide_commission": {
             "fee_mode": "percentage",
             "fixed_amount": 0,
@@ -3689,6 +3658,15 @@ async def ensure_platform_fees(db, commit=True):
             "min_fee": 0, "max_fee": None,
         },
     }
+
+    # Remove legacy module-specific rows so rerunning the seed cannot leave
+    # duplicate reservation fees visible in the administration panel.
+    legacy_fee_types = (
+        "vehicle_rental_customer", "vehicle_rental_partner",
+        "tourism_customer", "tourism_partner",
+    )
+    await db.execute(delete(PlatformFee).where(PlatformFee.service_type.in_(legacy_fee_types)))
+    await db.execute(delete(PartnerPlatformFee).where(PartnerPlatformFee.service_type.in_(legacy_fee_types)))
 
     result = await db.execute(
         select(PlatformFee).where(PlatformFee.service_type.in_(fee_specs.keys()))
