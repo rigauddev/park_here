@@ -333,6 +333,36 @@ estacionamentos; idioma preferido de e-mail por usuário; módulos operacionais
 de hotel, lava-jato, restaurante, turismo e transporte.
 ## Próximos itens V2
 
+### Turismo — restauração do fluxo de homologação
+
+- [x] Unificar os pontos de entrada de gestão de passeios e reservas com a
+  tela existente `TourismServicesPage`, preservando calendário, disponibilidade,
+  passageiros, pagamento, saídas, edição, clonagem e configurações.
+- [ ] Aplicar progressivamente o layout dos protótipos
+  `docs/prototypes/tourism-offers-management.html`,
+  `tourism-reservations-page.html` e `tourism-operator-reservation.html` sem
+  duplicar o formulário ou o contrato da tela existente.
+- [ ] Validar em homologação: parceiro selecionado → unidade turística →
+  reservas; operador/gestor → calendário → passeio → nova reserva assistida.
+- [ ] Confirmar que datas futuras disponíveis continuam selecionáveis e que a
+  unidade turística não exibe estacionamento ou outros módulos.
+
+### Quadras e campos esportivos — backlog refinado
+
+Escopo documentado, sem alteração nesta rodada. O fluxo aprovado é:
+
+1. Cliente escolhe data no calendário e vê horários disponíveis.
+2. Cliente informa titular e participantes por CPF; cliente existente recebe
+   solicitação de participação e o novo participante é pré-cadastrado.
+3. Cada participante paga sua parte ou o titular paga o total; aprovação de
+   reservas recorrentes/todas as reservas é configurável por unidade.
+4. A reserva possui times, técnicos, posições e avaliações secretas por
+   habilidade após a prática. Técnico tem peso maior no ranking.
+5. Operação inclui abertura de caixa no PDV e gestão das reservas por data.
+
+Implementar somente depois da validação do fluxo turístico e locação, usando a
+mesma estrutura genérica de unidade, disponibilidade, reserva e financeiro.
+
 ### Expansão da central de serviços (refinada)
 
 - Clínicas: agenda, prontuário segregado por clínica e documentos de exames.
