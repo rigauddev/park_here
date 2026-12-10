@@ -7,6 +7,7 @@ import '../../../core/widgets/form_input_formatters.dart';
 import 'tourism_operations_page.dart';
 import 'tourism_fleet_page.dart';
 import 'tourism_reservation_page.dart';
+import 'tourism_operator_reservation_page.dart';
 
 part 'tourism_sales_widgets.dart';
 
@@ -129,7 +130,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
           }
         }
       }
-      if (!widget.salesMode)
+      if (widget.managementMode || !widget.salesMode)
         _reservations = (await _api.getAuthorized(
           '/tourism/reservations',
           _token!,
@@ -795,6 +796,20 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
         );
       }
     }
+  }
+
+  Future<void> _openAssistedReservation(Map<String, dynamic> offer) async {
+    final created = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => TourismOperatorReservationPage(
+          unitId: _selected?['id']?.toString(),
+          initialDate: _selectedDate,
+          initialOfferId: offer['id']?.toString(),
+        ),
+      ),
+    );
+    if (created == true && mounted) await _load();
   }
 
   /// Payment is intentionally a second step. Creating the pre-reservation
@@ -2003,7 +2018,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                     child: FilledButton.icon(
                       onPressed: available == null || available <= 0
                           ? null
-                          : () => _createReservation(offer, staff: true),
+                          : () => _openAssistedReservation(offer),
                       icon: const Icon(Icons.add_circle_outline),
                       label: const Text('Criar nova reserva'),
                     ),
@@ -2039,6 +2054,81 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  List<Map<String, dynamic>> _reservationsForOfferOnSelectedDate(
+    Map<String, dynamic> offer,
+  ) {
+    final selected = _selectedDate;
+    if (selected == null) return const [];
+    final offerId = offer['id']?.toString();
+    final day = _dayKey(selected);
+    return _reservations
+        .where((reservation) {
+          final reservationOffer =
+              reservation['offer_id']?.toString() ??
+              reservation['tourism_offer_id']?.toString();
+          final scheduled =
+              reservation['scheduled_date']?.toString() ??
+              reservation['date']?.toString();
+          return (offerId == null || reservationOffer == offerId) &&
+              (scheduled == null || scheduled.startsWith(day));
+        })
+        .toList(growable: false);
+  }
+
+  Widget _buildSelectedDayReservations(BuildContext context) {
+    if (!widget.salesMode || _selectedDate == null) {
+      return const SizedBox.shrink();
+    }
+    final reservations = _reservationsForOfferOnSelectedDate(
+      _selectedOffer ?? {},
+    );
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Reservas do dia',
+              style: Theme.of(
+                context,
+              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'A lista acompanha o passeio selecionado e a data marcada no calendário.',
+              style: TextStyle(color: Colors.blueGrey.shade700),
+            ),
+            const SizedBox(height: 10),
+            if (reservations.isEmpty)
+              const ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.event_available_outlined),
+                title: Text('Nenhuma reserva para este passeio nesta data.'),
+              )
+            else
+              ...reservations.map(
+                (reservation) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.confirmation_number_outlined),
+                  title: Text(
+                    reservation['reservation_number']?.toString() ??
+                        reservation['id']?.toString() ??
+                        'Reserva',
+                  ),
+                  subtitle: Text(
+                    '${reservation['customer_name'] ?? 'Cliente'} · '
+                    '${reservation['party_size'] ?? 1} participante(s)',
+                  ),
+                  trailing: _PaymentStatusChip(reservation: reservation),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -2549,6 +2639,10 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
         ),
       );
       children.add(const SizedBox(height: 12));
+      if (widget.salesMode) {
+        children.add(_buildSelectedDayReservations(context));
+        children.add(const SizedBox(height: 12));
+      }
     }
     children.add(const SizedBox(height: 16));
     for (final offer in widget.salesMode ? <Map<String, dynamic>>[] : _offers) {
@@ -2831,4 +2925,34 @@ class _InfoPill extends StatelessWidget {
     avatar: Icon(icon, size: 16),
     label: Text(text, overflow: TextOverflow.ellipsis),
   );
+}
+
+class _PaymentStatusChip extends StatelessWidget {
+  final Map<String, dynamic> reservation;
+
+  const _PaymentStatusChip({required this.reservation});
+
+  @override
+  Widget build(BuildContext context) {
+    final status =
+        reservation['payment_status']?.toString() ??
+        reservation['status']?.toString() ??
+        'pending';
+    final paid = status == 'paid' || status == 'confirmed';
+    final partial = status == 'partial' || status == 'pending_payment';
+    return Chip(
+      label: Text(
+        paid
+            ? 'Pago'
+            : partial
+            ? 'Parcial'
+            : 'Pendente',
+      ),
+      backgroundColor: paid
+          ? Colors.green.withValues(alpha: .14)
+          : partial
+          ? Colors.orange.withValues(alpha: .16)
+          : Colors.blueGrey.withValues(alpha: .12),
+    );
+  }
 }
