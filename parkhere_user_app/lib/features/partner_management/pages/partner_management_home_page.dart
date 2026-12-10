@@ -27,6 +27,7 @@ import '../../sports/pages/sports_field_operations_page.dart';
 import '../../tourism/pages/tourism_operations_page.dart';
 import '../../tourism/pages/tourism_services_page.dart';
 import '../../tourism/pages/tourism_reservations_management_page.dart';
+import '../../tourism/pages/tourism_offers_management_page.dart';
 import '../../car_wash/car_wash_services_page.dart';
 
 enum PartnerServiceHubMode { management, operations, reservations }
@@ -186,19 +187,15 @@ class _PartnerManagementBody extends StatelessWidget {
       case 'tourism_company':
       case 'tourism':
         _open(context, switch (mode) {
-          PartnerServiceHubMode.management => TourismServicesPage(
-            managementMode: !isOperator,
-            salesMode: isOperator,
-            initialUnitId: unit.id,
-          ),
+          PartnerServiceHubMode.management =>
+            isOperator
+                ? TourismReservationsManagementPage(initialUnitId: unit.id)
+                : TourismOffersManagementPage(initialUnitId: unit.id),
           PartnerServiceHubMode.operations => TourismOperationsPage(
             unitId: unit.id,
           ),
-          PartnerServiceHubMode.reservations => TourismServicesPage(
-            managementMode: true,
-            salesMode: true,
-            initialUnitId: unit.id,
-          ),
+          PartnerServiceHubMode.reservations =>
+            TourismReservationsManagementPage(initialUnitId: unit.id),
         });
       case 'sports_field':
         _open(
