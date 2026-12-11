@@ -163,6 +163,7 @@ class _SportsPartnerReservationsPageState
                   builder: (_) => SportsFieldBookingPage(
                     unitId: widget.unitId,
                     unitName: widget.unitName,
+                    operatorMode: true,
                   ),
                 ),
               ),

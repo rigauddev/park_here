@@ -7,10 +7,20 @@ import 'sports_field_reservations_page.dart';
 class SportsFieldBookingPage extends StatefulWidget {
   final String unitId;
   final String unitName;
+  final bool operatorMode;
+  final String? initialFieldId;
+  final DateTime? initialDay;
+  final TimeOfDay? initialStart;
+  final TimeOfDay? initialEnd;
   const SportsFieldBookingPage({
     super.key,
     required this.unitId,
     required this.unitName,
+    this.operatorMode = false,
+    this.initialFieldId,
+    this.initialDay,
+    this.initialStart,
+    this.initialEnd,
   });
 
   @override
@@ -21,18 +31,38 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
   final _api = ApiService();
   List<Map<String, dynamic>> _fields = [];
   String? _selectedField;
-  DateTime _day = DateTime.now();
-  TimeOfDay _start = const TimeOfDay(hour: 18, minute: 0);
-  TimeOfDay _end = const TimeOfDay(hour: 19, minute: 0);
+  late DateTime _day;
+  late TimeOfDay _start;
+  late TimeOfDay _end;
   bool _loading = true;
   bool _saving = false;
   bool _gridView = true;
   List<Map<String, dynamic>> _busySlots = [];
+  final _holderCpf = TextEditingController();
+  final _holderName = TextEditingController();
+  final _holderEmail = TextEditingController();
+  final _holderPhone = TextEditingController();
+  final List<TextEditingController> _participantCpfs = [];
 
   @override
   void initState() {
+    _day = widget.initialDay ?? DateTime.now();
+    _start = widget.initialStart ?? const TimeOfDay(hour: 18, minute: 0);
+    _end = widget.initialEnd ?? const TimeOfDay(hour: 19, minute: 0);
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _holderCpf.dispose();
+    _holderName.dispose();
+    _holderEmail.dispose();
+    _holderPhone.dispose();
+    for (final controller in _participantCpfs) {
+      controller.dispose();
+    }
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -41,12 +71,16 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
         '/sports/units/${widget.unitId}/fields/public',
       );
       if (!mounted) return;
-      final data = result is Map ? result['fields'] : result;
+      final data = result['fields'];
       setState(() {
         _fields = (data as List? ?? const [])
             .whereType<Map<String, dynamic>>()
             .toList();
-        _selectedField = _fields.isEmpty
+        _selectedField =
+            widget.initialFieldId != null &&
+                _fields.any((field) => field['id'] == widget.initialFieldId)
+            ? widget.initialFieldId
+            : _fields.isEmpty
             ? null
             : _fields.first['id'] as String?;
         _loading = false;
@@ -67,7 +101,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
         '/sports/units/${widget.unitId}/calendar/public?day=${_dateKey(_day)}',
       );
       if (!mounted) return;
-      final data = result is Map ? result['reservations'] : result;
+      final data = result['reservations'];
       setState(
         () => _busySlots = (data as List? ?? const [])
             .whereType<Map<String, dynamic>>()
@@ -99,8 +133,9 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
       context: context,
       initialTime: start ? _start : _end,
     );
-    if (value != null && mounted)
+    if (value != null && mounted) {
       setState(() => start ? _start = value : _end = value);
+    }
   }
 
   DateTime _dateTime(TimeOfDay time) =>
@@ -149,6 +184,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
       if (!mounted) return;
       final reservationId = created['id']?.toString();
       if (reservationId != null && reservationId.isNotEmpty) {
+        await _saveParticipants(reservationId, token);
         await _showPaymentStep(reservationId, token);
         if (!mounted) return;
       }
@@ -180,13 +216,143 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
         ),
       );
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('$error')));
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  Future<void> _saveParticipants(String reservationId, String token) async {
+    final cpfs = <String>{
+      _holderCpf.text.trim(),
+      ..._participantCpfs.map((controller) => controller.text.trim()),
+    }..removeWhere((cpf) => cpf.isEmpty);
+    for (final cpf in cpfs) {
+      await _api
+          .postAuthorized('/sports/reservations/$reservationId/participants', {
+            'cpf': cpf,
+            if (cpf == _holderCpf.text.trim() &&
+                _holderName.text.trim().isNotEmpty)
+              'name': _holderName.text.trim(),
+            if (cpf == _holderCpf.text.trim() &&
+                _holderEmail.text.trim().isNotEmpty)
+              'email': _holderEmail.text.trim(),
+            if (cpf == _holderCpf.text.trim() &&
+                _holderPhone.text.trim().isNotEmpty)
+              'phone': _holderPhone.text.trim(),
+          }, token);
+    }
+  }
+
+  Future<bool> _showParticipantStep() async {
+    final confirmed = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            20,
+            20,
+            MediaQuery.viewInsetsOf(context).bottom + 20,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '2. Participantes',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  widget.operatorMode
+                      ? 'Informe o CPF do titular. O sistema consulta clientes cadastrados ou cria o pré-cadastro ao concluir.'
+                      : 'Informe o CPF do titular e convide outros participantes.',
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _holderCpf,
+                  decoration: const InputDecoration(
+                    labelText: 'CPF do titular *',
+                  ),
+                ),
+                if (widget.operatorMode) ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _holderName,
+                    decoration: const InputDecoration(
+                      labelText: 'Nome completo',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _holderEmail,
+                    decoration: const InputDecoration(labelText: 'E-mail'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _holderPhone,
+                    decoration: const InputDecoration(labelText: 'Contato'),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                ..._participantCpfs.asMap().entries.map(
+                  (entry) => Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: TextField(
+                      controller: entry.value,
+                      decoration: InputDecoration(
+                        labelText: 'Participante ${entry.key + 1} · CPF',
+                        suffixIcon: IconButton(
+                          icon: const Icon(Icons.close),
+                          onPressed: () => setSheetState(() {
+                            final removed = _participantCpfs.removeAt(
+                              entry.key,
+                            );
+                            removed.dispose();
+                          }),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => setSheetState(
+                      () => _participantCpfs.add(TextEditingController()),
+                    ),
+                    icon: const Icon(Icons.person_add_alt_1),
+                    label: const Text('Adicionar participante'),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                FilledButton(
+                  onPressed: () {
+                    if (_holderCpf.text.trim().isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Informe o CPF do titular.'),
+                        ),
+                      );
+                      return;
+                    }
+                    Navigator.pop(sheetContext, true);
+                  },
+                  child: const Text('Continuar para pagamento'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    return confirmed == true;
   }
 
   Future<void> _showPaymentStep(String reservationId, String token) async {
@@ -195,7 +361,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
+        builder: (_, setDialogState) => AlertDialog(
           title: const Text('Pagamento da reserva'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -245,14 +411,17 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
                     {'method': method},
                     token,
                   );
-                  if (dialogContext.mounted) Navigator.pop(dialogContext, true);
+                  if (dialogContext.mounted) {
+                    Navigator.pop(dialogContext, true);
+                  }
                 } catch (error) {
-                  if (dialogContext.mounted)
+                  if (dialogContext.mounted) {
                     Navigator.pop(dialogContext, false);
-                  if (mounted)
-                    ScaffoldMessenger.of(
-                      context,
-                    ).showSnackBar(SnackBar(content: Text('$error')));
+                  }
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(SnackBar(content: Text('$error')));
                 }
               },
               child: const Text('Confirmar pagamento'),
@@ -269,44 +438,6 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
           ),
         ),
       );
-    }
-  }
-
-  Future<void> _requestRecurring() async {
-    if (_selectedField == null) return;
-    final until = await showDatePicker(
-      context: context,
-      firstDate: _day.add(const Duration(days: 7)),
-      lastDate: _day.add(const Duration(days: 366)),
-      initialDate: _day.add(const Duration(days: 30)),
-    );
-    if (until == null) return;
-    final start = _dateTime(_start);
-    final end = _dateTime(_end);
-    if (!end.isAfter(start)) return;
-    try {
-      final token = (await LocalStorageService().getTokens())['access'];
-      if (token == null) throw Exception('Sessão expirada.');
-      await _api.postAuthorized('/sports/reservations/recurring', {
-        'field_id': _selectedField,
-        'starts_at': start.toUtc().toIso8601String(),
-        'ends_at': end.toUtc().toIso8601String(),
-        'recurrence_until': _dateKey(until),
-      }, token);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Solicitação recorrente enviada para aprovação do gestor.',
-            ),
-          ),
-        );
-      }
-    } catch (error) {
-      if (mounted)
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('$error')));
     }
   }
 
@@ -544,9 +675,11 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
               FilledButton.icon(
                 onPressed: _saving
                     ? null
-                    : () {
+                    : () async {
                         Navigator.pop(context);
-                        _reserve();
+                        if (await _showParticipantStep()) {
+                          await _reserve();
+                        }
                       },
                 icon: const Icon(Icons.payment),
                 label: const Text('Continuar para pagamento'),

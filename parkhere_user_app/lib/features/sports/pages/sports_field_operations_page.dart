@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
 import 'sports_partner_reservations_page.dart';
+import 'sports_field_booking_page.dart';
 
 class SportsFieldOperationsPage extends StatefulWidget {
   final String unitId;
@@ -175,6 +176,24 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
     }
   }
 
+  void _openNewReservation({Map<String, dynamic>? slot}) {
+    final start = slot == null ? null : _parse(slot['starts_at']);
+    final end = slot == null ? null : _parse(slot['ends_at']);
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SportsFieldBookingPage(
+          unitId: widget.unitId,
+          unitName: widget.unitName,
+          operatorMode: true,
+          initialFieldId: slot?['field_id']?.toString(),
+          initialDay: start,
+          initialStart: start == null ? null : TimeOfDay.fromDateTime(start),
+          initialEnd: end == null ? null : TimeOfDay.fromDateTime(end),
+        ),
+      ),
+    );
+  }
+
   void _showReservationDetails(Map<String, dynamic> reservation) {
     final remaining = _parse(reservation['ends_at']).difference(DateTime.now());
     showDialog<void>(
@@ -195,144 +214,6 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
         ],
       ),
     );
-  }
-
-  Future<void> _createReservation({Map<String, dynamic>? slot}) async {
-    if (_fields.isEmpty) return;
-    var fieldId = slot?['field_id'] as String? ?? _fields.first['id'] as String;
-    var start = slot == null
-        ? DateTime(_day.year, _day.month, _day.day, 18)
-        : _parse(slot['starts_at']);
-    var end = slot == null
-        ? start.add(const Duration(hours: 1))
-        : _parse(slot['ends_at']);
-    final startText = TextEditingController(text: _time(start));
-    final endText = TextEditingController(text: _time(end));
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (_, setDialog) {
-          final selected = _fields.firstWhere(
-            (f) => f['id'] == fieldId,
-            orElse: () => _fields.first,
-          );
-          final total =
-              (selected['price_per_hour'] as num? ?? 0).toDouble() *
-              (end.difference(start).inMinutes / 60);
-          return AlertDialog(
-            title: const Text('Criar reserva'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DropdownButtonFormField<String>(
-                    initialValue: fieldId,
-                    decoration: const InputDecoration(
-                      labelText: 'Campo / quadra',
-                    ),
-                    items: _fields
-                        .map(
-                          (f) => DropdownMenuItem(
-                            value: f['id'] as String,
-                            child: Text(
-                              '${f['name']} · ${_money(f['price_per_hour'])}/h',
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) => setDialog(() => fieldId = v ?? fieldId),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: startText,
-                          decoration: const InputDecoration(
-                            labelText: 'Início (HH:mm)',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          controller: endText,
-                          decoration: const InputDecoration(
-                            labelText: 'Término (HH:mm)',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'Total estimado: ${_money(total)}',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    onPressed: () => _message(
-                      'Reserva recorrente ficará pendente de aprovação do gestor.',
-                    ),
-                    icon: const Icon(Icons.repeat),
-                    label: const Text('Solicitar reserva recorrente'),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext, false),
-                child: const Text('Cancelar'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  final a = startText.text.split(':');
-                  final b = endText.text.split(':');
-                  if (a.length != 2 || b.length != 2) return;
-                  start = DateTime(
-                    _day.year,
-                    _day.month,
-                    _day.day,
-                    int.tryParse(a[0]) ?? 0,
-                    int.tryParse(a[1]) ?? 0,
-                  );
-                  end = DateTime(
-                    _day.year,
-                    _day.month,
-                    _day.day,
-                    int.tryParse(b[0]) ?? 0,
-                    int.tryParse(b[1]) ?? 0,
-                  );
-                  if (!end.isAfter(start)) return;
-                  try {
-                    await _api.postAuthorized('/sports/reservations', {
-                      'field_id': fieldId,
-                      'starts_at': start.toUtc().toIso8601String(),
-                      'ends_at': end.toUtc().toIso8601String(),
-                    }, await _token());
-                    if (dialogContext.mounted) {
-                      Navigator.pop(dialogContext, true);
-                    }
-                    _message('Reserva criada com sucesso.');
-                    _load();
-                  } catch (error) {
-                    _message('Não foi possível criar a reserva: $error');
-                  }
-                },
-                child: const Text('Confirmar reserva'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-    startText.dispose();
-    endText.dispose();
-    if (result == true) _load();
   }
 
   @override
@@ -687,7 +568,7 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
                         .join(' | ');
               return InkWell(
                 onTap: reservation == null
-                    ? () => _createReservation(
+                    ? () => _openNewReservation(
                         slot: {
                           'field_id': _fields.isEmpty
                               ? null
@@ -786,7 +667,7 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
           ),
           const SizedBox(height: 14),
           FilledButton.icon(
-            onPressed: () => _createReservation(),
+            onPressed: _openNewReservation,
             icon: const Icon(Icons.add),
             label: const Text('Criar nova reserva'),
           ),
