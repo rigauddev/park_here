@@ -254,7 +254,10 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       // whose profile does not require an opened shift (for example a
       // tourism operator assigned to a dayless schedule).
       area == _MainArea.tourismReservations ||
-      area == _MainArea.tourismManagement;
+      area == _MainArea.tourismManagement ||
+      area == _MainArea.sportsOperations ||
+      area == _MainArea.reservations ||
+      area == _MainArea.rentalReservations;
 
   List<PartnerServiceUnit> _partnerServiceUnits() {
     final profile = ref.read(partnerProfileProvider).asData?.value;
@@ -1184,7 +1187,11 @@ class _WebMenu extends ConsumerWidget {
                   groups:
                       (!isOperator ||
                           operatorHasShiftToday ||
-                          serviceUnits.any(_isTourismUnit))
+                          serviceUnits.any(
+                            (unit) =>
+                                _isTourismUnit(unit) ||
+                                unit.serviceType == 'sports_field',
+                          ))
                       ? _operationalGroups(serviceUnits)
                       : const [],
                   selectedArea: selectedArea,
@@ -1437,6 +1444,20 @@ class _WebMenu extends ConsumerWidget {
             _MainArea.sportsOperations,
           ),
         );
+        items.add(
+          _MenuItem(
+            Icons.calendar_month_outlined,
+            'Reservas',
+            _MainArea.reservations,
+          ),
+        );
+        items.add(
+          _MenuItem(
+            Icons.tune_outlined,
+            'Gestão do serviço',
+            _MainArea.management,
+          ),
+        );
       } else if (entry.key == 'tourism_company' || entry.key == 'tourism') {
         items.add(
           _MenuItem(
@@ -1635,7 +1656,11 @@ class _MobileDrawer extends StatelessWidget {
                     ),
                   if (!isOperator ||
                       operatorHasShiftToday ||
-                      serviceUnits.any(_isTourismUnit))
+                      serviceUnits.any(
+                        (unit) =>
+                            _isTourismUnit(unit) ||
+                            unit.serviceType == 'sports_field',
+                      ))
                     ..._mobileOperationalGroups(serviceUnits, onSelected),
                   if (convenienceEnabled &&
                       serviceUnits.any(
@@ -1836,6 +1861,20 @@ class _MobileDrawer extends StatelessWidget {
             icon: Icons.sports_soccer_outlined,
             title: 'Operação dos campos',
             onTap: () => onSelected(_MainArea.sportsOperations),
+          ),
+        );
+        items.add(
+          _MobileMenuItem(
+            icon: Icons.calendar_month_outlined,
+            title: 'Reservas',
+            onTap: () => onSelected(_MainArea.reservations),
+          ),
+        );
+        items.add(
+          _MobileMenuItem(
+            icon: Icons.tune_outlined,
+            title: 'Gestão do serviço',
+            onTap: () => onSelected(_MainArea.management),
           ),
         );
       } else if (entry.key == 'tourism_company' || entry.key == 'tourism') {

@@ -115,14 +115,61 @@ class _PartnerManagementBody extends StatelessWidget {
         else
           ...partner.serviceUnits.map(
             (unit) => Card(
-              child: ListTile(
-                leading: Icon(_unitIcon(unit.serviceType)),
-                title: Text(unit.name),
-                subtitle: Text(
-                  '${unit.serviceLabel} · ${unit.unitKind == 'matrix' ? 'Matriz' : 'Filial'}${unit.isActive ? '' : ' · Inativa'}',
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: Icon(_unitIcon(unit.serviceType)),
+                      title: Text(unit.name),
+                      subtitle: Text(
+                        '${unit.serviceLabel} · ${unit.unitKind == 'matrix' ? 'Matriz' : 'Filial'}${unit.isActive ? '' : ' · Inativa'}',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => _openUnit(context, partner, unit, mode),
+                    ),
+                    if (mode == PartnerServiceHubMode.management)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: () => _openUnit(
+                                context,
+                                partner,
+                                unit,
+                                PartnerServiceHubMode.management,
+                              ),
+                              icon: const Icon(Icons.tune_outlined),
+                              label: const Text('Gestão do serviço'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: () => _openUnit(
+                                context,
+                                partner,
+                                unit,
+                                PartnerServiceHubMode.reservations,
+                              ),
+                              icon: const Icon(Icons.calendar_month_outlined),
+                              label: const Text('Reservas'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: () => _openUnit(
+                                context,
+                                partner,
+                                unit,
+                                PartnerServiceHubMode.operations,
+                              ),
+                              icon: const Icon(Icons.play_circle_outline),
+                              label: const Text('Operação'),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
                 ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _openUnit(context, partner, unit, mode),
               ),
             ),
           ),

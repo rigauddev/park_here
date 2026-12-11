@@ -193,7 +193,29 @@ class _SportsPartnerReservationsPageState
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
                   const SizedBox(height: 18),
-                  _calendarHeader(),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final calendar = _calendarCard();
+                      final pending = _pendingSection();
+                      if (constraints.maxWidth >= 900) {
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: calendar),
+                            const SizedBox(width: 16),
+                            Expanded(child: pending),
+                          ],
+                        );
+                      }
+                      return Column(
+                        children: [
+                          calendar,
+                          const SizedBox(height: 16),
+                          pending,
+                        ],
+                      );
+                    },
+                  ),
                   const SizedBox(height: 16),
                   _daySummary(),
                   const SizedBox(height: 16),
@@ -204,25 +226,182 @@ class _SportsPartnerReservationsPageState
     );
   }
 
-  Widget _calendarHeader() => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 12,
-        runSpacing: 12,
-        children: [
-          Text('Calendário', style: Theme.of(context).textTheme.titleLarge),
-          OutlinedButton.icon(
-            onPressed: _pickDay,
-            icon: const Icon(Icons.calendar_month),
-            label: Text(_dateLabel(_day)),
-          ),
-        ],
+  Widget _calendarCard() {
+    final first = DateTime(_day.year, _day.month, 1);
+    final days = DateTime(_day.year, _day.month + 1, 0).day;
+    final leading = first.weekday - 1;
+    final cells = List<DateTime?>.filled(leading, null);
+    cells.addAll(
+      List.generate(
+        days,
+        (index) => DateTime(_day.year, _day.month, index + 1),
       ),
-    ),
-  );
+    );
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Calendário',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                OutlinedButton.icon(
+                  onPressed: _pickDay,
+                  icon: const Icon(Icons.calendar_month),
+                  label: Text(
+                    '${_day.month.toString().padLeft(2, '0')}/${_day.year}',
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: ['SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB', 'DOM']
+                  .map(
+                    (label) => Expanded(
+                      child: Center(
+                        child: Text(
+                          label,
+                          style: Theme.of(context).textTheme.labelSmall,
+                        ),
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+            const SizedBox(height: 6),
+            GridView.builder(
+              itemCount: cells.length,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 7,
+                crossAxisSpacing: 6,
+                mainAxisSpacing: 6,
+                childAspectRatio: 1.15,
+              ),
+              itemBuilder: (context, index) {
+                final date = cells[index];
+                if (date == null) return const SizedBox.shrink();
+                final selected =
+                    date.year == _day.year &&
+                    date.month == _day.month &&
+                    date.day == _day.day;
+                final count = _reservations.where((row) {
+                  final starts = DateTime.tryParse(
+                    '${row['starts_at']}',
+                  )?.toLocal();
+                  return starts?.year == date.year &&
+                      starts?.month == date.month &&
+                      starts?.day == date.day;
+                }).length;
+                return InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () async {
+                    setState(() => _day = date);
+                    await _load();
+                  },
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? Theme.of(context).colorScheme.primaryContainer
+                          : null,
+                      border: Border.all(
+                        color: selected
+                            ? Theme.of(context).colorScheme.primary
+                            : Colors.grey.shade300,
+                      ),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    padding: const EdgeInsets.all(5),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          '${date.day}',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        if (count > 0)
+                          Text(
+                            '$count',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _pendingSection() {
+    final pending = _reservations
+        .where((row) {
+          final status = '${row['status'] ?? ''}';
+          return status == 'pending' ||
+              status == 'awaiting_payment' ||
+              row['payment_status'] != 'paid';
+        })
+        .take(4)
+        .toList();
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Solicitações pendentes',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 8),
+            if (pending.isEmpty)
+              const ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.check_circle_outline, color: Colors.green),
+                title: Text('Nenhuma solicitação pendente'),
+              )
+            else
+              ...pending.map(
+                (row) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const CircleAvatar(
+                    child: Icon(Icons.person_outline),
+                  ),
+                  title: Text(
+                    '${row['holder_name'] ?? row['customer_name'] ?? 'Titular da reserva'}',
+                  ),
+                  subtitle: Text(
+                    '${_fieldName(row['field_id'])} · ${_time(row['starts_at'])}',
+                  ),
+                  trailing: TextButton(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            SportsReservationDetailsPage(reservation: row),
+                      ),
+                    ),
+                    child: const Text('Analisar'),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _daySummary() => LayoutBuilder(
     builder: (context, constraints) {
