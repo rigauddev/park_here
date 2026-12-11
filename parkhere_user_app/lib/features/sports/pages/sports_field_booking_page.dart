@@ -2,7 +2,23 @@ import 'package:flutter/material.dart';
 
 import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
+import '../../../core/widgets/form_input_formatters.dart';
 import 'sports_field_reservations_page.dart';
+
+class _ParticipantDraft {
+  final cpf = TextEditingController();
+  final name = TextEditingController();
+  final email = TextEditingController();
+  final phone = TextEditingController();
+  bool found = false;
+
+  void dispose() {
+    cpf.dispose();
+    name.dispose();
+    email.dispose();
+    phone.dispose();
+  }
+}
 
 class SportsFieldBookingPage extends StatefulWidget {
   final String unitId;
@@ -44,7 +60,10 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
   final _holderName = TextEditingController();
   final _holderEmail = TextEditingController();
   final _holderPhone = TextEditingController();
-  final List<TextEditingController> _participantCpfs = [];
+  final List<_ParticipantDraft> _participants = [];
+  bool _holderFound = false;
+  bool _lookingUpHolder = false;
+  final Set<_ParticipantDraft> _lookingUpParticipants = <_ParticipantDraft>{};
 
   @override
   void initState() {
@@ -398,8 +417,8 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
     _holderName.dispose();
     _holderEmail.dispose();
     _holderPhone.dispose();
-    for (final controller in _participantCpfs) {
-      controller.dispose();
+    for (final participant in _participants) {
+      participant.dispose();
     }
     super.dispose();
   }
@@ -566,25 +585,112 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
   }
 
   Future<void> _saveParticipants(String reservationId, String token) async {
-    final cpfs = <String>{
-      _holderCpf.text.trim(),
-      ..._participantCpfs.map((controller) => controller.text.trim()),
-    }..removeWhere((cpf) => cpf.isEmpty);
-    for (final cpf in cpfs) {
+    final seen = <String>{};
+    final drafts = <({String cpf, String name, String email, String phone})>[
+      (
+        cpf: _holderCpf.text.trim(),
+        name: _holderName.text.trim(),
+        email: _holderEmail.text.trim(),
+        phone: _holderPhone.text.trim(),
+      ),
+      ..._participants.map(
+        (participant) => (
+          cpf: participant.cpf.text.trim(),
+          name: participant.name.text.trim(),
+          email: participant.email.text.trim(),
+          phone: participant.phone.text.trim(),
+        ),
+      ),
+    ];
+    for (final draft in drafts) {
+      final cpf = draft.cpf.trim();
+      if (cpf.isEmpty || !seen.add(cpf.replaceAll(RegExp(r'\D'), ''))) {
+        continue;
+      }
       await _api
           .postAuthorized('/sports/reservations/$reservationId/participants', {
             'cpf': cpf,
-            if (cpf == _holderCpf.text.trim() &&
-                _holderName.text.trim().isNotEmpty)
-              'name': _holderName.text.trim(),
-            if (cpf == _holderCpf.text.trim() &&
-                _holderEmail.text.trim().isNotEmpty)
-              'email': _holderEmail.text.trim(),
-            if (cpf == _holderCpf.text.trim() &&
-                _holderPhone.text.trim().isNotEmpty)
-              'phone': _holderPhone.text.trim(),
+            if (draft.name.trim().isNotEmpty) 'name': draft.name.trim(),
+            if (draft.email.trim().isNotEmpty) 'email': draft.email.trim(),
+            if (draft.phone.trim().isNotEmpty) 'phone': draft.phone.trim(),
           }, token);
     }
+  }
+
+  Future<Map<String, dynamic>?> _lookupCustomer(String cpf) async {
+    if (!widget.operatorMode) return null;
+    final digits = cpf.replaceAll(RegExp(r'\D'), '');
+    if (digits.length != 11) {
+      throw Exception('Informe um CPF válido para pesquisar.');
+    }
+    final token = (await LocalStorageService().getTokens())['access'];
+    if (token == null) throw Exception('Sessão expirada.');
+    final response = await _api.getAuthorizedMap(
+      '/tourism/customers/lookup?cpf=$digits',
+      token,
+    );
+    if (response['found'] != true) return null;
+    return (response['customer'] as Map?)?.cast<String, dynamic>();
+  }
+
+  Future<void> _lookupHolderCustomer() async {
+    if (_lookingUpHolder) return;
+    setState(() => _lookingUpHolder = true);
+    try {
+      final customer = await _lookupCustomer(_holderCpf.text);
+      if (!mounted) return;
+      if (customer == null) {
+        setState(() => _holderFound = false);
+        _message(
+          'Cliente não encontrado. Preencha os dados para o pré-cadastro.',
+        );
+      } else {
+        setState(() {
+          _holderFound = true;
+          _holderName.text = '${customer['name'] ?? ''}';
+          _holderEmail.text = '${customer['email'] ?? ''}';
+          _holderPhone.text = '${customer['phone'] ?? ''}';
+        });
+        _message('Cliente encontrado: ${customer['name'] ?? ''}');
+      }
+    } catch (error) {
+      if (mounted) _message('$error');
+    } finally {
+      if (mounted) setState(() => _lookingUpHolder = false);
+    }
+  }
+
+  Future<void> _lookupParticipantCustomer(_ParticipantDraft draft) async {
+    if (_lookingUpParticipants.contains(draft)) return;
+    setState(() => _lookingUpParticipants.add(draft));
+    try {
+      final customer = await _lookupCustomer(draft.cpf.text);
+      if (!mounted) return;
+      if (customer == null) {
+        draft.found = false;
+        _message(
+          'Participante não encontrado. Preencha nome, e-mail e contato.',
+        );
+      } else {
+        setState(() {
+          draft.found = true;
+          draft.name.text = '${customer['name'] ?? ''}';
+          draft.email.text = '${customer['email'] ?? ''}';
+          draft.phone.text = '${customer['phone'] ?? ''}';
+        });
+        _message('Participante encontrado: ${customer['name'] ?? ''}');
+      }
+    } catch (error) {
+      if (mounted) _message('$error');
+    } finally {
+      if (mounted) setState(() => _lookingUpParticipants.remove(draft));
+    }
+  }
+
+  void _message(String message) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<bool> _showParticipantStep() async {
@@ -616,9 +722,29 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
                 const SizedBox(height: 14),
                 TextField(
                   controller: _holderCpf,
-                  decoration: const InputDecoration(
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [BrazilianInputFormatters.cpf],
+                  decoration: InputDecoration(
                     labelText: 'CPF do titular *',
+                    suffixIcon: widget.operatorMode
+                        ? IconButton(
+                            tooltip: 'Buscar cliente',
+                            onPressed: _lookingUpHolder
+                                ? null
+                                : _lookupHolderCustomer,
+                            icon: _lookingUpHolder
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.search),
+                          )
+                        : null,
                   ),
+                  onChanged: (_) => _holderFound = false,
                 ),
                 if (widget.operatorMode) ...[
                   const SizedBox(height: 10),
@@ -634,32 +760,95 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
                     decoration: const InputDecoration(labelText: 'E-mail'),
                   ),
                   const SizedBox(height: 10),
-                  TextField(
+                  CountryPhoneField(
                     controller: _holderPhone,
-                    decoration: const InputDecoration(labelText: 'Contato'),
+                    labelText: 'Contato',
                   ),
                 ],
                 const SizedBox(height: 12),
-                ..._participantCpfs.asMap().entries.map(
-                  (entry) => Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: TextField(
-                      controller: entry.value,
-                      decoration: InputDecoration(
-                        labelText: 'Participante ${entry.key + 1} · CPF',
-                        suffixIcon: IconButton(
-                          icon: const Icon(Icons.close),
-                          onPressed: () => setSheetState(() {
-                            final removed = _participantCpfs.removeAt(
-                              entry.key,
-                            );
-                            removed.dispose();
-                          }),
-                        ),
+                ..._participants.asMap().entries.map((entry) {
+                  final index = entry.key;
+                  final participant = entry.value;
+                  final searching = _lookingUpParticipants.contains(
+                    participant,
+                  );
+                  return Card(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        children: [
+                          TextField(
+                            controller: participant.cpf,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [BrazilianInputFormatters.cpf],
+                            decoration: InputDecoration(
+                              labelText: 'Participante ${index + 1} · CPF *',
+                              suffixIcon: widget.operatorMode
+                                  ? Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        IconButton(
+                                          tooltip: 'Buscar cliente',
+                                          onPressed: searching
+                                              ? null
+                                              : () =>
+                                                    _lookupParticipantCustomer(
+                                                      participant,
+                                                    ),
+                                          icon: searching
+                                              ? const SizedBox(
+                                                  width: 18,
+                                                  height: 18,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                        strokeWidth: 2,
+                                                      ),
+                                                )
+                                              : const Icon(Icons.search),
+                                        ),
+                                        IconButton(
+                                          tooltip: 'Remover participante',
+                                          icon: const Icon(Icons.close),
+                                          onPressed: () => setSheetState(() {
+                                            final removed = _participants
+                                                .removeAt(index);
+                                            removed.dispose();
+                                          }),
+                                        ),
+                                      ],
+                                    )
+                                  : null,
+                            ),
+                            onChanged: (_) => participant.found = false,
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: participant.name,
+                            decoration: InputDecoration(
+                              labelText: participant.found
+                                  ? 'Nome encontrado'
+                                  : 'Nome completo *',
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: participant.email,
+                            keyboardType: TextInputType.emailAddress,
+                            decoration: const InputDecoration(
+                              labelText: 'E-mail *',
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          CountryPhoneField(
+                            controller: participant.phone,
+                            labelText: 'Contato',
+                          ),
+                        ],
                       ),
                     ),
-                  ),
-                ),
+                  );
+                }),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
                   initialValue: _paymentSplit,
@@ -690,7 +879,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
                   alignment: Alignment.centerLeft,
                   child: TextButton.icon(
                     onPressed: () => setSheetState(
-                      () => _participantCpfs.add(TextEditingController()),
+                      () => _participants.add(_ParticipantDraft()),
                     ),
                     icon: const Icon(Icons.person_add_alt_1),
                     label: const Text('Adicionar participante'),
@@ -699,13 +888,46 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
                 const SizedBox(height: 10),
                 FilledButton(
                   onPressed: () {
-                    if (_holderCpf.text.trim().isEmpty) {
+                    if (_holderCpf.text.replaceAll(RegExp(r'\D'), '').length !=
+                        11) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                          content: Text('Informe o CPF do titular.'),
+                          content: Text(
+                            'Informe um CPF válido para o titular.',
+                          ),
                         ),
                       );
                       return;
+                    }
+                    if (widget.operatorMode &&
+                        !_holderFound &&
+                        (_holderName.text.trim().isEmpty ||
+                            _holderEmail.text.trim().isEmpty)) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Para um novo cliente, informe nome e e-mail do titular.',
+                          ),
+                        ),
+                      );
+                      return;
+                    }
+                    for (final participant in _participants) {
+                      if (participant.cpf.text
+                                  .replaceAll(RegExp(r'\D'), '')
+                                  .length !=
+                              11 ||
+                          participant.name.text.trim().isEmpty ||
+                          participant.email.text.trim().isEmpty) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Preencha CPF, nome e e-mail de cada participante.',
+                            ),
+                          ),
+                        );
+                        return;
+                      }
                     }
                     Navigator.pop(sheetContext, true);
                   },
