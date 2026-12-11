@@ -30,7 +30,10 @@ class _TourismOperatorReservationPageState
   String? _token;
   bool _loading = true;
   bool _saving = false;
+  int? _lookingUpPassenger;
   int _step = 0;
+  final _formKey = GlobalKey<FormState>();
+  String? _reservationNumber;
   DateTime _date = DateTime.now().add(const Duration(days: 1));
   String? _offerId;
   String? _departureId;
@@ -89,14 +92,65 @@ class _TourismOperatorReservationPageState
     }
   }
 
+  Future<void> _lookupPassenger(int index) async {
+    if (_token == null || index >= _passengers.length) return;
+    final passenger = _passengers[index];
+    final cpf = passenger.cpf.text.replaceAll(RegExp(r'\D'), '');
+    if (cpf.length != 11) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Informe um CPF válido para pesquisar.')),
+      );
+      return;
+    }
+    setState(() => _lookingUpPassenger = index);
+    try {
+      final result = await _api.getAuthorizedMap(
+        '/tourism/customers/lookup?cpf=$cpf',
+        _token!,
+      );
+      if (!mounted) return;
+      final customer = result['customer'];
+      if (result['found'] != true || customer is! Map) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Cliente não encontrado. Preencha o cadastro para esta reserva.',
+            ),
+          ),
+        );
+        return;
+      }
+      passenger.name.text = customer['name']?.toString() ?? '';
+      passenger.email.text = customer['email']?.toString() ?? '';
+      passenger.phone.text = customer['phone']?.toString() ?? '';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Cliente encontrado: ${passenger.name.text}')),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível pesquisar o CPF: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _lookingUpPassenger = null);
+    }
+  }
+
   String _dayKey(DateTime value) =>
       '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
 
-  Map<String, dynamic>? get _offer =>
-      _offers.cast<Map<String, dynamic>?>().firstWhere(
-        (item) => item?['id']?.toString() == _offerId,
-        orElse: () => null,
-      );
+  Map<String, dynamic>? get _offer {
+    for (final item in _offers) {
+      if (item['id']?.toString() == _offerId) return item;
+    }
+    return null;
+  }
+
+  double _amount(dynamic value) {
+    if (value is num) return value.toDouble();
+    return double.tryParse(value?.toString().replaceAll(',', '.') ?? '') ?? 0;
+  }
 
   Future<void> _pickDate() async {
     final date = await showDatePicker(
@@ -117,10 +171,33 @@ class _TourismOperatorReservationPageState
   bool _validateStep() {
     if (_step == 0) return _offerId != null;
     if (_step == 1) {
-      final first = _passengers.first;
-      return first.name.text.trim().split(RegExp(r'\s+')).length >= 2 &&
-          first.cpf.text.trim().isNotEmpty;
+      final valid = _formKey.currentState?.validate() ?? false;
+      final cpfs = _passengers
+          .map((item) => item.cpf.text.replaceAll(RegExp(r'\D'), ''))
+          .where((item) => item.isNotEmpty)
+          .toList();
+      final duplicateCpf = cpfs.toSet().length != cpfs.length;
+      final firstPhone = _passengers.first.phone.text.trim();
+      if (duplicateCpf) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'O mesmo CPF não pode aparecer duas vezes na reserva.',
+            ),
+          ),
+        );
+      }
+      if (firstPhone.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Informe o contato do primeiro passageiro.'),
+          ),
+        );
+      }
+      return valid && !duplicateCpf && firstPhone.isNotEmpty;
     }
+    if (_step == 3)
+      return _paymentMethod.isNotEmpty && _paymentStatus.isNotEmpty;
     return true;
   }
 
@@ -133,17 +210,18 @@ class _TourismOperatorReservationPageState
       );
       return;
     }
-    if (_step < 3)
-      setState(() => _step++);
-    else
+    if (_step == 4) {
       _save();
+    } else if (_step < 5) {
+      setState(() => _step++);
+    }
   }
 
   Future<void> _save() async {
     if (_token == null || _offerId == null || _saving) return;
     setState(() => _saving = true);
     try {
-      await _api.postAuthorized('/tourism/reservations', {
+      final response = await _api.postAuthorized('/tourism/reservations', {
         'offer_id': _offerId,
         'scheduled_date': DateTime(
           _date.year,
@@ -169,22 +247,14 @@ class _TourismOperatorReservationPageState
             .toList(),
       }, _token!);
       if (!mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Reserva criada'),
-          content: const Text(
-            'A reserva foi registrada e já está disponível no calendário e na gestão de reservas.',
-          ),
-          actions: [
-            FilledButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Fechar'),
-            ),
-          ],
-        ),
-      );
-      if (mounted) Navigator.pop(context, true);
+      final reservation = response['reservation'];
+      setState(() {
+        _reservationNumber = reservation is Map
+            ? reservation['reservation_number']?.toString() ??
+                  reservation['id']?.toString()
+            : null;
+        _step = 5;
+      });
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -218,30 +288,41 @@ class _TourismOperatorReservationPageState
   Widget _buildBody(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) => SingleChildScrollView(
       padding: EdgeInsets.all(constraints.maxWidth < 700 ? 14 : 28),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _stepper(context),
-          const SizedBox(height: 16),
-          _stepContent(context),
-          const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1180),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (_step > 0)
-                OutlinedButton(
-                  onPressed: () => setState(() => _step--),
-                  child: const Text('Voltar'),
-                ),
-              const SizedBox(width: 10),
-              FilledButton.icon(
-                onPressed: _saving ? null : _next,
-                icon: Icon(_step == 3 ? Icons.check : Icons.arrow_forward),
-                label: Text(_step == 3 ? 'Confirmar reserva' : 'Continuar'),
+              _stepper(context),
+              const SizedBox(height: 16),
+              Form(key: _formKey, child: _stepContent(context)),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (_step > 0)
+                    OutlinedButton(
+                      onPressed: () => setState(() => _step--),
+                      child: const Text('Voltar'),
+                    ),
+                  if (_step < 5) ...[
+                    const SizedBox(width: 10),
+                    FilledButton.icon(
+                      onPressed: _saving ? null : _next,
+                      icon: Icon(
+                        _step == 4 ? Icons.check : Icons.arrow_forward,
+                      ),
+                      label: Text(
+                        _step == 4 ? 'Confirmar reserva' : 'Continuar',
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ],
           ),
-        ],
+        ),
       ),
     ),
   );
@@ -253,7 +334,7 @@ class _TourismOperatorReservationPageState
         spacing: 18,
         runSpacing: 8,
         children: [
-          for (var i = 0; i < 4; i++)
+          for (var i = 0; i < 6; i++)
             Chip(
               avatar: CircleAvatar(
                 backgroundColor: i <= _step
@@ -265,7 +346,14 @@ class _TourismOperatorReservationPageState
                 ),
               ),
               label: Text(
-                ['Período e passeio', 'Passageiros', 'Pagamento', 'Resumo'][i],
+                [
+                  'Período',
+                  'Passageiros',
+                  'Transporte',
+                  'Pagamento',
+                  'Resumo',
+                  'Concluído',
+                ][i],
               ),
             ),
         ],
@@ -276,8 +364,10 @@ class _TourismOperatorReservationPageState
   Widget _stepContent(BuildContext context) => switch (_step) {
     0 => _periodStep(context),
     1 => _passengersStep(context),
-    2 => _paymentStep(context),
-    _ => _summaryStep(context),
+    2 => _transportStep(context),
+    3 => _paymentStep(context),
+    4 => _summaryStep(context),
+    _ => _completeStep(context),
   };
 
   Widget _card(String title, Widget child) => Card(
@@ -298,7 +388,7 @@ class _TourismOperatorReservationPageState
   );
 
   Widget _periodStep(BuildContext context) => _card(
-    '1. Período, passeio e transporte',
+    '1. Período e passeio',
     Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -337,47 +427,33 @@ class _TourismOperatorReservationPageState
             if (mounted) setState(() {});
           },
         ),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<String>(
-          value: _departureId,
-          decoration: const InputDecoration(
-            labelText: 'Transporte / saída (opcional)',
-            border: OutlineInputBorder(),
-          ),
-          items: [
-            const DropdownMenuItem<String>(
-              value: null,
-              child: Text('Definir depois'),
-            ),
-            ..._departures.map(
-              (departure) => DropdownMenuItem(
-                value: departure['id']?.toString(),
-                child: Text(
-                  '${departure['fleet_name'] ?? 'Transporte'} · ${departure['departure_at'] ?? ''}',
-                ),
-              ),
-            ),
-          ],
-          onChanged: (value) => setState(() => _departureId = value),
+      ],
+    ),
+  );
+
+  Widget _transportStep(BuildContext context) => _card(
+    '3. Transporte (opcional)',
+    DropdownButtonFormField<String>(
+      value: _departureId,
+      decoration: const InputDecoration(
+        labelText: 'Transporte / saída',
+        border: OutlineInputBorder(),
+      ),
+      items: [
+        const DropdownMenuItem<String>(
+          value: null,
+          child: Text('Definir depois'),
         ),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<String>(
-          value: _bookingMode,
-          decoration: const InputDecoration(
-            labelText: 'Tipo de registro',
-            border: OutlineInputBorder(),
-          ),
-          items: const [
-            DropdownMenuItem(value: 'reservation', child: Text('Reserva')),
-            DropdownMenuItem(
-              value: 'pre_reservation',
-              child: Text('Pré-reserva'),
+        ..._departures.map(
+          (departure) => DropdownMenuItem(
+            value: departure['id']?.toString(),
+            child: Text(
+              '${departure['fleet_name'] ?? 'Transporte'} · ${departure['departure_at'] ?? ''}',
             ),
-          ],
-          onChanged: (value) =>
-              setState(() => _bookingMode = value ?? 'reservation'),
+          ),
         ),
       ],
+      onChanged: (value) => setState(() => _departureId = value),
     ),
   );
 
@@ -411,23 +487,49 @@ class _TourismOperatorReservationPageState
           style: const TextStyle(fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 8),
-        TextField(
+        TextFormField(
           controller: passenger.cpf,
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             labelText: 'CPF',
             border: OutlineInputBorder(),
+            suffixIcon: IconButton(
+              tooltip: 'Pesquisar cliente',
+              onPressed: _lookingUpPassenger == index
+                  ? null
+                  : () => _lookupPassenger(index),
+              icon: _lookingUpPassenger == index
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.search),
+            ),
           ),
+          keyboardType: TextInputType.number,
+          inputFormatters: [BrazilianInputFormatters.cpf],
+          onFieldSubmitted: (_) => _lookupPassenger(index),
+          autovalidateMode: AutovalidateMode.onUserInteraction,
+          validator: (value) {
+            final digits = (value ?? '').replaceAll(RegExp(r'\D'), '');
+            return digits.length == 11 ? null : 'Informe um CPF válido';
+          },
         ),
         const SizedBox(height: 10),
-        TextField(
+        TextFormField(
           controller: passenger.name,
           decoration: const InputDecoration(
             labelText: 'Nome completo',
             border: OutlineInputBorder(),
           ),
+          autovalidateMode: AutovalidateMode.onUserInteraction,
+          validator: (value) =>
+              (value ?? '').trim().split(RegExp(r'\s+')).length >= 2
+              ? null
+              : 'Informe nome e sobrenome',
         ),
         const SizedBox(height: 10),
-        TextField(
+        TextFormField(
           controller: passenger.birthDate,
           readOnly: true,
           decoration: const InputDecoration(
@@ -447,13 +549,21 @@ class _TourismOperatorReservationPageState
           },
         ),
         const SizedBox(height: 10),
-        TextField(
+        TextFormField(
           controller: passenger.email,
           keyboardType: TextInputType.emailAddress,
           decoration: const InputDecoration(
             labelText: 'E-mail (opcional)',
             border: OutlineInputBorder(),
           ),
+          autovalidateMode: AutovalidateMode.onUserInteraction,
+          validator: (value) {
+            final email = (value ?? '').trim();
+            if (email.isEmpty) return null;
+            return RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)
+                ? null
+                : 'Informe um e-mail válido';
+          },
         ),
         const SizedBox(height: 10),
         CountryPhoneField(
@@ -466,9 +576,26 @@ class _TourismOperatorReservationPageState
   }
 
   Widget _paymentStep(BuildContext context) => _card(
-    '3. Pagamento',
+    '4. Pagamento',
     Column(
       children: [
+        DropdownButtonFormField<String>(
+          value: _bookingMode,
+          decoration: const InputDecoration(
+            labelText: 'Tipo de registro',
+            border: OutlineInputBorder(),
+          ),
+          items: const [
+            DropdownMenuItem(value: 'reservation', child: Text('Reserva')),
+            DropdownMenuItem(
+              value: 'pre_reservation',
+              child: Text('Pré-reserva'),
+            ),
+          ],
+          onChanged: (value) =>
+              setState(() => _bookingMode = value ?? 'reservation'),
+        ),
+        const SizedBox(height: 12),
         DropdownButtonFormField<String>(
           value: _paymentMethod,
           decoration: const InputDecoration(
@@ -524,10 +651,10 @@ class _TourismOperatorReservationPageState
 
   Widget _summaryStep(BuildContext context) {
     final offer = _offer;
-    final price = (offer?['price'] as num?)?.toDouble() ?? 0;
+    final price = _amount(offer?['price'] ?? offer?['price_per_person']);
     final total = price * _passengers.length;
     return _card(
-      '4. Resumo da reserva',
+      '5. Resumo da reserva',
       Column(
         children: [
           _summaryRow('Passeio', offer?['name']?.toString() ?? '—'),
@@ -559,6 +686,31 @@ class _TourismOperatorReservationPageState
             style: const TextStyle(fontWeight: FontWeight.w700),
             textAlign: TextAlign.right,
           ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _completeStep(BuildContext context) => _card(
+    '6. Reserva concluída',
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Icon(Icons.check_circle, color: Colors.green, size: 48),
+        const SizedBox(height: 10),
+        const Text(
+          'A reserva foi registrada com sucesso e está disponível no calendário.',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        if (_reservationNumber != null) ...[
+          const SizedBox(height: 8),
+          Text('Número da reserva: $_reservationNumber'),
+        ],
+        const SizedBox(height: 16),
+        OutlinedButton.icon(
+          onPressed: () => Navigator.pop(context, true),
+          icon: const Icon(Icons.calendar_month),
+          label: const Text('Voltar para gestão de reservas'),
         ),
       ],
     ),

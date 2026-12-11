@@ -162,6 +162,11 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
   String _dayKey(DateTime date) =>
       '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 
+  double _money(dynamic value) {
+    if (value is num) return value.toDouble();
+    return double.tryParse(value?.toString().replaceAll(',', '.') ?? '') ?? 0;
+  }
+
   Future<void> _changeCalendarMonth(int delta) async {
     setState(() {
       _calendarMonth = DateTime(
@@ -381,7 +386,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
     } catch (_) {
       // Offers created before departures keep the date-only availability flow.
     }
-    final price = (offer['price'] as num?)?.toDouble() ?? 0;
+    final price = _money(offer['price'] ?? offer['price_per_person']);
     // Links compartilhados por afiliados chegam à página do serviço com o
     // código na URL. O cliente pode ver e manter o código, mas não precisa
     // digitá-lo novamente para que a reserva seja atribuída corretamente.
@@ -1927,7 +1932,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
     final offer = _selectedOffer;
     if (offer == null) return const SizedBox.shrink();
     final photos = (offer['photos'] as List<dynamic>? ?? const []);
-    final price = (offer['price'] as num?)?.toDouble() ?? 0;
+    final price = _money(offer['price'] ?? offer['price_per_person']);
     final available = _selectedDate == null
         ? null
         : _calendarAvailability[_dayKey(_selectedDate!)];
@@ -2013,8 +2018,8 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                 ],
                 const SizedBox(height: 14),
                 if (widget.salesMode)
-                  SizedBox(
-                    width: double.infinity,
+                  Align(
+                    alignment: Alignment.centerLeft,
                     child: FilledButton.icon(
                       onPressed: available == null || available <= 0
                           ? null
@@ -2028,19 +2033,12 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      if (widget.managementMode)
-                        OutlinedButton.icon(
-                          onPressed: () =>
-                              _createReservation(offer, staff: true),
-                          icon: const Icon(Icons.schedule),
-                          label: const Text('Pré-reserva'),
-                        ),
                       FilledButton.icon(
                         onPressed: () => widget.managementMode
-                            ? _createReservation(offer, staff: true)
+                            ? _openAssistedReservation(offer)
                             : _openReservation(offer),
                         icon: const Icon(Icons.calendar_month),
-                        label: const Text('Reserva'),
+                        label: const Text('Criar reserva'),
                       ),
                       if (_canGenerateAffiliateLink)
                         OutlinedButton.icon(
@@ -2058,34 +2056,26 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
     );
   }
 
-  List<Map<String, dynamic>> _reservationsForOfferOnSelectedDate(
-    Map<String, dynamic> offer,
-  ) {
-    final selected = _selectedDate;
-    if (selected == null) return const [];
-    final offerId = offer['id']?.toString();
-    final day = _dayKey(selected);
-    return _reservations
+  Widget _buildSelectedDayReservations(BuildContext context) {
+    if ((!widget.salesMode && !widget.managementMode) ||
+        _selectedDate == null) {
+      return const SizedBox.shrink();
+    }
+    final day = _dayKey(_selectedDate!);
+    final reservations = _reservations
         .where((reservation) {
-          final reservationOffer =
-              reservation['offer_id']?.toString() ??
-              reservation['tourism_offer_id']?.toString();
           final scheduled =
               reservation['scheduled_date']?.toString() ??
               reservation['date']?.toString();
-          return (offerId == null || reservationOffer == offerId) &&
-              (scheduled == null || scheduled.startsWith(day));
+          return scheduled != null && scheduled.startsWith(day);
         })
         .toList(growable: false);
-  }
-
-  Widget _buildSelectedDayReservations(BuildContext context) {
-    if (!widget.salesMode || _selectedDate == null) {
-      return const SizedBox.shrink();
-    }
-    final reservations = _reservationsForOfferOnSelectedDate(
-      _selectedOffer ?? {},
-    );
+    final pending = reservations
+        .where((reservation) {
+          final status = reservation['status']?.toString();
+          return status == 'pending_whatsapp' || status == 'pending_payment';
+        })
+        .toList(growable: false);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -2124,11 +2114,96 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                     '${reservation['customer_name'] ?? 'Cliente'} · '
                     '${reservation['party_size'] ?? 1} participante(s)',
                   ),
-                  trailing: _PaymentStatusChip(reservation: reservation),
+                  trailing: Wrap(
+                    spacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _PaymentStatusChip(reservation: reservation),
+                      IconButton(
+                        tooltip: 'Ver detalhes e gerenciar',
+                        onPressed: () => _openReservationDetails(reservation),
+                        icon: const Icon(Icons.open_in_new),
+                      ),
+                    ],
+                  ),
+                  onTap: () => _openReservationDetails(reservation),
                 ),
               ),
+            if (pending.isNotEmpty) ...[
+              const Divider(height: 24),
+              const Text(
+                'Solicitações pendentes',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+              for (final reservation in pending)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.pending_actions_outlined),
+                  title: Text(
+                    reservation['customer_name']?.toString() ?? 'Cliente',
+                  ),
+                  subtitle: Text(
+                    reservation['status'] == 'pending_payment'
+                        ? 'Aguardando pagamento'
+                        : 'Aguardando tratativa',
+                  ),
+                  onTap: () => _openReservationDetails(reservation),
+                ),
+            ],
           ],
         ),
+      ),
+    );
+  }
+
+  Future<void> _openReservationDetails(Map<String, dynamic> reservation) async {
+    final id = reservation['id']?.toString();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          reservation['reservation_number']?.toString() ??
+              'Detalhes da reserva',
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('Passeio: ${reservation['offer_name'] ?? '—'}'),
+              Text('Cliente: ${reservation['customer_name'] ?? '—'}'),
+              Text('Data: ${reservation['scheduled_date'] ?? '—'}'),
+              Text('Passageiros: ${reservation['party_size'] ?? 1}'),
+              Text(
+                'Pagamento: ${reservation['payment_status'] ?? reservation['status'] ?? 'pendente'}',
+              ),
+              Text('Transporte: ${reservation['fleet_name'] ?? 'A definir'}'),
+            ],
+          ),
+        ),
+        actions: [
+          if (id != null && reservation['status'] == 'pending_whatsapp')
+            TextButton(
+              onPressed: () async {
+                Navigator.pop(dialogContext);
+                await _confirmReservation(reservation);
+              },
+              child: const Text('Definir valor'),
+            ),
+          if (id != null && reservation['status'] == 'pending_payment')
+            FilledButton(
+              onPressed: () async {
+                Navigator.pop(dialogContext);
+                await _payReservation(reservation);
+              },
+              child: const Text('Registrar pagamento'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Fechar'),
+          ),
+        ],
       ),
     );
   }
@@ -2572,7 +2647,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _buildAvailabilityCalendar(context),
-                if (widget.salesMode)
+                if (widget.salesMode || widget.managementMode)
                   Card(
                     child: Column(
                       children: [
@@ -2600,7 +2675,12 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                                   ),
                             title: Text(offer['name']),
                             subtitle: Text(
-                              'R\$ ${(offer['price'] as num? ?? 0).toStringAsFixed(2)} · ${_offerAvailability[offer['id']]?[_dayKey(_selectedDate!)] ?? '—'} vagas',
+                              'R\$ ${_money(offer['price'] ?? offer['price_per_person']).toStringAsFixed(2)}',
+                            ),
+                            trailing: IconButton(
+                              tooltip: 'Criar reserva para este passeio',
+                              icon: const Icon(Icons.add_circle_outline),
+                              onPressed: () => _openAssistedReservation(offer),
                             ),
                             onTap: () => setState(() {
                               _selectedOffer = offer;
@@ -2639,14 +2719,14 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
         ),
       );
       children.add(const SizedBox(height: 12));
-      if (widget.salesMode) {
+      if (widget.salesMode || widget.managementMode) {
         children.add(_buildSelectedDayReservations(context));
         children.add(const SizedBox(height: 12));
       }
     }
     children.add(const SizedBox(height: 16));
     for (final offer in widget.salesMode ? <Map<String, dynamic>>[] : _offers) {
-      final price = (offer['price'] as num?)?.toDouble() ?? 0;
+      final price = _money(offer['price'] ?? offer['price_per_person']);
       final selectedAvailable =
           _selectedDate == null || _selectedOffer?['id'] != offer['id']
           ? null
@@ -2749,7 +2829,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
                   alignment: Alignment.centerRight,
                   child: FilledButton.icon(
                     onPressed: () => widget.managementMode
-                        ? _createReservation(offer, staff: true)
+                        ? _openAssistedReservation(offer)
                         : _openReservation(offer),
                     icon: const Icon(Icons.calendar_month),
                     label: Text(
