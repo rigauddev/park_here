@@ -1,11 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
 
 class SportsPaymentPage extends StatefulWidget {
   final Map<String, dynamic> reservation;
-  const SportsPaymentPage({super.key, required this.reservation});
+  final Map<String, dynamic>? participant;
+  const SportsPaymentPage({
+    super.key,
+    required this.reservation,
+    this.participant,
+  });
 
   @override
   State<SportsPaymentPage> createState() => _SportsPaymentPageState();
@@ -15,6 +21,13 @@ class _SportsPaymentPageState extends State<SportsPaymentPage> {
   final _api = ApiService();
   String _method = 'pix';
   bool _busy = false;
+  final _transaction = TextEditingController();
+
+  @override
+  void dispose() {
+    _transaction.dispose();
+    super.dispose();
+  }
 
   Future<void> _pay() async {
     setState(() => _busy = true);
@@ -23,7 +36,13 @@ class _SportsPaymentPageState extends State<SportsPaymentPage> {
       if (access == null) throw Exception('Sessão expirada.');
       await _api.postAuthorized(
         '/sports/reservations/${widget.reservation['id']}/pay',
-        {'method': _method},
+        {
+          'method': _method,
+          if (widget.participant?['id'] != null)
+            'participant_id': widget.participant!['id'],
+          if (_transaction.text.trim().isNotEmpty)
+            'transaction_number': _transaction.text.trim(),
+        },
         access,
       );
       if (mounted) {
@@ -87,6 +106,29 @@ class _SportsPaymentPageState extends State<SportsPaymentPage> {
                 onSelectionChanged: (selection) =>
                     setState(() => _method = selection.first),
               ),
+              if (_method == 'credit_card' ||
+                  _method == 'debit_card' ||
+                  _method == 'cash') ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _transaction,
+                  decoration: const InputDecoration(
+                    labelText: 'Número da transação (opcional)',
+                  ),
+                ),
+              ],
+              if (_method == 'pix') ...[
+                const SizedBox(height: 12),
+                Center(
+                  child: QrImageView(
+                    data: 'servicehub://sports/${widget.reservation['id']}',
+                    size: 140,
+                  ),
+                ),
+                const Center(
+                  child: Text('PIX simulado — QR e código copia e cola.'),
+                ),
+              ],
               const SizedBox(height: 20),
               FilledButton.icon(
                 onPressed: _busy ? null : _pay,
@@ -97,7 +139,13 @@ class _SportsPaymentPageState extends State<SportsPaymentPage> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.check),
-                label: Text(_busy ? 'Registrando...' : 'Confirmar pagamento'),
+                label: Text(
+                  _busy
+                      ? 'Registrando...'
+                      : widget.participant == null
+                      ? 'Confirmar pagamento total'
+                      : 'Pagar minha parte',
+                ),
               ),
             ],
           ),

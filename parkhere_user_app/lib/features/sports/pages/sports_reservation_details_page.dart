@@ -48,6 +48,18 @@ class _SportsReservationDetailsPageState
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
+  void _payParticipant(Map<String, dynamic> participant) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SportsPaymentPage(
+          reservation: widget.reservation,
+          participant: participant,
+        ),
+      ),
+    ).then((_) => _loadParticipants());
+  }
+
   @override
   void initState() {
     super.initState();
@@ -162,13 +174,23 @@ class _SportsReservationDetailsPageState
                 leading: const CircleAvatar(child: Icon(Icons.person)),
                 title: Text('${participant['name'] ?? 'Participante'}'),
                 subtitle: Text(_statusLabel(participant)),
-                trailing: participant['status'] == 'pending_registration'
-                    ? IconButton(
+                trailing: Wrap(
+                  spacing: 2,
+                  children: [
+                    if (participant['payment_status'] != 'paid')
+                      IconButton(
+                        tooltip: 'Pagar participante',
+                        icon: const Icon(Icons.payment_outlined),
+                        onPressed: () => _payParticipant(participant),
+                      ),
+                    if (participant['status'] == 'pending_registration')
+                      IconButton(
                         tooltip: 'Enviar pré-cadastro por WhatsApp',
                         icon: const Icon(Icons.chat_outlined),
                         onPressed: () => _sharePreRegistration(participant),
-                      )
-                    : null,
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
