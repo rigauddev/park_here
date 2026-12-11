@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
+import 'sports_partner_reservations_page.dart';
 
 class SportsFieldOperationsPage extends StatefulWidget {
   final String unitId;
@@ -57,8 +58,9 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
   String _money(dynamic value) =>
       'R\$ ${(value as num? ?? 0).toStringAsFixed(2).replaceAll('.', ',')}';
   void _message(String text) {
-    if (mounted)
+    if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    }
   }
 
   Future<void> _copyPublicUrl() async {
@@ -312,8 +314,9 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
                       'starts_at': start.toUtc().toIso8601String(),
                       'ends_at': end.toUtc().toIso8601String(),
                     }, await _token());
-                    if (dialogContext.mounted)
+                    if (dialogContext.mounted) {
                       Navigator.pop(dialogContext, true);
+                    }
                     _message('Reserva criada com sucesso.');
                     _load();
                   } catch (error) {
@@ -340,6 +343,18 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
       appBar: AppBar(
         title: const Text('Operação de campos e quadras'),
         actions: [
+          IconButton(
+            tooltip: 'Abrir reservas',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => SportsPartnerReservationsPage(
+                  unitId: widget.unitId,
+                  unitName: widget.unitName,
+                ),
+              ),
+            ),
+            icon: const Icon(Icons.calendar_month_outlined),
+          ),
           IconButton(
             tooltip: 'Copiar URL pública do serviço',
             onPressed: _copyPublicUrl,
