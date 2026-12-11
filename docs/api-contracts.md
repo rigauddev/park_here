@@ -1809,6 +1809,8 @@ O módulo usa tabelas próprias (`sports_fields` e
 `sports_field_reservations`) e mantém a unidade/tenant como escopo:
 
 - `GET /sports/units/{unit_id}/fields/public` lista campos ativos para clientes;
+- `GET/PUT /sports/units/{unit_id}/settings` lê e altera, somente para gestores,
+  as regras de aprovação, divisão de pagamento e check-in/checkout da unidade;
 - `GET/POST /sports/units/{unit_id}/fields` lista/cria campos para a equipe do
   parceiro; operadores não podem cadastrar ou editar preços;
 - `PUT /sports/units/{unit_id}/fields/{field_id}` edita nome, modalidade,

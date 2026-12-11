@@ -59,6 +59,10 @@ class Parking(BaseModel):
     # Scheduling rule is separate from gate access (a 24h gate does not imply
     # that one employee works a 24h shift).
     work_regime = Column(String(30), nullable=False, default="commercial")
+    # Module-level rules shared by sports units (one row per matrix/filial).
+    sports_approval_mode = Column(String(20), nullable=False, default="recurring")
+    sports_allow_split_payment = Column(Boolean, nullable=False, default=True)
+    sports_checkin_mode = Column(String(20), nullable=False, default="checkin_checkout")
 
     services = relationship("ParkingService", back_populates="parking")
 

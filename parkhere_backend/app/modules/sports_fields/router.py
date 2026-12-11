@@ -77,6 +77,12 @@ class SportsReviewInput(BaseModel):
         return value.strip() if isinstance(value, str) else value
 
 
+class SportsModuleSettingsInput(BaseModel):
+    approval_mode: str = Field(default="recurring", pattern="^(none|recurring|all)$")
+    allow_split_payment: bool = True
+    checkin_mode: str = Field(default="checkin_checkout", pattern="^(none|checkin|checkin_checkout)$")
+
+
 def _payload(field: SportsField) -> dict:
     return {
         "id": field.id,
@@ -144,6 +150,34 @@ async def list_fields(unit_id: str, db: AsyncSession = Depends(get_db), current_
     unit = await _unit(db, unit_id, current_user)
     rows = await db.scalars(select(SportsField).where(SportsField.parking_id == unit.id).order_by(SportsField.name))
     return [_payload(row) for row in rows.all()]
+
+
+@router.get("/units/{unit_id}/settings")
+async def module_settings(unit_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    _partner(current_user)
+    unit = await _unit(db, unit_id, current_user)
+    return {
+        "unit_id": unit.id,
+        "approval_mode": unit.sports_approval_mode or "recurring",
+        "allow_split_payment": bool(unit.sports_allow_split_payment),
+        "checkin_mode": unit.sports_checkin_mode or "checkin_checkout",
+        "operating_hours": unit.operating_hours,
+        "address": unit.address,
+        "name": unit.name,
+    }
+
+
+@router.put("/units/{unit_id}/settings")
+async def update_module_settings(unit_id: str, data: SportsModuleSettingsInput, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    _partner(current_user)
+    unit = await _unit(db, unit_id, current_user)
+    if current_user.role == UserRoleEnum.OPERATOR:
+        raise HTTPException(status_code=403, detail="Somente o gestor pode configurar o módulo")
+    unit.sports_approval_mode = data.approval_mode
+    unit.sports_allow_split_payment = data.allow_split_payment
+    unit.sports_checkin_mode = data.checkin_mode
+    await db.commit()
+    return {"unit_id": unit.id, "approval_mode": unit.sports_approval_mode, "allow_split_payment": unit.sports_allow_split_payment, "checkin_mode": unit.sports_checkin_mode}
 
 
 @router.get("/units/{unit_id}/calendar/public")

@@ -89,6 +89,23 @@ class ApiService {
     throw Exception(_errorMessage(response));
   }
 
+  Future<Map<String, dynamic>> getMapAuthorized(
+    String endpoint,
+    String token,
+  ) async {
+    final response = await http
+        .get(
+          Uri.parse('${ApiConstants.baseUrl}$endpoint'),
+          headers: _authorizedHeaders(token),
+        )
+        .timeout(_timeout);
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    }
+    await _handleUnauthorized(response);
+    throw Exception(_errorMessage(response));
+  }
+
   Future<Map<String, dynamic>> getAuthorizedMap(
     String endpoint,
     String token,

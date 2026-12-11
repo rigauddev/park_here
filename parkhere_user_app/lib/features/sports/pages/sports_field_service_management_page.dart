@@ -42,13 +42,23 @@ class _SportsFieldServiceManagementPageState
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
+      final token = await _token();
       final fields = await _api.getAuthorized(
         '/sports/units/${widget.unitId}/fields',
-        await _token(),
+        token,
       );
+      Map<String, dynamic>? settings;
+      try {
+        settings = await _api.getMapAuthorized(
+          '/sports/units/${widget.unitId}/settings',
+          token,
+        );
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
         _fields = fields.whereType<Map<String, dynamic>>().toList();
+        _approval = '${settings?['approval_mode'] ?? _approval}';
+        _allowSplit = settings?['allow_split_payment'] as bool? ?? _allowSplit;
         _loading = false;
       });
     } catch (error) {
@@ -57,6 +67,26 @@ class _SportsFieldServiceManagementPageState
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('$error')));
+    }
+  }
+
+  Future<void> _saveSettings() async {
+    try {
+      await _api.putAuthorized('/sports/units/${widget.unitId}/settings', {
+        'approval_mode': _approval,
+        'allow_split_payment': _allowSplit,
+        'checkin_mode': 'checkin_checkout',
+      }, await _token());
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Configurações salvas.')));
+      }
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$error')));
     }
   }
 
@@ -245,6 +275,13 @@ class _SportsFieldServiceManagementPageState
                             'Permitir divisão do pagamento entre participantes',
                           ),
                           contentPadding: EdgeInsets.zero,
+                        ),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: FilledButton(
+                            onPressed: _saveSettings,
+                            child: const Text('Salvar regras'),
+                          ),
                         ),
                       ],
                     ),
