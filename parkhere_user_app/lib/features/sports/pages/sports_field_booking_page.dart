@@ -491,6 +491,10 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
 
   Future<void> _reserve() async {
     if (_selectedField == null) return;
+    final field = _fields.firstWhere(
+      (item) => item['id'] == _selectedField,
+      orElse: () => <String, dynamic>{},
+    );
     final start = _dateTime(_start);
     final end = _dateTime(_end);
     if (!end.isAfter(start)) {
@@ -533,8 +537,30 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
       final reservationId = created['id']?.toString();
       if (reservationId != null && reservationId.isNotEmpty) {
         await _saveParticipants(reservationId, token);
+        if (!mounted) return;
         if (mounted) setState(() => _activeStep = 3);
-        await _showPaymentStep(reservationId, token);
+        final paid = await Navigator.of(context).push<bool>(
+          MaterialPageRoute(
+            builder: (_) => SportsPaymentPage(
+              reservationId: reservationId,
+              token: token,
+              fieldName: '${field['name'] ?? 'Campo'}',
+              startsAt: start,
+              endsAt: end,
+              totalAmount: (created['total_amount'] as num?)?.toDouble() ?? 0,
+              operatorMode: widget.operatorMode,
+              participantNames: [
+                if (_holderName.text.trim().isNotEmpty) _holderName.text.trim(),
+                ..._participants
+                    .map((participant) => participant.name.text.trim())
+                    .where((name) => name.isNotEmpty),
+              ],
+            ),
+          ),
+        );
+        if (paid == false && mounted) {
+          _message('Reserva criada. O pagamento pode ser concluído depois.');
+        }
         if (mounted) setState(() => _activeStep = 4);
         if (!mounted) return;
       }
@@ -942,92 +968,6 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
     return confirmed == true;
   }
 
-  Future<void> _showPaymentStep(String reservationId, String token) async {
-    var method = 'pix';
-    final paid = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (_, setDialogState) => AlertDialog(
-          title: const Text('Pagamento da reserva'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Escolha a forma de pagamento para confirmar o horário.',
-                ),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: method,
-                decoration: const InputDecoration(
-                  labelText: 'Forma de pagamento',
-                ),
-                items: const [
-                  DropdownMenuItem(value: 'pix', child: Text('PIX (simulado)')),
-                  DropdownMenuItem(
-                    value: 'credit_card',
-                    child: Text('Cartão de crédito (simulado)'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'debit_card',
-                    child: Text('Cartão de débito (simulado)'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'cash',
-                    child: Text('Pagamento no estabelecimento'),
-                  ),
-                ],
-                onChanged: (value) =>
-                    setDialogState(() => method = value ?? method),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Pagar depois'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                try {
-                  await _api.postAuthorized(
-                    '/sports/reservations/$reservationId/pay',
-                    {'method': method},
-                    token,
-                  );
-                  if (dialogContext.mounted) {
-                    Navigator.pop(dialogContext, true);
-                  }
-                } catch (error) {
-                  if (dialogContext.mounted) {
-                    Navigator.pop(dialogContext, false);
-                  }
-                  if (!mounted) return;
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(SnackBar(content: Text('$error')));
-                }
-              },
-              child: const Text('Confirmar pagamento'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (paid == false && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Reserva criada. O pagamento pode ser concluído em Minhas reservas.',
-          ),
-        ),
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -1052,6 +992,284 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
           : _fields.isEmpty
           ? const Center(child: Text('Nenhum campo disponível nesta unidade.'))
           : _prototypeLayout(),
+    );
+  }
+}
+
+/// Etapa de pagamento compartilhada por cliente, gestor e operador.
+/// O provedor ainda é simulado no MVP; a tela já mantém o contrato de método.
+class SportsPaymentPage extends StatefulWidget {
+  final String reservationId;
+  final String token;
+  final String fieldName;
+  final DateTime startsAt;
+  final DateTime endsAt;
+  final double totalAmount;
+  final bool operatorMode;
+  final List<String> participantNames;
+
+  const SportsPaymentPage({
+    super.key,
+    required this.reservationId,
+    required this.token,
+    required this.fieldName,
+    required this.startsAt,
+    required this.endsAt,
+    required this.totalAmount,
+    required this.operatorMode,
+    required this.participantNames,
+  });
+
+  @override
+  State<SportsPaymentPage> createState() => _SportsPaymentPageState();
+}
+
+class _SportsPaymentPageState extends State<SportsPaymentPage> {
+  final _api = ApiService();
+  String _method = 'pix';
+  String _split = 'split';
+  bool _submitting = false;
+
+  String _money(double value) =>
+      'R\$ ${value.toStringAsFixed(2).replaceAll('.', ',')}';
+
+  String _dateTime(DateTime value) =>
+      '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')} · ${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
+
+  Future<void> _confirmPayment() async {
+    if (_submitting) return;
+    setState(() => _submitting = true);
+    try {
+      await _api.postAuthorized(
+        '/sports/reservations/${widget.reservationId}/pay',
+        {'method': _method},
+        widget.token,
+      );
+      if (mounted) Navigator.pop(context, true);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _submitting = false);
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$error')));
+      }
+    }
+  }
+
+  Widget _step(String number, String label, bool active) => Expanded(
+    child: Column(
+      children: [
+        CircleAvatar(
+          radius: 15,
+          backgroundColor: active
+              ? Theme.of(context).colorScheme.primary
+              : Theme.of(context).colorScheme.surfaceContainerHighest,
+          child: Text(
+            number,
+            style: TextStyle(color: active ? Colors.white : null),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          label,
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 11),
+        ),
+      ],
+    ),
+  );
+
+  Widget _stepLine() =>
+      Container(width: 24, height: 1, color: Theme.of(context).dividerColor);
+
+  @override
+  Widget build(BuildContext context) {
+    final perPerson = widget.participantNames.isEmpty
+        ? widget.totalAmount
+        : widget.totalAmount / widget.participantNames.length;
+    final wide = MediaQuery.sizeOf(context).width >= 820;
+    final payment = Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Forma de pagamento',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final item in const [
+                  ('pix', 'PIX'),
+                  ('credit_card', 'Cartão de crédito'),
+                  ('debit_card', 'Cartão de débito'),
+                  ('cash', 'No estabelecimento'),
+                ])
+                  ChoiceChip(
+                    label: Text(item.$2),
+                    selected: _method == item.$1,
+                    onSelected: (_) => setState(() => _method = item.$1),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            DropdownButtonFormField<String>(
+              initialValue: _split,
+              decoration: const InputDecoration(
+                labelText: 'Modelo de pagamento da reserva',
+              ),
+              items: const [
+                DropdownMenuItem(
+                  value: 'split',
+                  child: Text('Dividir igualmente entre participantes'),
+                ),
+                DropdownMenuItem(
+                  value: 'holder',
+                  child: Text('Titular paga o total'),
+                ),
+              ],
+              onChanged: (value) => setState(() => _split = value ?? 'split'),
+            ),
+            const SizedBox(height: 16),
+            if (widget.participantNames.isNotEmpty)
+              ...widget.participantNames.map(
+                (name) => ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.person_outline),
+                  title: Text(name),
+                  subtitle: Text(
+                    _split == 'holder' ? 'Participante' : _money(perPerson),
+                  ),
+                  trailing: Chip(
+                    label: Text(
+                      widget.operatorMode ? 'Aguardando registro' : 'Pendente',
+                    ),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _submitting ? null : _confirmPayment,
+                icon: _submitting
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.check_circle_outline),
+                label: Text(
+                  _submitting ? 'Registrando...' : 'Confirmar pagamento',
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                onPressed: _submitting
+                    ? null
+                    : () => Navigator.pop(context, false),
+                child: const Text('Pagar depois'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    final summary = Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Resumo da reserva',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const Divider(height: 24),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.sports_soccer),
+              title: Text(widget.fieldName),
+              subtitle: Text(
+                '${_dateTime(widget.startsAt)} → ${_dateTime(widget.endsAt)}',
+              ),
+            ),
+            const Divider(height: 24),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('Total da reserva'),
+                Text(
+                  _money(widget.totalAmount),
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text('O pagamento é simulado neste ambiente.'),
+          ],
+        ),
+      ),
+    );
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Pagamento da reserva'),
+        leading: BackButton(onPressed: () => Navigator.pop(context, false)),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 32),
+        children: [
+          Text(
+            'Reserva ${widget.reservationId}',
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
+          Text('Pagamento', style: Theme.of(context).textTheme.headlineMedium),
+          const Text(
+            'Escolha quem paga e acompanhe o status dos participantes.',
+          ),
+          const SizedBox(height: 18),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  _step('1', 'Data e horário', true),
+                  _stepLine(),
+                  _step('2', 'Participantes', true),
+                  _stepLine(),
+                  _step('3', 'Pagamento', true),
+                  _stepLine(),
+                  _step('4', 'Confirmação', false),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (wide)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: payment),
+                const SizedBox(width: 16),
+                SizedBox(width: 340, child: summary),
+              ],
+            )
+          else ...[
+            summary,
+            const SizedBox(height: 12),
+            payment,
+          ],
+        ],
+      ),
     );
   }
 }
