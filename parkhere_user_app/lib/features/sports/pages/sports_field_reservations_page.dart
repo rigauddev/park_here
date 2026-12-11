@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
+import 'sports_teams_page.dart';
 
 class SportsFieldReservationsPage extends StatefulWidget {
   const SportsFieldReservationsPage({super.key});
@@ -137,10 +138,16 @@ class _SportsFieldReservationsPageState
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _ratingRow('Atendimento', serviceRating,
-                    (value) => setDialogState(() => serviceRating = value)),
-                _ratingRow('Espaço', spaceRating,
-                    (value) => setDialogState(() => spaceRating = value)),
+                _ratingRow(
+                  'Atendimento',
+                  serviceRating,
+                  (value) => setDialogState(() => serviceRating = value),
+                ),
+                _ratingRow(
+                  'Espaço',
+                  spaceRating,
+                  (value) => setDialogState(() => spaceRating = value),
+                ),
                 TextField(
                   controller: commentController,
                   maxLength: 500,
@@ -187,12 +194,101 @@ class _SportsFieldReservationsPageState
       await _load();
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$error')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$error')));
       }
     } finally {
       commentController.dispose();
+      if (mounted) setState(() => _busyId = null);
+    }
+  }
+
+  Future<void> _addParticipant(String reservationId) async {
+    final cpf = TextEditingController();
+    final name = TextEditingController();
+    final email = TextEditingController();
+    final phone = TextEditingController();
+    final submitted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Adicionar participante'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: cpf,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'CPF *'),
+              ),
+              TextField(
+                controller: name,
+                decoration: const InputDecoration(labelText: 'Nome completo'),
+              ),
+              TextField(
+                controller: email,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(labelText: 'E-mail *'),
+              ),
+              TextField(
+                controller: phone,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                  labelText: 'Telefone (opcional)',
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'O CPF é consultado antes do pré-cadastro. O valor será dividido igualmente entre os participantes.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Adicionar'),
+          ),
+        ],
+      ),
+    );
+    if (submitted != true || !mounted) {
+      cpf.dispose();
+      name.dispose();
+      email.dispose();
+      phone.dispose();
+      return;
+    }
+    setState(() => _busyId = reservationId);
+    try {
+      await _api
+          .postAuthorized('/sports/reservations/$reservationId/participants', {
+            'cpf': cpf.text.trim(),
+            'name': name.text.trim().isEmpty ? null : name.text.trim(),
+            'email': email.text.trim().isEmpty ? null : email.text.trim(),
+            'phone': phone.text.trim().isEmpty ? null : phone.text.trim(),
+          }, await _token());
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Participante adicionado.')),
+        );
+      await _load();
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$error')));
+    } finally {
+      cpf.dispose();
+      name.dispose();
+      email.dispose();
+      phone.dispose();
       if (mounted) setState(() => _busyId = null);
     }
   }
@@ -296,6 +392,29 @@ class _SportsFieldReservationsPageState
             Text('Fim: ${_date(item['ends_at'] as String?)}'),
             Text(
               'Total: R\$ ${(item['total_amount'] as num? ?? 0).toStringAsFixed(2)}',
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Wrap(
+                spacing: 8,
+                children: [
+                  TextButton.icon(
+                    onPressed: () => _addParticipant(id),
+                    icon: const Icon(Icons.person_add_alt_1),
+                    label: const Text('Adicionar'),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => SportsTeamsPage(reservationId: id),
+                      ),
+                    ),
+                    icon: const Icon(Icons.groups_outlined),
+                    label: const Text('Ver escalação'),
+                  ),
+                ],
+              ),
             ),
             if (item['payment_status'] == 'paid')
               Text('Pagamento: ${item['payment_method'] ?? 'confirmado'}'),

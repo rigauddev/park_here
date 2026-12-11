@@ -50,3 +50,45 @@ class SportsFieldReview(BaseModel):
     service_rating = Column(Integer, nullable=False)
     space_rating = Column(Integer, nullable=False)
     comment = Column(Text, nullable=True)
+
+
+class SportsReservationParticipant(BaseModel):
+    __tablename__ = "sports_reservation_participants"
+    __table_args__ = (UniqueConstraint("reservation_id", "cpf", name="uq_sports_reservation_participant_cpf"),)
+
+    tenant_id = Column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    reservation_id = Column(String(36), ForeignKey("sports_field_reservations.id"), nullable=False, index=True)
+    user_id = Column(String(36), ForeignKey("users.id"), nullable=True, index=True)
+    name = Column(String(255), nullable=False)
+    cpf = Column(String(14), nullable=False, index=True)
+    email = Column(String(255), nullable=True)
+    phone = Column(String(20), nullable=True)
+    status = Column(String(30), nullable=False, default="pending_invite")
+    payment_status = Column(String(20), nullable=False, default="pending")
+    payment_amount = Column(Float, nullable=False, default=0)
+    notification_message = Column(Text, nullable=True)
+    invited_at = Column(DateTime(timezone=True), nullable=True)
+    accepted_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class SportsTeamAssignment(BaseModel):
+    __tablename__ = "sports_team_assignments"
+    __table_args__ = (UniqueConstraint("reservation_id", "participant_id", name="uq_sports_team_participant"),)
+
+    reservation_id = Column(String(36), ForeignKey("sports_field_reservations.id"), nullable=False, index=True)
+    participant_id = Column(String(36), ForeignKey("sports_reservation_participants.id"), nullable=False, index=True)
+    team = Column(String(30), nullable=False, default="blue")
+    role = Column(String(30), nullable=False, default="player")
+    position = Column(String(60), nullable=True)
+    is_reserve = Column(Boolean, nullable=False, default=False)
+
+
+class SportsSkillRating(BaseModel):
+    __tablename__ = "sports_skill_ratings"
+    __table_args__ = (UniqueConstraint("reservation_id", "evaluator_user_id", "participant_id", "skill_key", name="uq_sports_skill_rating"),)
+
+    reservation_id = Column(String(36), ForeignKey("sports_field_reservations.id"), nullable=False, index=True)
+    evaluator_user_id = Column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    participant_id = Column(String(36), ForeignKey("sports_reservation_participants.id"), nullable=False, index=True)
+    skill_key = Column(String(60), nullable=False)
+    rating = Column(Integer, nullable=False)

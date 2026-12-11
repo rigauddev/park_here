@@ -1831,6 +1831,21 @@ O módulo usa tabelas próprias (`sports_fields` e
 - `POST /sports/reservations/{id}/review` registra uma avaliação do atendimento
   e do espaço (1 a 5 estrelas), disponível somente para o cliente dono da
   reserva depois do checkout. A avaliação é única por reserva.
+- `GET /sports/reservations/{id}/participants` lista os participantes; a equipe
+  do parceiro e o titular veem a lista completa, enquanto cada participante
+  convidado vê somente o próprio registro.
+- `POST /sports/reservations/{id}/participants` recebe `cpf` e, para um CPF
+  ainda não cadastrado, `name`, `email` e `phone` (opcional). O backend procura
+  somente usuários com papel `customer`, cria o pré-cadastro quando necessário,
+  divide o valor igualmente e retorna a mensagem de notificação. O CPF não pode
+  repetir na mesma reserva.
+- `GET/POST /sports/reservations/{id}/teams` lista ou salva a escalação de cada
+  participante (`team`, `role`, `position`, `is_reserve`). Apenas o titular ou a
+  equipe da unidade pode editar.
+- `GET /sports/reservations/{id}/skills` lista avaliações persistidas e
+  `POST /sports/reservations/{id}/skills` registra uma nota secreta de 1 a 10;
+  somente participantes da reserva podem avaliar outro participante, uma vez
+  por habilidade, após a partida.
 - `POST /sports/reservations/{id}/pay` confirma um pagamento simulado para
   homologação (`pix`, `credit_card`, `debit_card` ou `cash`), atualizando a
   reserva para `confirmed` e registrando o método. A integração Mercado Pago

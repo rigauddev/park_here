@@ -90,7 +90,9 @@ class CustomerOnboardingService:
                 f"<p>Seu cadastro foi iniciado pelo serviço {html.escape(source)}. "
                 "Defina sua senha em até 48 horas pelo link seguro abaixo:</p>"
                 f'<p><a href="{html.escape(activation_url, quote=True)}">Ativar acesso e criar senha</a></p>'
-                f"<p>Você também pode acessar pela web: {html.escape(settings.PUBLIC_APP_URL)}</p>"
+                f"<p>Acesso web: <a href=\"{html.escape(settings.PUBLIC_APP_URL, quote=True)}\">{html.escape(settings.PUBLIC_APP_URL)}</a></p>"
+                + (f'<p><a href="{html.escape(settings.ANDROID_DOWNLOAD_URL, quote=True)}">Baixar para Android</a></p>' if settings.ANDROID_DOWNLOAD_URL else "")
+                + (f'<p><a href="{html.escape(settings.IOS_DOWNLOAD_URL, quote=True)}">Baixar para iPhone</a></p>' if settings.IOS_DOWNLOAD_URL else "")
             ),
         )
         return customer, True, "activation_link_email" if delivered else "activation_email_pending"

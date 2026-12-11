@@ -44,5 +44,7 @@ class Settings:
     MERCADO_PAGO_API_BASE_URL: str = os.getenv("MERCADO_PAGO_API_BASE_URL", "https://api.mercadopago.com")
     MERCADO_PAGO_WEBHOOK_URL: str = os.getenv("MERCADO_PAGO_WEBHOOK_URL")
     PUBLIC_APP_URL: str = os.getenv("PUBLIC_APP_URL", "http://localhost:3000")
+    ANDROID_DOWNLOAD_URL: str = os.getenv("ANDROID_DOWNLOAD_URL", "")
+    IOS_DOWNLOAD_URL: str = os.getenv("IOS_DOWNLOAD_URL", "")
 
 settings = Settings()

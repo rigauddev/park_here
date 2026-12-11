@@ -11,7 +11,8 @@ from app.core.dependencies import get_current_user
 from app.modules.parkings.models import Parking
 from app.modules.users.models.user_model import User
 from app.modules.users.models.user_model_role_enum import UserRoleEnum
-from .models import SportsField, SportsFieldReservation, SportsFieldReview
+from .models import SportsField, SportsFieldReservation, SportsFieldReview, SportsReservationParticipant, SportsTeamAssignment, SportsSkillRating
+from app.modules.users.customer_onboarding_service import CustomerOnboardingService
 
 router = APIRouter(prefix="/sports", tags=["Sports fields"])
 
@@ -75,6 +76,27 @@ class SportsReviewInput(BaseModel):
     @classmethod
     def strip_comment(cls, value):
         return value.strip() if isinstance(value, str) else value
+
+
+class SportsParticipantInput(BaseModel):
+    cpf: str = Field(min_length=11, max_length=14)
+    name: str | None = Field(default=None, max_length=255)
+    email: str | None = Field(default=None, max_length=255)
+    phone: str | None = Field(default=None, max_length=20)
+
+
+class SportsSkillRatingInput(BaseModel):
+    participant_id: str
+    skill_key: str = Field(min_length=2, max_length=60)
+    rating: int = Field(ge=1, le=10)
+
+
+class SportsTeamAssignmentInput(BaseModel):
+    participant_id: str
+    team: str = Field(default="blue", pattern="^(blue|red|green|yellow)$")
+    role: str = Field(default="player", pattern="^(player|coach)$")
+    position: str | None = Field(default=None, max_length=60)
+    is_reserve: bool = False
 
 
 class SportsModuleSettingsInput(BaseModel):
@@ -297,7 +319,133 @@ async def create_reservation(data: SportsReservationInput, db: AsyncSession = De
     db.add(row)
     await db.commit()
     await db.refresh(row)
+    if current_user.role == UserRoleEnum.CUSTOMER:
+        db.add(SportsReservationParticipant(
+            tenant_id=row.tenant_id, reservation_id=row.id, user_id=current_user.id,
+            name=current_user.name or current_user.firt_name or "Titular", cpf=current_user.cpf or f"U{current_user.id.replace('-', '')[:13]}", email=current_user.email,
+            phone=current_user.phone, status="accepted", payment_status="pending",
+            payment_amount=row.total_amount,
+        ))
+        await db.commit()
     return {"id": row.id, "field_id": row.field_id, "starts_at": row.starts_at.isoformat(), "ends_at": row.ends_at.isoformat(), "status": row.status, "payment_status": row.payment_status, "payment_method": row.payment_method, "total_amount": row.total_amount}
+
+
+@router.get("/reservations/{reservation_id}/participants")
+async def list_participants(reservation_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    row = await db.scalar(select(SportsFieldReservation).where(SportsFieldReservation.id == reservation_id))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Reserva não encontrada")
+    allowed = row.customer_user_id == current_user.id or (current_user.role in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.PARKING_ADMIN, UserRoleEnum.OPERATOR} and row.tenant_id == current_user.tenant_id)
+    if not allowed:
+        raise HTTPException(status_code=403, detail="Reserva fora do escopo do usuário")
+    participants = (await db.scalars(select(SportsReservationParticipant).where(SportsReservationParticipant.reservation_id == reservation_id).order_by(SportsReservationParticipant.created_at))).all()
+    if current_user.role == UserRoleEnum.CUSTOMER and row.customer_user_id != current_user.id:
+        participants = [p for p in participants if p.user_id == current_user.id]
+    return [{"id": p.id, "user_id": p.user_id, "name": p.name, "cpf": p.cpf, "email": p.email, "phone": p.phone, "status": p.status, "payment_status": p.payment_status, "payment_amount": p.payment_amount, "notification_message": p.notification_message} for p in participants]
+
+
+@router.post("/reservations/{reservation_id}/participants", status_code=201)
+async def add_participant(reservation_id: str, data: SportsParticipantInput, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    row = await db.scalar(select(SportsFieldReservation).where(SportsFieldReservation.id == reservation_id))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Reserva não encontrada")
+    allowed = row.customer_user_id == current_user.id or (current_user.role in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.PARKING_ADMIN, UserRoleEnum.OPERATOR} and row.tenant_id == current_user.tenant_id)
+    if not allowed:
+        raise HTTPException(status_code=403, detail="Reserva fora do escopo do usuário")
+    cpf = ''.join(char for char in data.cpf if char.isdigit())
+    if await db.scalar(select(SportsReservationParticipant.id).where(SportsReservationParticipant.reservation_id == reservation_id, SportsReservationParticipant.cpf == cpf)):
+        raise HTTPException(status_code=409, detail="Este CPF já está nesta reserva")
+    user, created, _delivery = await CustomerOnboardingService.get_or_create(db, name=data.name or "Participante", cpf=cpf, email=data.email, phone=data.phone, source="Campos e quadras")
+    if user is None and not data.email:
+        raise HTTPException(status_code=422, detail="Informe o e-mail do participante para criar o pré-cadastro")
+    name = user.name if user else (data.name or "Participante")
+    message = f"Parabéns! {name}, você foi escalado para a reserva em {row.starts_at.strftime('%d/%m/%Y às %H:%M')} no ServiceHub."
+    participant = SportsReservationParticipant(tenant_id=row.tenant_id, reservation_id=row.id, user_id=user.id if user else None, name=name, cpf=cpf, email=user.email if user else data.email, phone=user.phone if user else data.phone, status="pending_invite", payment_status="pending", payment_amount=round(row.total_amount, 2), notification_message=message, invited_at=datetime.now(timezone.utc))
+    db.add(participant)
+    existing_participants = (await db.scalars(select(SportsReservationParticipant).where(SportsReservationParticipant.reservation_id == reservation_id))).all()
+    share = round(row.total_amount / (len(existing_participants) + 1), 2)
+    for existing in existing_participants:
+        existing.payment_amount = share
+    participant.payment_amount = share
+    await db.commit()
+    await db.refresh(participant)
+    return {"id": participant.id, "user_id": participant.user_id, "name": participant.name, "cpf": participant.cpf, "email": participant.email, "phone": participant.phone, "status": participant.status, "payment_status": participant.payment_status, "payment_amount": participant.payment_amount, "created_customer": created, "notification": "push_pending", "message": message}
+
+
+@router.get("/reservations/{reservation_id}/teams")
+async def list_teams(reservation_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    row = await db.scalar(select(SportsFieldReservation).where(SportsFieldReservation.id == reservation_id))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Reserva não encontrada")
+    allowed = row.customer_user_id == current_user.id or (current_user.role in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.PARKING_ADMIN, UserRoleEnum.OPERATOR} and row.tenant_id == current_user.tenant_id)
+    if not allowed:
+        raise HTTPException(status_code=403, detail="Reserva fora do escopo do usuário")
+    participants = (await db.scalars(select(SportsReservationParticipant).where(SportsReservationParticipant.reservation_id == reservation_id))).all()
+    assignments = (await db.scalars(select(SportsTeamAssignment).where(SportsTeamAssignment.reservation_id == reservation_id))).all()
+    return {"participants": [{"id": p.id, "name": p.name, "status": p.status} for p in participants], "assignments": [{"id": a.id, "participant_id": a.participant_id, "team": a.team, "role": a.role, "position": a.position, "is_reserve": a.is_reserve} for a in assignments]}
+
+
+@router.post("/reservations/{reservation_id}/teams", status_code=201)
+async def assign_team(reservation_id: str, data: SportsTeamAssignmentInput, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Assign a participant to a team/position. The titular or partner staff may edit."""
+    row = await db.scalar(select(SportsFieldReservation).where(SportsFieldReservation.id == reservation_id))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Reserva não encontrada")
+    allowed = row.customer_user_id == current_user.id or (current_user.role in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.PARKING_ADMIN, UserRoleEnum.OPERATOR} and row.tenant_id == current_user.tenant_id)
+    if not allowed:
+        raise HTTPException(status_code=403, detail="Reserva fora do escopo do usuário")
+    participant = await db.scalar(select(SportsReservationParticipant).where(
+        SportsReservationParticipant.id == data.participant_id,
+        SportsReservationParticipant.reservation_id == reservation_id,
+    ))
+    if participant is None:
+        raise HTTPException(status_code=404, detail="Participante não encontrado nesta reserva")
+    assignment = await db.scalar(select(SportsTeamAssignment).where(
+        SportsTeamAssignment.reservation_id == reservation_id,
+        SportsTeamAssignment.participant_id == participant.id,
+    ))
+    if assignment is None:
+        assignment = SportsTeamAssignment(reservation_id=reservation_id, participant_id=participant.id)
+        db.add(assignment)
+    assignment.team = data.team
+    assignment.role = data.role
+    assignment.position = data.position
+    assignment.is_reserve = data.is_reserve
+    await db.commit()
+    await db.refresh(assignment)
+    return {"id": assignment.id, "participant_id": assignment.participant_id, "team": assignment.team, "role": assignment.role, "position": assignment.position, "is_reserve": assignment.is_reserve}
+
+
+@router.get("/reservations/{reservation_id}/skills")
+async def list_skill_ratings(reservation_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    row = await db.scalar(select(SportsFieldReservation).where(SportsFieldReservation.id == reservation_id))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Reserva não encontrada")
+    allowed = row.customer_user_id == current_user.id or (current_user.role in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.PARKING_ADMIN, UserRoleEnum.OPERATOR} and row.tenant_id == current_user.tenant_id)
+    if not allowed:
+        raise HTTPException(status_code=403, detail="Reserva fora do escopo do usuário")
+    ratings = (await db.scalars(select(SportsSkillRating).where(SportsSkillRating.reservation_id == reservation_id))).all()
+    return [{"id": r.id, "evaluator_user_id": r.evaluator_user_id, "participant_id": r.participant_id, "skill_key": r.skill_key, "rating": r.rating} for r in ratings]
+
+
+@router.post("/reservations/{reservation_id}/skills", status_code=201)
+async def rate_skill(reservation_id: str, data: SportsSkillRatingInput, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    row = await db.scalar(select(SportsFieldReservation).where(SportsFieldReservation.id == reservation_id))
+    if row is None or row.status not in {"completed", "checked_in"}:
+        raise HTTPException(status_code=409, detail="A avaliação só fica disponível após a partida")
+    evaluator = await db.scalar(select(SportsReservationParticipant).where(SportsReservationParticipant.reservation_id == reservation_id, SportsReservationParticipant.user_id == current_user.id))
+    target = await db.scalar(select(SportsReservationParticipant).where(SportsReservationParticipant.id == data.participant_id, SportsReservationParticipant.reservation_id == reservation_id))
+    if evaluator is None or target is None:
+        raise HTTPException(status_code=403, detail="Somente participantes da mesma reserva podem avaliar")
+    if target.user_id == current_user.id:
+        raise HTTPException(status_code=422, detail="Você não pode avaliar a si mesmo")
+    existing = await db.scalar(select(SportsSkillRating).where(SportsSkillRating.reservation_id == reservation_id, SportsSkillRating.evaluator_user_id == current_user.id, SportsSkillRating.participant_id == target.id, SportsSkillRating.skill_key == data.skill_key))
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="Esta habilidade já foi avaliada")
+    rating = SportsSkillRating(reservation_id=reservation_id, evaluator_user_id=current_user.id, participant_id=target.id, skill_key=data.skill_key, rating=data.rating)
+    db.add(rating)
+    await db.commit()
+    return {"id": rating.id, "participant_id": target.id, "skill_key": rating.skill_key, "rating": rating.rating}
 
 
 @router.post("/reservations/recurring", status_code=201)

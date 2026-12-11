@@ -19,6 +19,10 @@ flowchart TD
   P --> Q[Nova reserva assistida]
   Q --> G
   R[Operador > Monitor] --> S[Quadras ativas, horário e contagem regressiva]
+  G --> T[Buscar CPF: cliente existente ou pré-cadastro]
+  T --> U[Notificação de convite e pagamento individual]
+  M --> V[Escalação 2D: times, posições e reservas]
+  V --> N
 ```
 
 ## Regras
@@ -31,3 +35,11 @@ flowchart TD
 - O custo pode ser dividido igualmente ou pago integralmente pelo titular.
 - A reserva só ocupa o horário após validação de disponibilidade; recorrências bloqueiam conflitos antes do envio.
 - Check-in e checkout, quando habilitados na configuração do módulo, são feitos pelo operador e encerram a reserva.
+- A busca de participante é exclusivamente por usuários `customer`, nunca por
+  gestores ou operadores. CPF duplicado na mesma reserva é rejeitado.
+- Um participante novo recebe pré-cadastro com senha de primeiro acesso; quando
+  houver e-mail, a ativação é enviada pelo serviço de onboarding. A notificação
+  push fica registrada como pendente até o adaptador FCM ser habilitado.
+- A escalação 2D é persistida por participante (time, posição, função e reserva)
+  e pode ser exibida dentro dos detalhes da reserva; a visualização 3D fica como
+  evolução visual, sem bloquear o fluxo do MVP.
