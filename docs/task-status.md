@@ -4,6 +4,12 @@
 não métricas de produção. Uma tarefa só é **concluída** quando possui fluxo
 implementado, contrato atualizado (quando necessário) e validação registrada.
 
+## Regra visual obrigatória
+
+HTML, imagens e mockups aprovados são referências, nunca telas executáveis. Cada
+protótipo deve ser recriado em Flutter responsivo, com rota, estado e endpoints
+ligados. A existência do arquivo HTML não conta como implementação.
+
 ## Concluídas ou estabilizadas
 
 | Bloco | Status | Progresso |
@@ -25,7 +31,7 @@ implementado, contrato atualizado (quando necessário) e validação registrada.
 | Financeiro do parceiro e da plataforma | entradas, recebíveis, repasses e filtros por unidade | 65% |
 | Afiliados e guias | páginas públicas, vínculos aprovados e atribuição por URL | 65% |
 | Conveniência/PDV/estoque | comandas, estoque, código unitário/caixa e fechamento | 55% |
-| Campos e quadras | configuração, calendário, associados e reservas | 50% |
+| Campos e quadras | configuração, reservas responsivas, participantes, pagamento, escalação e avaliações | 75% |
 | Identidade visual/login responsivo | aplicação consistente web, tablet, Android e iOS | 60% |
 
 ## Backlog priorizado

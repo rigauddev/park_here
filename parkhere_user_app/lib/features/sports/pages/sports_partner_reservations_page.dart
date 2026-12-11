@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
 import 'sports_field_booking_page.dart';
+import 'sports_reservation_details_page.dart';
 
 /// Tela oficial de Reservas do parceiro. O protótipo HTML é apenas referência;
 /// este widget é o layout responsivo usado no app.
@@ -338,45 +339,15 @@ class _SportsPartnerReservationsPageState
             Chip(label: Text('${row['status'] ?? 'pending'}')),
             IconButton(
               tooltip: 'Ver detalhes',
-              onPressed: () => _showDetails(row),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) =>
+                      SportsReservationDetailsPage(reservation: row),
+                ),
+              ),
               icon: const Icon(Icons.visibility_outlined),
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  void _showDetails(Map<String, dynamic> row) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (context) => Padding(
-        padding: const EdgeInsets.all(24),
-        child: SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Detalhes da reserva',
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              const SizedBox(height: 12),
-              Text('Número: ${row['id']}'),
-              Text('Campo: ${_fieldName(row['field_id'])}'),
-              Text(
-                'Horário: ${_time(row['starts_at'])}–${_time(row['ends_at'])}',
-              ),
-              Text('Pagamento: ${row['payment_status'] ?? 'pendente'}'),
-              Text('Status: ${row['status'] ?? 'pending'}'),
-              const SizedBox(height: 16),
-              FilledButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Fechar'),
-              ),
-            ],
-          ),
         ),
       ),
     );

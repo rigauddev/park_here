@@ -43,3 +43,25 @@ flowchart TD
 - A escalação 2D é persistida por participante (time, posição, função e reserva)
   e pode ser exibida dentro dos detalhes da reserva; a visualização 3D fica como
   evolução visual, sem bloquear o fluxo do MVP.
+
+## Implementação Flutter
+
+Os protótipos em `docs/prototypes/sports/` são referências visuais. As telas
+usadas pelo aplicativo são widgets Flutter responsivos e estão conectadas ao
+menu de gestão de serviços:
+
+| Fluxo | Widget Flutter | Acesso |
+| --- | --- | --- |
+| Reservas do parceiro | `sports_partner_reservations_page.dart` | Minhas empresas → Reservas |
+| Detalhes e participantes | `sports_reservation_details_page.dart` | Ver detalhes em uma reserva |
+| Pagamento | `sports_payment_page.dart` | Detalhes → Registrar pagamento |
+| Times e posições | `sports_teams_page.dart` | Detalhes → Ver escalação |
+| Avaliações | `sports_evaluation_page.dart` | Detalhes → Avaliar participantes (após conclusão) |
+| Operação ao vivo | `sports_field_operations_page.dart` | Minhas empresas → Operações |
+| Gestão de campos/configurações | `sports_field_service_management_page.dart` | Minhas empresas → Gestão do serviço |
+
+Os endpoints de participantes, equipes, habilidades e pagamento usam os
+contratos `/sports/reservations/{id}/participants`, `/teams`, `/skills` e
+`/pay`, respectivamente. O monitoramento ao vivo continua dentro da tela de
+operações; o protótipo HTML de calendário operacional foi descartado para não
+duplicar o fluxo.

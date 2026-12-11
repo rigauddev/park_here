@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
 import 'sports_teams_page.dart';
+import 'sports_reservation_details_page.dart';
 
 class SportsFieldReservationsPage extends StatefulWidget {
   const SportsFieldReservationsPage({super.key});
@@ -115,10 +116,11 @@ class _SportsFieldReservationsPageState
       }
       await _load();
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('$error')));
+      }
     } finally {
       if (mounted) setState(() => _busyId = null);
     }
@@ -274,16 +276,18 @@ class _SportsFieldReservationsPageState
             'email': email.text.trim().isEmpty ? null : email.text.trim(),
             'phone': phone.text.trim().isEmpty ? null : phone.text.trim(),
           }, await _token());
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Participante adicionado.')),
         );
+      }
       await _load();
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('$error')));
+      }
     } finally {
       cpf.dispose();
       name.dispose();
@@ -399,6 +403,16 @@ class _SportsFieldReservationsPageState
               child: Wrap(
                 spacing: 8,
                 children: [
+                  TextButton.icon(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            SportsReservationDetailsPage(reservation: item),
+                      ),
+                    ),
+                    icon: const Icon(Icons.visibility_outlined),
+                    label: const Text('Ver detalhes'),
+                  ),
                   TextButton.icon(
                     onPressed: () => _addParticipant(id),
                     icon: const Icon(Icons.person_add_alt_1),

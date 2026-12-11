@@ -57,6 +57,13 @@ Monte uma sprint de uma semana para o MVP do ParkHere. Separe tarefas por backen
 
 ```text
 Priorize sempre a experiência mobile e valide também larguras comuns de tablet e web.
+Protótipos HTML, imagens e mockups aprovados são somente referências visuais e de
+fluxo. Nunca conecte um arquivo HTML ao aplicativo nem marque o protótipo como
+implementado por ele existir em `docs/prototypes`. Recrie cada tela como widgets
+Flutter responsivos, reutilizando os componentes e contratos existentes, e ligue
+os botões às rotas Flutter e endpoints reais. O resumo final deve informar, por
+tela, o arquivo Dart, a rota e os endpoints realmente integrados; telas ainda
+referenciais devem ser explicitamente marcadas como pendentes.
 Após alterações grandes ou que afetem dependências, rebuildar os containers com docker compose up -d --build.
 Quando houver alteração de modelo ou schema, executar as migrations Alembic e confirmar a revisão atual.
 Rodar flutter analyze, flutter test e validações do backend antes do commit. Separar commits por bloco funcional.
