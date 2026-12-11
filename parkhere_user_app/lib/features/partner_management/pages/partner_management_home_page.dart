@@ -25,6 +25,7 @@ import '../../rental/pages/rental_operations_page.dart';
 import '../../rental/pages/rental_reservations_page.dart';
 import '../../sports/pages/sports_field_operations_page.dart';
 import '../../sports/pages/sports_field_service_management_page.dart';
+import '../../sports/pages/sports_partner_reservations_page.dart';
 import '../../tourism/pages/tourism_operations_page.dart';
 import '../../tourism/pages/tourism_services_page.dart';
 import '../../tourism/pages/tourism_reservations_management_page.dart';
@@ -199,10 +200,26 @@ class _PartnerManagementBody extends StatelessWidget {
             TourismReservationsManagementPage(initialUnitId: unit.id),
         });
       case 'sports_field':
-        _open(
-          context,
-          SportsFieldOperationsPage(unitId: unit.id, unitName: unit.name),
-        );
+        _open(context, switch (mode) {
+          PartnerServiceHubMode.management =>
+            isOperator
+                ? SportsPartnerReservationsPage(
+                    unitId: unit.id,
+                    unitName: unit.name,
+                  )
+                : SportsFieldServiceManagementPage(
+                    unitId: unit.id,
+                    unitName: unit.name,
+                  ),
+          PartnerServiceHubMode.operations => SportsFieldOperationsPage(
+            unitId: unit.id,
+            unitName: unit.name,
+          ),
+          PartnerServiceHubMode.reservations => SportsPartnerReservationsPage(
+            unitId: unit.id,
+            unitName: unit.name,
+          ),
+        });
       case 'car_wash':
         _open(context, const CarWashServicesPage(managementMode: true));
       case 'parking':
@@ -529,7 +546,7 @@ class _PartnerManagementBody extends StatelessWidget {
             description: 'Calendário, reservas e confirmações de chegada.',
             onTap: () => _open(
               context,
-              SportsFieldOperationsPage(
+              SportsPartnerReservationsPage(
                 unitId: sportsUnit.id,
                 unitName: sportsUnit.name,
               ),
