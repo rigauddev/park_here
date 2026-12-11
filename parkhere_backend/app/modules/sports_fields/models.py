@@ -66,6 +66,8 @@ class SportsReservationParticipant(BaseModel):
     status = Column(String(30), nullable=False, default="pending_invite")
     payment_status = Column(String(20), nullable=False, default="pending")
     payment_amount = Column(Float, nullable=False, default=0)
+    payment_method = Column(String(30), nullable=True)
+    payment_transaction_number = Column(String(120), nullable=True)
     notification_message = Column(Text, nullable=True)
     invited_at = Column(DateTime(timezone=True), nullable=True)
     accepted_at = Column(DateTime(timezone=True), nullable=True)

@@ -65,6 +65,8 @@ class SportsRecurringReservationInput(SportsReservationInput):
 
 class SportsPaymentInput(BaseModel):
     method: str = Field(default="pix", pattern="^(pix|credit_card|debit_card|cash)$")
+    participant_id: str | None = None
+    transaction_number: str | None = Field(default=None, max_length=120)
 
 
 class SportsReviewInput(BaseModel):
@@ -341,7 +343,7 @@ async def list_participants(reservation_id: str, db: AsyncSession = Depends(get_
     participants = (await db.scalars(select(SportsReservationParticipant).where(SportsReservationParticipant.reservation_id == reservation_id).order_by(SportsReservationParticipant.created_at))).all()
     if current_user.role == UserRoleEnum.CUSTOMER and row.customer_user_id != current_user.id:
         participants = [p for p in participants if p.user_id == current_user.id]
-    return [{"id": p.id, "user_id": p.user_id, "name": p.name, "cpf": p.cpf, "email": p.email, "phone": p.phone, "status": p.status, "payment_status": p.payment_status, "payment_amount": p.payment_amount, "notification_message": p.notification_message} for p in participants]
+    return [{"id": p.id, "user_id": p.user_id, "name": p.name, "cpf": p.cpf, "email": p.email, "phone": p.phone, "status": p.status, "payment_status": p.payment_status, "payment_amount": p.payment_amount, "payment_method": p.payment_method, "payment_transaction_number": p.payment_transaction_number, "notification_message": p.notification_message} for p in participants]
 
 
 @router.post("/reservations/{reservation_id}/participants", status_code=201)
@@ -360,7 +362,7 @@ async def add_participant(reservation_id: str, data: SportsParticipantInput, db:
         raise HTTPException(status_code=422, detail="Informe o e-mail do participante para criar o pré-cadastro")
     name = user.name if user else (data.name or "Participante")
     message = f"Parabéns! {name}, você foi escalado para a reserva em {row.starts_at.strftime('%d/%m/%Y às %H:%M')} no ServiceHub."
-    participant = SportsReservationParticipant(tenant_id=row.tenant_id, reservation_id=row.id, user_id=user.id if user else None, name=name, cpf=cpf, email=user.email if user else data.email, phone=user.phone if user else data.phone, status="pending_invite", payment_status="pending", payment_amount=round(row.total_amount, 2), notification_message=message, invited_at=datetime.now(timezone.utc))
+    participant = SportsReservationParticipant(tenant_id=row.tenant_id, reservation_id=row.id, user_id=user.id if user else None, name=name, cpf=cpf, email=user.email if user else data.email, phone=user.phone if user else data.phone, status="invite_sent" if user else "pending_registration", payment_status="pending", payment_amount=round(row.total_amount, 2), notification_message=message, invited_at=datetime.now(timezone.utc))
     db.add(participant)
     existing_participants = (await db.scalars(select(SportsReservationParticipant).where(SportsReservationParticipant.reservation_id == reservation_id))).all()
     share = round(row.total_amount / (len(existing_participants) + 1), 2)
@@ -601,6 +603,36 @@ async def pay_reservation(
         raise HTTPException(status_code=403, detail="Reserva fora do escopo do usuário")
     if row.status in {"cancelled", "completed", "checked_in"}:
         raise HTTPException(status_code=409, detail="Reserva não aceita pagamento neste status")
+    if data.participant_id:
+        participant = await db.scalar(select(SportsReservationParticipant).where(
+            SportsReservationParticipant.id == data.participant_id,
+            SportsReservationParticipant.reservation_id == row.id,
+        ))
+        if participant is None:
+            raise HTTPException(status_code=404, detail="Participante não encontrado nesta reserva")
+        if current_user.role == UserRoleEnum.CUSTOMER and participant.user_id != current_user.id:
+            raise HTTPException(status_code=403, detail="Você só pode pagar a sua participação")
+        participant.payment_status = "paid"
+        participant.payment_method = data.method
+        participant.payment_transaction_number = data.transaction_number
+        participants = (await db.scalars(select(SportsReservationParticipant).where(
+            SportsReservationParticipant.reservation_id == row.id,
+        ))).all()
+        all_paid = bool(participants) and all(item.payment_status == "paid" for item in participants)
+        if all_paid:
+            row.payment_status = "paid"
+            row.status = "confirmed"
+        await db.commit()
+        return {
+            "id": row.id,
+            "participant_id": participant.id,
+            "status": row.status,
+            "payment_status": participant.payment_status,
+            "reservation_payment_status": row.payment_status,
+            "payment_method": data.method,
+            "transaction_number": data.transaction_number,
+            "payment_amount": participant.payment_amount,
+        }
     if row.payment_status == "paid":
         return {
             "id": row.id,

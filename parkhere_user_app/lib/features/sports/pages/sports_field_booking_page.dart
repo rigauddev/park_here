@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
@@ -397,6 +399,53 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
               'Reservas recorrentes podem exigir aprovação do parceiro.',
             ),
           ),
+          if (_holderName.text.trim().isNotEmpty ||
+              _participants.isNotEmpty) ...[
+            const Divider(height: 22),
+            const Text(
+              'Participantes da reserva',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            if (_holderName.text.trim().isNotEmpty)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.person),
+                title: Text(_holderName.text.trim()),
+                subtitle: const Text('Titular'),
+              ),
+            ..._participants.map((participant) {
+              final name = participant.name.text.trim().isEmpty
+                  ? 'Participante pendente'
+                  : participant.name.text.trim();
+              return ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.person_outline),
+                title: Text(name),
+                subtitle: Text(
+                  participant.found
+                      ? 'Convocação enviada'
+                      : 'Pré-cadastro pendente',
+                ),
+                trailing: participant.email.text.trim().isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Enviar por WhatsApp',
+                        icon: const Icon(Icons.chat_outlined),
+                        onPressed: () async {
+                          final uri = Uri.parse(
+                            'https://wa.me/?text=${Uri.encodeComponent('Olá $name! Você foi convidado para esta reserva no ServiceHub.')}',
+                          );
+                          await launchUrl(
+                            uri,
+                            mode: LaunchMode.externalApplication,
+                          );
+                        },
+                      ),
+              );
+            }),
+          ],
           const SizedBox(height: 10),
           OutlinedButton.icon(
             onPressed: () async {
@@ -537,6 +586,10 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
       final reservationId = created['id']?.toString();
       if (reservationId != null && reservationId.isNotEmpty) {
         await _saveParticipants(reservationId, token);
+        final participantRecords = (await _api.getAuthorized(
+          '/sports/reservations/$reservationId/participants',
+          token,
+        )).whereType<Map<String, dynamic>>().toList();
         if (!mounted) return;
         if (mounted) setState(() => _activeStep = 3);
         final paid = await Navigator.of(context).push<bool>(
@@ -549,12 +602,8 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
               endsAt: end,
               totalAmount: (created['total_amount'] as num?)?.toDouble() ?? 0,
               operatorMode: widget.operatorMode,
-              participantNames: [
-                if (_holderName.text.trim().isNotEmpty) _holderName.text.trim(),
-                ..._participants
-                    .map((participant) => participant.name.text.trim())
-                    .where((name) => name.isNotEmpty),
-              ],
+              participantRecords: participantRecords,
+              fieldDescription: '${field['description'] ?? ''}',
             ),
           ),
         );
@@ -1006,7 +1055,8 @@ class SportsPaymentPage extends StatefulWidget {
   final DateTime endsAt;
   final double totalAmount;
   final bool operatorMode;
-  final List<String> participantNames;
+  final List<Map<String, dynamic>> participantRecords;
+  final String fieldDescription;
 
   const SportsPaymentPage({
     super.key,
@@ -1017,7 +1067,8 @@ class SportsPaymentPage extends StatefulWidget {
     required this.endsAt,
     required this.totalAmount,
     required this.operatorMode,
-    required this.participantNames,
+    required this.participantRecords,
+    required this.fieldDescription,
   });
 
   @override
@@ -1029,6 +1080,13 @@ class _SportsPaymentPageState extends State<SportsPaymentPage> {
   String _method = 'pix';
   String _split = 'split';
   bool _submitting = false;
+  final _transaction = TextEditingController();
+
+  @override
+  void dispose() {
+    _transaction.dispose();
+    super.dispose();
+  }
 
   String _money(double value) =>
       'R\$ ${value.toStringAsFixed(2).replaceAll('.', ',')}';
@@ -1036,15 +1094,29 @@ class _SportsPaymentPageState extends State<SportsPaymentPage> {
   String _dateTime(DateTime value) =>
       '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')} · ${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
 
+  String get _bookingNumber =>
+      'RES-${widget.reservationId.replaceAll('-', '').substring(0, 8).toUpperCase()}';
+
   Future<void> _confirmPayment() async {
     if (_submitting) return;
+    if (_split == 'split' && widget.participantRecords.length > 1) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No pagamento dividido, use “Pagar” em cada participante.',
+          ),
+        ),
+      );
+      return;
+    }
     setState(() => _submitting = true);
     try {
-      await _api.postAuthorized(
-        '/sports/reservations/${widget.reservationId}/pay',
-        {'method': _method},
-        widget.token,
-      );
+      await _api
+          .postAuthorized('/sports/reservations/${widget.reservationId}/pay', {
+            'method': _method,
+            if (_transaction.text.trim().isNotEmpty)
+              'transaction_number': _transaction.text.trim(),
+          }, widget.token);
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
       if (mounted) {
@@ -1054,6 +1126,45 @@ class _SportsPaymentPageState extends State<SportsPaymentPage> {
         ).showSnackBar(SnackBar(content: Text('$error')));
       }
     }
+  }
+
+  Future<void> _payParticipant(Map<String, dynamic> participant) async {
+    final id = participant['id']?.toString();
+    if (id == null || id.isEmpty || _submitting) return;
+    setState(() => _submitting = true);
+    try {
+      await _api
+          .postAuthorized('/sports/reservations/${widget.reservationId}/pay', {
+            'method': _method,
+            'participant_id': id,
+            if (_transaction.text.trim().isNotEmpty)
+              'transaction_number': _transaction.text.trim(),
+          }, widget.token);
+      if (!mounted) return;
+      setState(() {
+        participant['payment_status'] = 'paid';
+        participant['payment_method'] = _method;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pagamento do participante registrado.')),
+      );
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$error')));
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<void> _shareParticipant(Map<String, dynamic> participant) async {
+    final name = participant['name'] ?? 'participante';
+    final amount = (participant['payment_amount'] as num? ?? 0).toDouble();
+    final uri = Uri.parse(
+      'https://wa.me/?text=${Uri.encodeComponent('Olá $name! Sua participação na reserva ${widget.reservationId} ficou em ${_money(amount)}. Acesse o ServiceHub para pagar e confirmar sua presença.')}',
+    );
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
   Widget _step(String number, String label, bool active) => Expanded(
@@ -1084,9 +1195,9 @@ class _SportsPaymentPageState extends State<SportsPaymentPage> {
 
   @override
   Widget build(BuildContext context) {
-    final perPerson = widget.participantNames.isEmpty
+    final perPerson = widget.participantRecords.isEmpty
         ? widget.totalAmount
-        : widget.totalAmount / widget.participantNames.length;
+        : widget.totalAmount / widget.participantRecords.length;
     final wide = MediaQuery.sizeOf(context).width >= 820;
     final payment = Card(
       child: Padding(
@@ -1134,49 +1245,95 @@ class _SportsPaymentPageState extends State<SportsPaymentPage> {
               ],
               onChanged: (value) => setState(() => _split = value ?? 'split'),
             ),
+            if (_method == 'credit_card' ||
+                _method == 'debit_card' ||
+                _method == 'cash') ...[
+              const SizedBox(height: 10),
+              TextField(
+                controller: _transaction,
+                decoration: const InputDecoration(
+                  labelText: 'Número da transação (opcional)',
+                  prefixIcon: Icon(Icons.receipt_long_outlined),
+                ),
+              ),
+            ],
+            if (_method == 'pix') ...[
+              const SizedBox(height: 10),
+              Center(
+                child: QrImageView(
+                  data: 'servicehub://sports/${widget.reservationId}',
+                  size: 132,
+                ),
+              ),
+              const Center(
+                child: Text(
+                  'PIX simulado — copie o código ou envie o QR pelo WhatsApp.',
+                ),
+              ),
+            ],
             const SizedBox(height: 16),
-            if (widget.participantNames.isNotEmpty)
-              ...widget.participantNames.map(
-                (name) => ListTile(
+            if (widget.participantRecords.isNotEmpty)
+              ...widget.participantRecords.map(
+                (participant) => ListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.person_outline),
-                  title: Text(name),
+                  title: Text('${participant['name'] ?? 'Participante'}'),
                   subtitle: Text(
-                    _split == 'holder' ? 'Participante' : _money(perPerson),
+                    _split == 'holder'
+                        ? 'Incluído no pagamento do titular'
+                        : _money(
+                            (participant['payment_amount'] as num? ?? perPerson)
+                                .toDouble(),
+                          ),
                   ),
-                  trailing: Chip(
-                    label: Text(
-                      widget.operatorMode ? 'Aguardando registro' : 'Pendente',
-                    ),
+                  trailing: Wrap(
+                    spacing: 4,
+                    children: [
+                      if (participant['payment_status'] != 'paid')
+                        IconButton(
+                          tooltip: 'Pagar participante',
+                          onPressed: _submitting
+                              ? null
+                              : () => _payParticipant(participant),
+                          icon: const Icon(Icons.payment_outlined),
+                        ),
+                      if ((participant['email'] ?? '').toString().isNotEmpty)
+                        IconButton(
+                          tooltip: 'Enviar por WhatsApp',
+                          onPressed: () => _shareParticipant(participant),
+                          icon: const Icon(Icons.chat_outlined),
+                        ),
+                      Chip(
+                        label: Text(
+                          participant['payment_status'] == 'paid'
+                              ? 'Pago'
+                              : (participant['status'] == 'pending_registration'
+                                    ? 'Cadastro pendente'
+                                    : participant['status'] == 'invite_sent'
+                                    ? 'Convocação enviada'
+                                    : 'Pagamento pendente'),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: _submitting ? null : _confirmPayment,
-                icon: _submitting
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.check_circle_outline),
-                label: Text(
-                  _submitting ? 'Registrando...' : 'Confirmar pagamento',
-                ),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(44),
               ),
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton(
-                onPressed: _submitting
-                    ? null
-                    : () => Navigator.pop(context, false),
-                child: const Text('Pagar depois'),
+              onPressed: _submitting ? null : _confirmPayment,
+              icon: _submitting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.check_circle_outline),
+              label: Text(
+                _submitting ? 'Registrando...' : 'Confirmar pagamento',
               ),
             ),
           ],
@@ -1202,6 +1359,10 @@ class _SportsPaymentPageState extends State<SportsPaymentPage> {
                 '${_dateTime(widget.startsAt)} → ${_dateTime(widget.endsAt)}',
               ),
             ),
+            if (widget.fieldDescription.trim().isNotEmpty) ...[
+              const Divider(height: 20),
+              Text(widget.fieldDescription),
+            ],
             const Divider(height: 24),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1229,7 +1390,7 @@ class _SportsPaymentPageState extends State<SportsPaymentPage> {
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 32),
         children: [
           Text(
-            'Reserva ${widget.reservationId}',
+            'Reserva $_bookingNumber',
             style: Theme.of(context).textTheme.labelLarge,
           ),
           Text('Pagamento', style: Theme.of(context).textTheme.headlineMedium),

@@ -1847,9 +1847,12 @@ O módulo usa tabelas próprias (`sports_fields` e
   somente participantes da reserva podem avaliar outro participante, uma vez
   por habilidade, após a partida.
 - `POST /sports/reservations/{id}/pay` confirma um pagamento simulado para
-  homologação (`pix`, `credit_card`, `debit_card` ou `cash`), atualizando a
-  reserva para `confirmed` e registrando o método. A integração Mercado Pago
-  substituirá esse endpoint na próxima fase.
+  homologação (`pix`, `credit_card`, `debit_card` ou `cash`). Para pagamento
+  total, registra o método na reserva; para pagamento dividido, recebe também
+  `participant_id` e opcionalmente `transaction_number`, registra o método e a
+  transação no participante e só confirma a reserva quando todos os
+  participantes estiverem pagos. A integração Mercado Pago substituirá esse
+  endpoint na próxima fase.
 
 Check-in e checkout de campos são confirmações simples, sem fotos ou vistoria.
 O cliente pode confirmar a própria reserva; gestor/administrador/operador do
