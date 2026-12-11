@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
@@ -25,6 +26,26 @@ class _SportsReservationDetailsPageState
     final access = (await LocalStorageService().getTokens())['access'];
     if (access == null) throw Exception('Sessão expirada.');
     return access;
+  }
+
+  String _statusLabel(Map<String, dynamic> participant) {
+    if (participant['payment_status'] == 'paid') return 'Pago';
+    switch (participant['status']) {
+      case 'pending_registration':
+        return 'Cadastro pendente';
+      case 'invite_sent':
+        return 'Convocação enviada';
+      default:
+        return 'Pagamento pendente';
+    }
+  }
+
+  Future<void> _sharePreRegistration(Map<String, dynamic> participant) async {
+    final name = participant['name'] ?? 'participante';
+    final uri = Uri.parse(
+      'https://wa.me/?text=${Uri.encodeComponent('Olá $name! Seu pré-cadastro para a reserva está pronto. Acesse o ServiceHub para concluir seu cadastro e pagamento.')}',
+    );
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
   @override
@@ -140,9 +161,14 @@ class _SportsReservationDetailsPageState
               child: ListTile(
                 leading: const CircleAvatar(child: Icon(Icons.person)),
                 title: Text('${participant['name'] ?? 'Participante'}'),
-                subtitle: Text(
-                  '${participant['payment_status'] ?? 'pending'} · ${participant['status'] ?? 'pending'}',
-                ),
+                subtitle: Text(_statusLabel(participant)),
+                trailing: participant['status'] == 'pending_registration'
+                    ? IconButton(
+                        tooltip: 'Enviar pré-cadastro por WhatsApp',
+                        icon: const Icon(Icons.chat_outlined),
+                        onPressed: () => _sharePreRegistration(participant),
+                      )
+                    : null,
               ),
             ),
           ),
