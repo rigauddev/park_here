@@ -24,6 +24,7 @@ import '../../rental/pages/rental_management_page.dart';
 import '../../rental/pages/rental_operations_page.dart';
 import '../../rental/pages/rental_reservations_page.dart';
 import '../../sports/pages/sports_field_operations_page.dart';
+import '../../sports/pages/sports_field_service_management_page.dart';
 import '../../tourism/pages/tourism_operations_page.dart';
 import '../../tourism/pages/tourism_services_page.dart';
 import '../../tourism/pages/tourism_reservations_management_page.dart';
@@ -515,7 +516,7 @@ class _PartnerManagementBody extends StatelessWidget {
             description: 'Campos, quadras, preços e disponibilidade.',
             onTap: () => _open(
               context,
-              SportsFieldOperationsPage(
+              SportsFieldServiceManagementPage(
                 unitId: sportsUnit.id,
                 unitName: sportsUnit.name,
               ),

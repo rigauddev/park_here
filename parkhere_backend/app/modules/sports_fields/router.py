@@ -195,6 +195,25 @@ async def update_field(unit_id: str, field_id: str, data: FieldInput, db: AsyncS
     return _payload(row)
 
 
+@router.delete("/units/{unit_id}/fields/{field_id}")
+async def delete_field(unit_id: str, field_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Desativa um campo sem apagar reservas e histórico."""
+    _partner(current_user)
+    await _unit(db, unit_id, current_user)
+    if current_user.role == UserRoleEnum.OPERATOR:
+        raise HTTPException(status_code=403, detail="Somente o gestor pode excluir campos")
+    row = await db.scalar(select(SportsField).where(
+        SportsField.id == field_id,
+        SportsField.parking_id == unit_id,
+        SportsField.tenant_id == current_user.tenant_id,
+    ))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Campo não encontrado")
+    row.is_active = False
+    await db.commit()
+    return {"id": row.id, "is_active": False}
+
+
 @router.get("/units/{unit_id}/calendar")
 async def calendar(unit_id: str, day: date = Query(...), db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     _partner(current_user)

@@ -1813,6 +1813,8 @@ O módulo usa tabelas próprias (`sports_fields` e
   parceiro; operadores não podem cadastrar ou editar preços;
 - `PUT /sports/units/{unit_id}/fields/{field_id}` edita nome, modalidade,
   capacidade, preço e bloqueio;
+- `DELETE /sports/units/{unit_id}/fields/{field_id}` desativa o campo (soft
+  delete), preservando reservas e histórico; somente gestores podem usar;
 - `GET /sports/units/{unit_id}/calendar?day=YYYY-MM-DD` retorna as reservas do
   dia para a operação;
 - `POST /sports/reservations` cria uma reserva com início/fim em UTC e calcula
