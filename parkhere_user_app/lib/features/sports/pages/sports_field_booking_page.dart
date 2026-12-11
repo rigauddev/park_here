@@ -36,8 +36,10 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
   late TimeOfDay _end;
   bool _loading = true;
   bool _saving = false;
-  bool _gridView = true;
+  int _activeStep = 1;
   List<Map<String, dynamic>> _busySlots = [];
+  String _paymentSplit = 'split';
+  bool _recurring = false;
   final _holderCpf = TextEditingController();
   final _holderName = TextEditingController();
   final _holderEmail = TextEditingController();
@@ -52,6 +54,343 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
     super.initState();
     _load();
   }
+
+  Widget _prototypeLayout() {
+    final field = _fields.firstWhere(
+      (item) => item['id'] == _selectedField,
+      orElse: () => _fields.first,
+    );
+    final price = (field['price_per_hour'] as num? ?? 0).toDouble();
+    final wide = MediaQuery.sizeOf(context).width >= 820;
+    final calendar = _calendarPanel();
+    final summary = _summaryPanel(field, price);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 32),
+      children: [
+        Text(
+          '${widget.unitName} · ${field['name'] ?? 'Campo'}',
+          style: Theme.of(context).textTheme.labelLarge,
+        ),
+        Text('Nova reserva', style: Theme.of(context).textTheme.headlineMedium),
+        const Text(
+          'Escolha o horário, convide os participantes e conclua o pagamento.',
+        ),
+        const SizedBox(height: 18),
+        _stepper(),
+        const SizedBox(height: 18),
+        if (wide)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 3, child: calendar),
+              const SizedBox(width: 16),
+              Expanded(child: summary),
+            ],
+          )
+        else ...[
+          calendar,
+          const SizedBox(height: 16),
+          summary,
+        ],
+        const SizedBox(height: 16),
+        _participantsPreview(),
+      ],
+    );
+  }
+
+  Widget _stepper() => Card(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Row(
+        children: [
+          _stepChip('1', 'Data e horário', _activeStep == 1),
+          _stepLine(),
+          _stepChip('2', 'Participantes', _activeStep == 2),
+          _stepLine(),
+          _stepChip('3', 'Pagamento', _activeStep == 3),
+          _stepLine(),
+          _stepChip('4', 'Confirmação', _activeStep == 4),
+        ],
+      ),
+    ),
+  );
+
+  Widget _stepChip(String number, String label, bool active) => Expanded(
+    child: Column(
+      children: [
+        CircleAvatar(
+          radius: 15,
+          backgroundColor: active
+              ? Theme.of(context).colorScheme.primary
+              : Theme.of(context).colorScheme.surfaceContainerHighest,
+          child: Text(
+            number,
+            style: TextStyle(color: active ? Colors.white : null),
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          label,
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 11),
+        ),
+      ],
+    ),
+  );
+
+  Widget _stepLine() =>
+      Container(width: 24, height: 1, color: Theme.of(context).dividerColor);
+
+  Widget _calendarPanel() {
+    final first = DateTime(_day.year, _day.month, 1);
+    final days = DateTime(_day.year, _day.month + 1, 0).day;
+    final cells = <DateTime?>[...List.filled(first.weekday - 1, null)];
+    cells.addAll(
+      List.generate(days, (i) => DateTime(_day.year, _day.month, i + 1)),
+    );
+    final slots = [18, 19, 20, 21];
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '1. Escolha a data',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                IconButton(
+                  onPressed: () => _shiftMonth(-1),
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                Text(
+                  '${_day.month.toString().padLeft(2, '0')}/${_day.year}',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                IconButton(
+                  onPressed: () => _shiftMonth(1),
+                  icon: const Icon(Icons.chevron_right),
+                ),
+              ],
+            ),
+            if (_fields.length > 1) ...[
+              const SizedBox(height: 4),
+              DropdownButtonFormField<String>(
+                initialValue: _selectedField,
+                decoration: const InputDecoration(
+                  labelText: 'Campo ou quadra',
+                  prefixIcon: Icon(Icons.sports_soccer),
+                ),
+                items: _fields
+                    .map(
+                      (item) => DropdownMenuItem<String>(
+                        value: item['id']?.toString(),
+                        child: Text(item['name']?.toString() ?? 'Campo'),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (value) => setState(() => _selectedField = value),
+              ),
+            ],
+            GridView.builder(
+              itemCount: cells.length,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 7,
+                childAspectRatio: 1.15,
+              ),
+              itemBuilder: (_, index) {
+                final date = cells[index];
+                if (date == null) return const SizedBox.shrink();
+                final selected =
+                    date.year == _day.year &&
+                    date.month == _day.month &&
+                    date.day == _day.day;
+                return InkWell(
+                  onTap: () async {
+                    setState(() => _day = date);
+                    await _loadAvailability();
+                  },
+                  child: Container(
+                    margin: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? Theme.of(context).colorScheme.primaryContainer
+                          : null,
+                      border: Border.all(
+                        color: selected
+                            ? Theme.of(context).colorScheme.primary
+                            : Colors.transparent,
+                      ),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Center(child: Text('${date.day}')),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Horários disponíveis em ${_dateKey(_day)}',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            ...slots.map((hour) {
+              final start = DateTime(_day.year, _day.month, _day.day, hour);
+              final end = start.add(const Duration(hours: 1));
+              final busy = _busySlots.any((slot) {
+                if (slot['field_id'] != _selectedField) return false;
+                final from = DateTime.tryParse(
+                  '${slot['starts_at']}',
+                )?.toLocal();
+                final to = DateTime.tryParse('${slot['ends_at']}')?.toLocal();
+                return from != null &&
+                    to != null &&
+                    start.isBefore(to) &&
+                    end.isAfter(from);
+              });
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: OutlinedButton(
+                  onPressed: busy
+                      ? null
+                      : () => setState(() {
+                          _start = TimeOfDay(hour: hour, minute: 0);
+                          _end = TimeOfDay(hour: hour + 1, minute: 0);
+                        }),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('$hour:00 – ${hour + 1}:00'),
+                      Text(busy ? 'Indisponível' : 'Disponível'),
+                    ],
+                  ),
+                ),
+              );
+            }),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _summaryPanel(Map<String, dynamic> field, double price) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Resumo', style: Theme.of(context).textTheme.titleLarge),
+          const Divider(height: 24),
+          _summaryRow('Quadra', '${field['name'] ?? 'Campo'}'),
+          _summaryRow(
+            'Data',
+            '${_day.day.toString().padLeft(2, '0')}/${_day.month.toString().padLeft(2, '0')}/${_day.year}',
+          ),
+          _summaryRow(
+            'Horário',
+            '${_start.format(context)} – ${_end.format(context)}',
+          ),
+          _summaryRow(
+            'Valor',
+            'R\$ ${price.toStringAsFixed(2).replaceAll('.', ',')}',
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: _saving
+                  ? null
+                  : () async {
+                      setState(() => _activeStep = 2);
+                      if (await _showParticipantStep()) await _reserve();
+                    },
+              child: const Text('Continuar'),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _summaryRow(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(label),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _participantsPreview() => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '2. Participantes',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 5),
+          const Text(
+            'O titular pode convidar participantes por CPF. O pagamento pode ser dividido igualmente.',
+          ),
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String>(
+            initialValue: _paymentSplit,
+            decoration: const InputDecoration(
+              labelText: 'Forma de divisão do pagamento',
+              prefixIcon: Icon(Icons.payments_outlined),
+            ),
+            items: const [
+              DropdownMenuItem(
+                value: 'split',
+                child: Text('Dividir igualmente entre participantes'),
+              ),
+              DropdownMenuItem(
+                value: 'holder',
+                child: Text('Titular paga o total'),
+              ),
+            ],
+            onChanged: (value) =>
+                setState(() => _paymentSplit = value ?? 'split'),
+          ),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _recurring,
+            onChanged: (value) => setState(() => _recurring = value ?? false),
+            title: const Text('Tornar esta uma reserva recorrente'),
+            subtitle: const Text(
+              'Reservas recorrentes podem exigir aprovação do parceiro.',
+            ),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: () async {
+              setState(() => _activeStep = 2);
+              await _showParticipantStep();
+            },
+            icon: const Icon(Icons.person_add_alt_1),
+            label: const Text('Adicionar participantes'),
+          ),
+        ],
+      ),
+    ),
+  );
 
   @override
   void dispose() {
@@ -101,7 +440,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
         '/sports/units/${widget.unitId}/calendar/public?day=${_dateKey(_day)}',
       );
       if (!mounted) return;
-      final data = result['reservations'];
+      final data = result is List ? result : result['reservations'];
       setState(
         () => _busySlots = (data as List? ?? const [])
             .whereType<Map<String, dynamic>>()
@@ -115,27 +454,17 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
   String _dateKey(DateTime date) =>
       '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 
-  Future<void> _selectDate() async {
-    final value = await showDatePicker(
-      context: context,
-      firstDate: DateTime.now(),
-      lastDate: DateTime.now().add(const Duration(days: 180)),
-      initialDate: _day,
+  Future<void> _shiftMonth(int delta) async {
+    final targetMonth = DateTime(_day.year, _day.month + delta, 1);
+    final lastDay = DateTime(targetMonth.year, targetMonth.month + 1, 0).day;
+    setState(
+      () => _day = DateTime(
+        targetMonth.year,
+        targetMonth.month,
+        _day.day.clamp(1, lastDay),
+      ),
     );
-    if (value != null && mounted) {
-      setState(() => _day = value);
-      await _loadAvailability();
-    }
-  }
-
-  Future<void> _selectTime({required bool start}) async {
-    final value = await showTimePicker(
-      context: context,
-      initialTime: start ? _start : _end,
-    );
-    if (value != null && mounted) {
-      setState(() => start ? _start = value : _end = value);
-    }
+    await _loadAvailability();
   }
 
   DateTime _dateTime(TimeOfDay time) =>
@@ -185,29 +514,39 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
       final reservationId = created['id']?.toString();
       if (reservationId != null && reservationId.isNotEmpty) {
         await _saveParticipants(reservationId, token);
+        if (mounted) setState(() => _activeStep = 3);
         await _showPaymentStep(reservationId, token);
+        if (mounted) setState(() => _activeStep = 4);
         if (!mounted) return;
       }
       await showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Solicitação enviada'),
-          content: const Text(
-            'O horário foi reservado e aguarda confirmação do pagamento.',
+          content: Text(
+            widget.operatorMode
+                ? 'A reserva foi criada para o titular. Registre o pagamento para confirmar o horário.'
+                : 'O horário foi reservado e aguarda confirmação do pagamento.',
           ),
           actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const SportsFieldReservationsPage(),
-                  ),
-                );
-              },
-              child: const Text('Minhas reservas'),
-            ),
+            if (!widget.operatorMode)
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(context);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const SportsFieldReservationsPage(),
+                    ),
+                  );
+                },
+                child: const Text('Minhas reservas'),
+              )
+            else
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Voltar às reservas'),
+              ),
             TextButton(
               onPressed: () => Navigator.pop(context),
               child: const Text('OK'),
@@ -320,6 +659,32 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
                       ),
                     ),
                   ),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: _paymentSplit,
+                  decoration: const InputDecoration(
+                    labelText: 'Forma de divisão do pagamento',
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'split',
+                      child: Text('Dividir igualmente entre participantes'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'holder',
+                      child: Text('Titular paga o total'),
+                    ),
+                  ],
+                  onChanged: (value) =>
+                      setSheetState(() => _paymentSplit = value ?? 'split'),
+                ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _recurring,
+                  onChanged: (value) =>
+                      setSheetState(() => _recurring = value ?? false),
+                  title: const Text('Tornar esta uma reserva recorrente'),
                 ),
                 Align(
                   alignment: Alignment.centerLeft,
@@ -447,256 +812,24 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
       appBar: AppBar(
         title: Text(widget.unitName),
         actions: [
-          IconButton(
-            tooltip: 'Minhas reservas',
-            icon: const Icon(Icons.event_note_outlined),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => const SportsFieldReservationsPage(),
+          if (!widget.operatorMode)
+            IconButton(
+              tooltip: 'Minhas reservas',
+              icon: const Icon(Icons.event_note_outlined),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const SportsFieldReservationsPage(),
+                ),
               ),
             ),
-          ),
         ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _fields.isEmpty
           ? const Center(child: Text('Nenhum campo disponível nesta unidade.'))
-          : LayoutBuilder(
-              builder: (context, constraints) {
-                final grouped = <String, List<Map<String, dynamic>>>{};
-                for (final field in _fields) {
-                  final category =
-                      (field['category'] ??
-                              field['field_type'] ??
-                              field['type'] ??
-                              'Outros')
-                          .toString();
-                  grouped.putIfAbsent(category, () => []).add(field);
-                }
-                final wide = constraints.maxWidth >= 760;
-                return ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    Text(
-                      'Campos e quadras disponíveis',
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Escolha a categoria, veja as informações e reserve um horário disponível.',
-                    ),
-                    const SizedBox(height: 12),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: SegmentedButton<bool>(
-                        segments: const [
-                          ButtonSegment(
-                            value: true,
-                            icon: Icon(Icons.grid_view),
-                            label: Text('Cards'),
-                          ),
-                          ButtonSegment(
-                            value: false,
-                            icon: Icon(Icons.view_list),
-                            label: Text('Lista'),
-                          ),
-                        ],
-                        selected: {_gridView},
-                        onSelectionChanged: (value) =>
-                            setState(() => _gridView = value.first),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    ...grouped.entries.expand(
-                      (entry) => [
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Text(
-                            entry.key,
-                            style: Theme.of(context).textTheme.titleLarge
-                                ?.copyWith(fontWeight: FontWeight.w800),
-                          ),
-                        ),
-                        if (_gridView && wide)
-                          GridView.builder(
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
-                            gridDelegate:
-                                const SliverGridDelegateWithMaxCrossAxisExtent(
-                                  maxCrossAxisExtent: 360,
-                                  mainAxisExtent: 410,
-                                  crossAxisSpacing: 14,
-                                  mainAxisSpacing: 14,
-                                ),
-                            itemCount: entry.value.length,
-                            itemBuilder: (_, index) =>
-                                _fieldCard(entry.value[index]),
-                          )
-                        else
-                          ...entry.value.map(
-                            (field) => Padding(
-                              padding: const EdgeInsets.only(bottom: 12),
-                              child: _fieldCard(field),
-                            ),
-                          ),
-                        const SizedBox(height: 14),
-                      ],
-                    ),
-                  ],
-                );
-              },
-            ),
+          : _prototypeLayout(),
     );
   }
-
-  Widget _fieldCard(Map<String, dynamic> field) {
-    final id = field['id']?.toString();
-    final image =
-        field['image_url']?.toString() ?? field['photo_url']?.toString();
-    final price = (field['price_per_hour'] as num?)?.toDouble() ?? 0;
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            height: 140,
-            child: image != null && image.isNotEmpty
-                ? Image.network(
-                    image,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) =>
-                        const Icon(Icons.sports_soccer, size: 56),
-                  )
-                : const ColoredBox(
-                    color: Color(0xffe5f4ec),
-                    child: Icon(Icons.sports_soccer, size: 56),
-                  ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 5),
-            child: Text(
-              field['name']?.toString() ?? 'Campo',
-              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: Text(
-              field['description']?.toString() ??
-                  'Espaço esportivo disponível para reserva.',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(14),
-            child: Text(
-              'R\$ ${price.toStringAsFixed(2)}/hora',
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-          ),
-          const Spacer(),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: FilledButton(
-              onPressed: () {
-                setState(() => _selectedField = id);
-                _showScheduleSheet();
-              },
-              child: const Text('Reservar'),
-            ),
-          ),
-          TextButton(
-            onPressed: () {
-              setState(() => _selectedField = id);
-              _showScheduleSheet();
-            },
-            child: const Text('Ver detalhes'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _showScheduleSheet() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => StatefulBuilder(
-        builder: (context, setSheetState) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            20,
-            20,
-            MediaQuery.viewInsetsOf(context).bottom + 20,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Escolha data e horário',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-              ),
-              ListTile(
-                leading: const Icon(Icons.calendar_month),
-                title: const Text('Data'),
-                subtitle: Text(
-                  '${_day.day.toString().padLeft(2, '0')}/${_day.month.toString().padLeft(2, '0')}/${_day.year}',
-                ),
-                onTap: () async {
-                  await _selectDate();
-                  setSheetState(() {});
-                },
-              ),
-              Row(
-                children: [
-                  Expanded(
-                    child: _timeTile('Início', _start, () async {
-                      await _selectTime(start: true);
-                      setSheetState(() {});
-                    }),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _timeTile('Fim', _end, () async {
-                      await _selectTime(start: false);
-                      setSheetState(() {});
-                    }),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              FilledButton.icon(
-                onPressed: _saving
-                    ? null
-                    : () async {
-                        Navigator.pop(context);
-                        if (await _showParticipantStep()) {
-                          await _reserve();
-                        }
-                      },
-                icon: const Icon(Icons.payment),
-                label: const Text('Continuar para pagamento'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _timeTile(String title, TimeOfDay time, VoidCallback onTap) => Card(
-    child: ListTile(
-      title: Text(title),
-      subtitle: Text(time.format(context)),
-      trailing: const Icon(Icons.schedule),
-      onTap: onTap,
-    ),
-  );
 }
