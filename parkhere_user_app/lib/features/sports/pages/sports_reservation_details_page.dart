@@ -42,10 +42,42 @@ class _SportsReservationDetailsPageState
 
   Future<void> _sharePreRegistration(Map<String, dynamic> participant) async {
     final name = participant['name'] ?? 'participante';
+    final activation = await _resendActivation(participant, notify: false);
     final uri = Uri.parse(
-      'https://wa.me/?text=${Uri.encodeComponent('Olá $name! Seu pré-cadastro para a reserva está pronto. Acesse o ServiceHub para concluir seu cadastro e pagamento.')}',
+      'https://wa.me/?text=${Uri.encodeComponent('Olá $name! Seu pré-cadastro está pronto. Ative sua conta e conclua o pagamento: $activation')}',
     );
     await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  Future<String> _resendActivation(
+    Map<String, dynamic> participant, {
+    bool notify = true,
+  }) async {
+    try {
+      final result = await _api.postAuthorized(
+        '/sports/reservations/${widget.reservation['id']}/participants/${participant['id']}/resend-activation',
+        {},
+        await _token(),
+      );
+      if (notify && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              result['email_sent'] == true
+                  ? 'Link de ativação reenviado por e-mail.'
+                  : 'Link de ativação gerado.',
+            ),
+          ),
+        );
+      }
+      return '${result['activation_url'] ?? ''}';
+    } catch (error) {
+      if (notify && mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$error')));
+      rethrow;
+    }
   }
 
   void _payParticipant(Map<String, dynamic> participant) {
@@ -184,10 +216,23 @@ class _SportsReservationDetailsPageState
                         onPressed: () => _payParticipant(participant),
                       ),
                     if (participant['status'] == 'pending_registration')
-                      IconButton(
-                        tooltip: 'Enviar pré-cadastro por WhatsApp',
-                        icon: const Icon(Icons.chat_outlined),
-                        onPressed: () => _sharePreRegistration(participant),
+                      PopupMenuButton<String>(
+                        tooltip: 'Reenviar ativação',
+                        onSelected: (value) {
+                          if (value == 'email') _resendActivation(participant);
+                          if (value == 'whatsapp')
+                            _sharePreRegistration(participant);
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(
+                            value: 'email',
+                            child: Text('Reenviar por e-mail'),
+                          ),
+                          PopupMenuItem(
+                            value: 'whatsapp',
+                            child: Text('Enviar por WhatsApp'),
+                          ),
+                        ],
                       ),
                   ],
                 ),

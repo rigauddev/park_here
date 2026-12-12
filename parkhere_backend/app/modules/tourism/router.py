@@ -725,6 +725,7 @@ def _assigned_tourism_units(user: User):
 @router.get("/customers/lookup")
 async def lookup_tourism_customer(
     cpf: str = Query(min_length=11, max_length=14),
+    email: str | None = Query(default=None, max_length=255),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -744,10 +745,11 @@ async def lookup_tourism_customer(
     if not _is_valid_cpf(digits):
         raise HTTPException(status_code=422, detail="CPF inválido")
     normalized_cpf = func.replace(func.replace(func.replace(User.cpf, ".", ""), "-", ""), " ", "")
+    normalized_email = (email or "").strip().lower()
     stmt = select(User).where(
         User.role == UserRoleEnum.CUSTOMER,
-        User.is_active.is_(True),
-        or_(User.cpf == digits, normalized_cpf == digits),
+        User.deleted_at.is_(None),
+        or_(User.cpf == digits, normalized_cpf == digits, User.email == normalized_email if normalized_email else False),
     )
     # Customer accounts are global. A customer may reserve more than one
     # partner, so an operator must be able to find an existing customer even

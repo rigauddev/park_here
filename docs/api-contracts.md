@@ -1839,6 +1839,10 @@ O módulo usa tabelas próprias (`sports_fields` e
   somente usuários com papel `customer`, cria o pré-cadastro quando necessário,
   divide o valor igualmente e retorna a mensagem de notificação. O CPF não pode
   repetir na mesma reserva.
+- `POST /sports/reservations/{id}/participants/{participant_id}/resend-activation`
+  é restrito à equipe do parceiro e reenvia o link de primeiro acesso, válido
+  por 48 horas, para um cliente pré-cadastrado. Retorna `email_sent` e
+  `activation_url` para compartilhamento via WhatsApp; nunca retorna senha.
 - `GET/POST /sports/reservations/{id}/teams` lista ou salva a escalação de cada
   participante (`team`, `role`, `position`, `is_reserve`). Apenas o titular ou a
   equipe da unidade pode editar.

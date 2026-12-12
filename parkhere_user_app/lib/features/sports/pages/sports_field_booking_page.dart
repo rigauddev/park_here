@@ -54,6 +54,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
   late TimeOfDay _end;
   bool _loading = true;
   bool _saving = false;
+  bool _slotSelected = false;
   int _activeStep = 1;
   List<Map<String, dynamic>> _busySlots = [];
   String _paymentSplit = 'split';
@@ -72,6 +73,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
     _day = widget.initialDay ?? DateTime.now();
     _start = widget.initialStart ?? const TimeOfDay(hour: 18, minute: 0);
     _end = widget.initialEnd ?? const TimeOfDay(hour: 19, minute: 0);
+    _slotSelected = widget.initialStart != null;
     super.initState();
     _load();
   }
@@ -234,7 +236,10 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
                     date.day == _day.day;
                 return InkWell(
                   onTap: () async {
-                    setState(() => _day = date);
+                    setState(() {
+                      _day = date;
+                      _slotSelected = false;
+                    });
                     await _loadAvailability();
                   },
                   child: Container(
@@ -283,6 +288,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
                       : () => setState(() {
                           _start = TimeOfDay(hour: hour, minute: 0);
                           _end = TimeOfDay(hour: hour + 1, minute: 0);
+                          _slotSelected = true;
                         }),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -328,6 +334,12 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
               onPressed: _saving
                   ? null
                   : () async {
+                      if (!_slotSelected) {
+                        _message(
+                          'Selecione um horário disponível para continuar.',
+                        );
+                        return;
+                      }
                       setState(() => _activeStep = 2);
                       if (await _showParticipantStep()) await _reserve();
                     },
@@ -592,7 +604,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
         )).whereType<Map<String, dynamic>>().toList();
         if (!mounted) return;
         if (mounted) setState(() => _activeStep = 3);
-        final paid = await Navigator.of(context).push<bool>(
+        await Navigator.of(context).push<bool>(
           MaterialPageRoute(
             builder: (_) => SportsPaymentPage(
               reservationId: reservationId,
@@ -607,9 +619,6 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
             ),
           ),
         );
-        if (paid == false && mounted) {
-          _message('Reserva criada. O pagamento pode ser concluído depois.');
-        }
         if (mounted) setState(() => _activeStep = 4);
         if (!mounted) return;
       }
@@ -648,6 +657,9 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
           ],
         ),
       );
+      if (widget.operatorMode && mounted) {
+        Navigator.of(context).pop(true);
+      }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -692,7 +704,10 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
     }
   }
 
-  Future<Map<String, dynamic>?> _lookupCustomer(String cpf) async {
+  Future<Map<String, dynamic>?> _lookupCustomer(
+    String cpf, {
+    String? email,
+  }) async {
     if (!widget.operatorMode) return null;
     final digits = cpf.replaceAll(RegExp(r'\D'), '');
     if (digits.length != 11) {
@@ -701,7 +716,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
     final token = (await LocalStorageService().getTokens())['access'];
     if (token == null) throw Exception('Sessão expirada.');
     final response = await _api.getAuthorizedMap(
-      '/tourism/customers/lookup?cpf=$digits',
+      '/tourism/customers/lookup?cpf=$digits${email != null && email.trim().isNotEmpty ? '&email=${Uri.encodeQueryComponent(email.trim())}' : ''}',
       token,
     );
     if (response['found'] != true) return null;
@@ -712,7 +727,10 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
     if (_lookingUpHolder) return;
     setState(() => _lookingUpHolder = true);
     try {
-      final customer = await _lookupCustomer(_holderCpf.text);
+      final customer = await _lookupCustomer(
+        _holderCpf.text,
+        email: _holderEmail.text,
+      );
       if (!mounted) return;
       if (customer == null) {
         setState(() => _holderFound = false);
@@ -739,7 +757,10 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
     if (_lookingUpParticipants.contains(draft)) return;
     setState(() => _lookingUpParticipants.add(draft));
     try {
-      final customer = await _lookupCustomer(draft.cpf.text);
+      final customer = await _lookupCustomer(
+        draft.cpf.text,
+        email: draft.email.text,
+      );
       if (!mounted) return;
       if (customer == null) {
         draft.found = false;

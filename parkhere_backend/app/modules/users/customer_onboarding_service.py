@@ -34,6 +34,36 @@ class CustomerOnboardingService:
         ))
 
     @staticmethod
+    async def find_by_email(db: AsyncSession, email: str) -> User | None:
+        normalized = (email or "").strip().lower()
+        if not normalized:
+            return None
+        return await db.scalar(select(User).where(
+            User.role == UserRoleEnum.CUSTOMER,
+            User.deleted_at.is_(None),
+            User.email == normalized,
+        ))
+
+    @staticmethod
+    def _activation_message(customer: User, source: str) -> tuple[str | None, bool]:
+        activation_token = create_first_access_token(customer.id)
+        activation_url = f"{settings.PUBLIC_APP_URL.rstrip('/')}?activate_token={quote(activation_token, safe='')}"
+        delivered = EmailService.send_email(
+            customer.email,
+            "Ative seu acesso ao ServiceHub",
+            (
+                f"<p>Olá, {html.escape(customer.name)}.</p>"
+                f"<p>Seu acesso foi preparado pelo serviço {html.escape(source)}. "
+                "Defina sua senha em até 48 horas pelo link seguro abaixo:</p>"
+                f'<p><a href="{html.escape(activation_url, quote=True)}">Ativar acesso e criar senha</a></p>'
+                f"<p>Acesso web: <a href=\"{html.escape(settings.PUBLIC_APP_URL, quote=True)}\">{html.escape(settings.PUBLIC_APP_URL)}</a></p>"
+                + (f'<p><a href="{html.escape(settings.ANDROID_DOWNLOAD_URL, quote=True)}">Baixar para Android</a></p>' if settings.ANDROID_DOWNLOAD_URL else "")
+                + (f'<p><a href="{html.escape(settings.IOS_DOWNLOAD_URL, quote=True)}">Baixar para iPhone</a></p>' if settings.IOS_DOWNLOAD_URL else "")
+            ),
+        )
+        return activation_url, bool(delivered)
+
+    @staticmethod
     async def get_or_create(
         db: AsyncSession,
         *,
@@ -55,7 +85,27 @@ class CustomerOnboardingService:
         normalized_email = (email or "").strip().lower() or None
         normalized_phone = re.sub(r"\D", "", phone or "") or None
         customer = await CustomerOnboardingService.find_by_cpf(db, normalized_cpf) if normalized_cpf else None
+        if customer is None and normalized_email:
+            customer = await CustomerOnboardingService.find_by_email(db, normalized_email)
         if customer is not None:
+            # A pre-cadastro may have been created with only an e-mail. Once
+            # the participant supplies the CPF, complete that record. Never
+            # silently associate two different identities, however.
+            stored_cpf = re.sub(r"\D", "", customer.cpf or "") or None
+            if normalized_cpf and stored_cpf and stored_cpf != normalized_cpf:
+                raise HTTPException(
+                    status_code=409,
+                    detail="O CPF informado não corresponde ao e-mail cadastrado",
+                )
+            if normalized_cpf and not stored_cpf:
+                customer.cpf = normalized_cpf
+            if normalized_phone and not customer.phone:
+                customer.phone = normalized_phone
+            if customer.must_change_password:
+                _url, delivered = CustomerOnboardingService._activation_message(customer, source)
+                await db.commit()
+                return customer, False, "activation_link_email" if delivered else "activation_email_pending"
+            await db.commit()
             return customer, False, None
         if not normalized_email:
             return None, False, None
@@ -80,19 +130,5 @@ class CustomerOnboardingService:
         )
         db.add(customer)
         await db.flush()
-        activation_token = create_first_access_token(customer.id)
-        activation_url = f"{settings.PUBLIC_APP_URL.rstrip('/')}?activate_token={quote(activation_token, safe='')}"
-        delivered = EmailService.send_email(
-            customer.email,
-            "Ative seu acesso ao ServiceHub",
-            (
-                f"<p>Olá, {html.escape(customer.name)}.</p>"
-                f"<p>Seu cadastro foi iniciado pelo serviço {html.escape(source)}. "
-                "Defina sua senha em até 48 horas pelo link seguro abaixo:</p>"
-                f'<p><a href="{html.escape(activation_url, quote=True)}">Ativar acesso e criar senha</a></p>'
-                f"<p>Acesso web: <a href=\"{html.escape(settings.PUBLIC_APP_URL, quote=True)}\">{html.escape(settings.PUBLIC_APP_URL)}</a></p>"
-                + (f'<p><a href="{html.escape(settings.ANDROID_DOWNLOAD_URL, quote=True)}">Baixar para Android</a></p>' if settings.ANDROID_DOWNLOAD_URL else "")
-                + (f'<p><a href="{html.escape(settings.IOS_DOWNLOAD_URL, quote=True)}">Baixar para iPhone</a></p>' if settings.IOS_DOWNLOAD_URL else "")
-            ),
-        )
+        _activation_url, delivered = CustomerOnboardingService._activation_message(customer, source)
         return customer, True, "activation_link_email" if delivered else "activation_email_pending"

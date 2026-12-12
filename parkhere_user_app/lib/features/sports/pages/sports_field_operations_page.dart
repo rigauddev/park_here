@@ -24,6 +24,7 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
   final _search = TextEditingController();
   List<Map<String, dynamic>> _fields = [];
   List<Map<String, dynamic>> _reservations = [];
+  final Map<String, List<Map<String, dynamic>>> _reservationsByDay = {};
   DateTime _day = DateTime.now();
   String _status = 'Todos';
   String _type = 'Todos';
@@ -87,6 +88,7 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
       setState(() {
         _fields = fields.whereType<Map<String, dynamic>>().toList();
         _reservations = reservations.whereType<Map<String, dynamic>>().toList();
+        _reservationsByDay[_dateKey(_day)] = _reservations;
         _loading = false;
       });
     } catch (error) {
@@ -148,18 +150,6 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
     }).toList();
   }
 
-  Future<void> _pickDate() async {
-    final selected = await showDatePicker(
-      context: context,
-      firstDate: DateTime.now().subtract(const Duration(days: 365)),
-      lastDate: DateTime.now().add(const Duration(days: 730)),
-      initialDate: _day,
-    );
-    if (selected == null) return;
-    setState(() => _day = selected);
-    _load();
-  }
-
   Future<void> _transition(String id, String action) async {
     try {
       await _api.postAuthorized(
@@ -176,10 +166,10 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
     }
   }
 
-  void _openNewReservation({Map<String, dynamic>? slot}) {
+  Future<void> _openNewReservation({Map<String, dynamic>? slot}) async {
     final start = slot == null ? null : _parse(slot['starts_at']);
     final end = slot == null ? null : _parse(slot['ends_at']);
-    Navigator.of(context).push(
+    await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => SportsFieldBookingPage(
           unitId: widget.unitId,
@@ -192,6 +182,7 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
         ),
       ),
     );
+    if (mounted) await _load();
   }
 
   void _showReservationDetails(Map<String, dynamic> reservation) {
@@ -270,16 +261,12 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
                         Expanded(flex: 5, child: _calendar()),
                         const SizedBox(width: 12),
                         Expanded(flex: 5, child: _timeline()),
-                        const SizedBox(width: 12),
-                        Expanded(flex: 3, child: _createPanel()),
                       ],
                     )
                   else ...[
                     _calendar(),
                     const SizedBox(height: 12),
                     _timeline(),
-                    const SizedBox(height: 12),
-                    _createPanel(),
                   ],
                   const SizedBox(height: 16),
                   _fieldsCard(),
@@ -405,7 +392,15 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
     final first = DateTime(_day.year, _day.month, 1);
     final days = DateTime(_day.year, _day.month + 1, 0).day;
     final offset = first.weekday % 7;
-    final booked = _reservations.map((r) => _parse(r['starts_at']).day).toSet();
+    final booked = _reservationsByDay.values
+        .expand((rows) => rows)
+        .where(
+          (r) =>
+              _parse(r['starts_at']).month == _day.month &&
+              _parse(r['starts_at']).year == _day.year,
+        )
+        .map((r) => _parse(r['starts_at']).day)
+        .toSet();
     final weekdays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
         .map<Widget>(
           (d) => Expanded(
@@ -514,12 +509,6 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
               children: cells,
             ),
             const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: _pickDate,
-              icon: const Icon(Icons.calendar_month),
-              label: Text('Selecionar ${_dateKey(_day)}'),
-            ),
-            const SizedBox(height: 8),
             const Wrap(
               spacing: 12,
               runSpacing: 4,
@@ -539,142 +528,125 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
   Widget _timeline() {
     final slots = List.generate(17, (i) => 7 + i);
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '${_weekday(_day.weekday)}, ${_day.day} de ${_month(_day.month)}',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
-            ),
-            const SizedBox(height: 10),
-            ...slots.map((hour) {
-              final reservations = _reservations
-                  .where(
-                    (r) =>
-                        _parse(r['starts_at']).hour <= hour &&
-                        _parse(r['ends_at']).hour > hour,
-                  )
-                  .toList();
-              final reservation = reservations.firstOrNull;
-              final label = reservations.isEmpty
-                  ? '+ Criar reserva'
-                  : reservations
-                        .map(
-                          (r) =>
-                              '${r['status'] == 'confirmed' ? 'Confirmada' : 'Pendente'} · ${_fieldName(r['field_id'])}',
-                        )
-                        .join(' | ');
-              return InkWell(
-                onTap: reservation == null
-                    ? () => _openNewReservation(
-                        slot: {
-                          'field_id': _fields.isEmpty
-                              ? null
-                              : _fields.first['id'],
-                          'starts_at': DateTime(
-                            _day.year,
-                            _day.month,
-                            _day.day,
-                            hour,
-                          ).toIso8601String(),
-                          'ends_at': DateTime(
-                            _day.year,
-                            _day.month,
-                            _day.day,
-                            hour + 1,
-                          ).toIso8601String(),
-                        },
-                      )
-                    : null,
-                child: Container(
-                  margin: const EdgeInsets.only(bottom: 5),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 7,
-                  ),
-                  decoration: BoxDecoration(
-                    color: reservation == null
-                        ? null
-                        : reservation['status'] == 'confirmed'
-                        ? Colors.green.withValues(alpha: .15)
-                        : Colors.blue.withValues(alpha: .12),
-                    border: Border.all(
-                      color: reservation == null
-                          ? Colors.blue.withValues(alpha: .4)
-                          : Colors.transparent,
-                    ),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: 44,
-                        child: Text(
-                          '${hour.toString().padLeft(2, '0')}:00',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                      ),
-                      Expanded(
-                        child: Text(
-                          label,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: reservation == null ? Colors.blue : null,
-                            fontWeight: reservation != null
-                                ? FontWeight.w600
-                                : null,
-                          ),
-                        ),
-                      ),
-                      if (reservations.any((r) => r['status'] == 'confirmed'))
-                        const Icon(
-                          Icons.check_circle,
-                          color: Colors.green,
-                          size: 18,
-                        ),
-                    ],
-                  ),
+      child: SizedBox(
+        height: 520,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${_weekday(_day.weekday)}, ${_day.day} de ${_month(_day.month)}',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 17,
                 ),
-              );
-            }),
-          ],
+              ),
+              const SizedBox(height: 10),
+              Expanded(
+                child: ListView(
+                  children: slots.map((hour) {
+                    final reservations = _reservations
+                        .where(
+                          (r) =>
+                              _parse(r['starts_at']).hour <= hour &&
+                              _parse(r['ends_at']).hour > hour,
+                        )
+                        .toList();
+                    final reservation = reservations.firstOrNull;
+                    final label = reservations.isEmpty
+                        ? '+ Criar reserva'
+                        : reservations
+                              .map(
+                                (r) =>
+                                    '${r['status'] == 'confirmed' ? 'Confirmada' : 'Pendente'} · ${_fieldName(r['field_id'])}',
+                              )
+                              .join(' | ');
+                    return InkWell(
+                      onTap: reservation == null
+                          ? () => _openNewReservation(
+                              slot: {
+                                'field_id': _fields.isEmpty
+                                    ? null
+                                    : _fields.first['id'],
+                                'starts_at': DateTime(
+                                  _day.year,
+                                  _day.month,
+                                  _day.day,
+                                  hour,
+                                ).toIso8601String(),
+                                'ends_at': DateTime(
+                                  _day.year,
+                                  _day.month,
+                                  _day.day,
+                                  hour + 1,
+                                ).toIso8601String(),
+                              },
+                            )
+                          : null,
+                      child: Container(
+                        margin: const EdgeInsets.only(bottom: 5),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: reservation == null
+                              ? null
+                              : reservation['status'] == 'confirmed'
+                              ? Colors.green.withValues(alpha: .15)
+                              : Colors.blue.withValues(alpha: .12),
+                          border: Border.all(
+                            color: reservation == null
+                                ? Colors.blue.withValues(alpha: .4)
+                                : Colors.transparent,
+                          ),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 44,
+                              child: Text(
+                                '${hour.toString().padLeft(2, '0')}:00',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                            Expanded(
+                              child: Text(
+                                label,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: reservation == null
+                                      ? Colors.blue
+                                      : null,
+                                  fontWeight: reservation != null
+                                      ? FontWeight.w600
+                                      : null,
+                                ),
+                              ),
+                            ),
+                            if (reservations.any(
+                              (r) => r['status'] == 'confirmed',
+                            ))
+                              const Icon(
+                                Icons.check_circle,
+                                color: Colors.green,
+                                size: 18,
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
-
-  Widget _createPanel() => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Row(
-            children: [
-              Icon(Icons.calendar_month),
-              SizedBox(width: 8),
-              Text(
-                'Nova reserva',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          const Text(
-            'Escolha um horário livre no calendário. A opção de recorrência fica dentro do formulário.',
-          ),
-          const SizedBox(height: 14),
-          FilledButton.icon(
-            onPressed: _openNewReservation,
-            icon: const Icon(Icons.add),
-            label: const Text('Criar nova reserva'),
-          ),
-        ],
-      ),
-    ),
-  );
 
   Widget _fieldsCard() => Card(
     child: Padding(
@@ -690,6 +662,7 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
           if (_filteredFields.isEmpty) const Text('Nenhum espaço encontrado.'),
           ..._filteredFields.map<Widget>(
             (field) => ListTile(
+              onTap: () => _openNewReservation(slot: {'field_id': field['id']}),
               contentPadding: EdgeInsets.zero,
               leading: Icon(
                 field['is_blocked'] == true ? Icons.block : Icons.sports_soccer,
@@ -757,7 +730,9 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
 
   Widget _pendingCard() {
     final pending = _reservations
-        .where((r) => r['status'] == 'pending')
+        .where(
+          (r) => r['status'] == 'pending' && r['recurrence_group_id'] != null,
+        )
         .toList();
     if (pending.isEmpty) return const SizedBox.shrink();
     return Column(

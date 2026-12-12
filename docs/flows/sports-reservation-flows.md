@@ -85,4 +85,11 @@ flowchart TD
 - `Pagamento pendente`: convite aceito, aguardando a ordem individual.
 - `Pago`: ordem individual quitada; quando todos estiverem pagos, a reserva é
   confirmada.
-
+- `Cancelado`: participante cancelou a participação; o titular pode remover ou
+  substituir.
+- `Removido`: o titular removeu o participante; o status não é alterado para
+  `cancelado` porque a ação foi do titular.
+- `Não aceito`: o participante rejeitou a convocação; o titular pode remover ou
+  substituir.
+- `Reserva cancelada`: o titular cancelou a reserva; todos os participantes ficam com status `cancelado` e
+  recebem notificação de cancelamento. resevas com status `pago` nao sao reembolsadas automaticamente, o titular deve solicitar o credito para uma proxima reserva ou solicitar reembolso ao parceiro. O parceiro pode aprovar ou negar o reembolso, dependendo da política de cancelamento configurada.

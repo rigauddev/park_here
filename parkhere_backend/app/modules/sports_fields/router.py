@@ -362,7 +362,7 @@ async def add_participant(reservation_id: str, data: SportsParticipantInput, db:
         raise HTTPException(status_code=422, detail="Informe o e-mail do participante para criar o pré-cadastro")
     name = user.name if user else (data.name or "Participante")
     message = f"Parabéns! {name}, você foi escalado para a reserva em {row.starts_at.strftime('%d/%m/%Y às %H:%M')} no ServiceHub."
-    participant = SportsReservationParticipant(tenant_id=row.tenant_id, reservation_id=row.id, user_id=user.id if user else None, name=name, cpf=cpf, email=user.email if user else data.email, phone=user.phone if user else data.phone, status="invite_sent" if user else "pending_registration", payment_status="pending", payment_amount=round(row.total_amount, 2), notification_message=message, invited_at=datetime.now(timezone.utc))
+    participant = SportsReservationParticipant(tenant_id=row.tenant_id, reservation_id=row.id, user_id=user.id if user else None, name=name, cpf=cpf, email=user.email if user else data.email, phone=user.phone if user else data.phone, status="pending_registration" if created else "invite_sent", payment_status="pending", payment_amount=round(row.total_amount, 2), notification_message=message, invited_at=datetime.now(timezone.utc))
     db.add(participant)
     existing_participants = (await db.scalars(select(SportsReservationParticipant).where(SportsReservationParticipant.reservation_id == reservation_id))).all()
     share = round(row.total_amount / (len(existing_participants) + 1), 2)
@@ -372,6 +372,37 @@ async def add_participant(reservation_id: str, data: SportsParticipantInput, db:
     await db.commit()
     await db.refresh(participant)
     return {"id": participant.id, "user_id": participant.user_id, "name": participant.name, "cpf": participant.cpf, "email": participant.email, "phone": participant.phone, "status": participant.status, "payment_status": participant.payment_status, "payment_amount": participant.payment_amount, "created_customer": created, "notification": "push_pending", "message": message}
+
+
+@router.post("/reservations/{reservation_id}/participants/{participant_id}/resend-activation")
+async def resend_participant_activation(
+    reservation_id: str,
+    participant_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Resend the temporary activation link to a pre-registered participant."""
+    _partner(current_user)
+    row = await db.scalar(select(SportsFieldReservation).where(SportsFieldReservation.id == reservation_id))
+    participant = await db.scalar(select(SportsReservationParticipant).where(
+        SportsReservationParticipant.id == participant_id,
+        SportsReservationParticipant.reservation_id == reservation_id,
+    ))
+    if row is None or participant is None or row.tenant_id != current_user.tenant_id:
+        raise HTTPException(status_code=404, detail="Participante não encontrado nesta reserva")
+    if not participant.email:
+        raise HTTPException(status_code=422, detail="O participante precisa de e-mail para receber o link de ativação")
+    user = await db.scalar(select(User).where(User.id == participant.user_id, User.role == UserRoleEnum.CUSTOMER)) if participant.user_id else None
+    if user is None:
+        user = await CustomerOnboardingService.find_by_email(db, participant.email)
+    if user is None:
+        raise HTTPException(status_code=404, detail="Conta de cliente não encontrada")
+    activation_url, delivered = CustomerOnboardingService._activation_message(user, "Campos e quadras")
+    user.must_change_password = True
+    user.temporary_password_expires_at = datetime.now(timezone.utc) + timedelta(hours=48)
+    participant.status = "invite_sent"
+    await db.commit()
+    return {"participant_id": participant.id, "email_sent": delivered, "activation_url": activation_url}
 
 
 @router.get("/reservations/{reservation_id}/teams")
