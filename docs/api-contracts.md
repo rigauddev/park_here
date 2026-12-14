@@ -2693,9 +2693,10 @@ continuam na mesma ordem, com “Nova reserva” em ação flutuante.
 ### Operação de reservas esportivas
 
 - O titular (cliente autenticado ou participante titular de uma reserva criada
-  pela equipe) pode adicionar participantes enquanto a reserva estiver ativa;
-  depois do horário de início, ou quando a reserva estiver `completed` ou
-  `cancelled`, a API retorna `409` e permite apenas consulta/avaliação.
+  pela equipe) pode adicionar participantes e editar a escalação até o horário
+  de início; depois do horário de início, ou quando a reserva estiver
+  `completed` ou `cancelled`, a API retorna `409` e permite apenas
+  consulta/check-in/out e avaliação.
 - O endpoint de participantes pode ser consultado pelo titular ou por qualquer
   participante da própria reserva. A equipe do parceiro mantém acesso à unidade.
 - O check-in do titular é registrado manualmente no dia; o check-in dos demais
