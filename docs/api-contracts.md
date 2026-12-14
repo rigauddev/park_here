@@ -2689,3 +2689,18 @@ O calendário diário possui uma referência web em
 existente. Em telas estreitas,
 devem trocar o mês por uma faixa semanal; filtros, solicitações e reservas
 continuam na mesma ordem, com “Nova reserva” em ação flutuante.
+
+### Operação de reservas esportivas
+
+- O titular (cliente autenticado ou participante titular de uma reserva criada
+  pela equipe) pode adicionar participantes enquanto a reserva estiver ativa;
+  reservas `completed` ou `cancelled` retornam `409` e não aceitam alterações.
+- O endpoint de participantes pode ser consultado pelo titular ou por qualquer
+  participante da própria reserva. A equipe do parceiro mantém acesso à unidade.
+- O check-in do titular é registrado manualmente no dia; o check-in dos demais
+  participantes é opcional. Ao consultar o calendário ou `GET /sports/reservations/me`,
+  reservas em `checked_in` cujo horário final já passou são finalizadas
+  automaticamente (`completed`, com `checked_out_at` igual ao fim agendado).
+- Após registrar o pagamento, o Flutter recarrega participantes e o resumo da
+  reserva exibindo o novo status; o indicador de carregamento permanece visível
+  durante a consulta para evitar uma tela aparentemente desatualizada.

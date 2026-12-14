@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
+import '../../../core/widgets/form_input_formatters.dart';
 import 'sports_evaluation_page.dart';
 import 'sports_payment_page.dart';
 import 'sports_teams_page.dart';
@@ -99,6 +100,7 @@ class _SportsReservationDetailsPageState
   }
 
   Future<void> _loadParticipants() async {
+    if (mounted) setState(() => _loading = true);
     try {
       final id = widget.reservation['id'];
       final data = await _api.getAuthorized(
@@ -108,10 +110,141 @@ class _SportsReservationDetailsPageState
       if (!mounted) return;
       setState(() {
         _participants = data.whereType<Map<String, dynamic>>().toList();
+        if (_participants.isNotEmpty &&
+            _participants.every((item) => item['payment_status'] == 'paid')) {
+          widget.reservation['payment_status'] = 'paid';
+          widget.reservation['status'] = 'confirmed';
+        }
         _loading = false;
       });
     } catch (_) {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _addParticipant() async {
+    final cpf = TextEditingController();
+    final name = TextEditingController();
+    final email = TextEditingController();
+    final phone = TextEditingController();
+    var searching = false;
+    try {
+      final submitted = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: const Text('Adicionar participante'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: cpf,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [BrazilianInputFormatters.cpf],
+                    decoration: InputDecoration(
+                      labelText: 'CPF *',
+                      suffixIcon: IconButton(
+                        tooltip: 'Buscar cliente',
+                        onPressed: searching
+                            ? null
+                            : () async {
+                                final digits = cpf.text.replaceAll(
+                                  RegExp(r'\D'),
+                                  '',
+                                );
+                                if (digits.length != 11) return;
+                                setDialogState(() => searching = true);
+                                try {
+                                  final result = await _api.getAuthorizedMap(
+                                    '/sports/customers/lookup?cpf=$digits',
+                                    await _token(),
+                                  );
+                                  final customer = (result['customer'] as Map?)
+                                      ?.cast<String, dynamic>();
+                                  if (customer != null) {
+                                    name.text = '${customer['name'] ?? ''}';
+                                    email.text = '${customer['email'] ?? ''}';
+                                    phone.text = '${customer['phone'] ?? ''}';
+                                  }
+                                } finally {
+                                  if (context.mounted) {
+                                    setDialogState(() => searching = false);
+                                  }
+                                }
+                              },
+                        icon: searching
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.search),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: name,
+                    decoration: const InputDecoration(
+                      labelText: 'Nome completo *',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: email,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(labelText: 'E-mail *'),
+                  ),
+                  const SizedBox(height: 8),
+                  CountryPhoneField(controller: phone, labelText: 'Contato'),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Adicionar'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (submitted != true || !mounted) return;
+      final digits = cpf.text.replaceAll(RegExp(r'\D'), '');
+      if (digits.length != 11 ||
+          name.text.trim().isEmpty ||
+          email.text.trim().isEmpty) {
+        throw Exception('Informe CPF, nome e e-mail do participante.');
+      }
+      await _api.postAuthorized(
+        '/sports/reservations/${widget.reservation['id']}/participants',
+        {
+          'cpf': digits,
+          'name': name.text.trim(),
+          'email': email.text.trim(),
+          if (phone.text.trim().isNotEmpty) 'phone': phone.text.trim(),
+        },
+        await _token(),
+      );
+      await _loadParticipants();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$error')));
+      }
+    } finally {
+      cpf.dispose();
+      name.dispose();
+      email.dispose();
+      phone.dispose();
     }
   }
 
@@ -168,7 +301,7 @@ class _SportsReservationDetailsPageState
                   builder: (_) =>
                       SportsPaymentPage(reservation: widget.reservation),
                 ),
-              ),
+              ).then((_) => _loadParticipants()),
               icon: const Icon(Icons.payment),
               label: const Text('Registrar pagamento'),
             ),
@@ -197,7 +330,22 @@ class _SportsReservationDetailsPageState
               label: const Text('Avaliar participantes'),
             ),
           const SizedBox(height: 16),
-          Text('Participantes', style: Theme.of(context).textTheme.titleLarge),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Participantes',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+              if (status != 'completed' && status != 'cancelled')
+                OutlinedButton.icon(
+                  onPressed: _addParticipant,
+                  icon: const Icon(Icons.person_add_alt_1),
+                  label: const Text('Adicionar'),
+                ),
+            ],
+          ),
           const SizedBox(height: 8),
           if (_loading) const LinearProgressIndicator(),
           ..._participants.map(

@@ -33,6 +33,7 @@ class _SportsFieldReservationsPageState
   }
 
   Future<void> _load() async {
+    if (mounted) setState(() => _loading = true);
     try {
       final rows = await _api.getAuthorized(
         '/sports/reservations/me',

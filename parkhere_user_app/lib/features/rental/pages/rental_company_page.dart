@@ -23,6 +23,11 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
   String? _expandedVehicleId;
   bool _loadingAvailability = false;
 
+  Map<String, dynamic> _asMap(dynamic value) =>
+      value is Map ? Map<String, dynamic>.from(value) : <String, dynamic>{};
+
+  List<dynamic> _asList(dynamic value) => value is List ? value : const [];
+
   @override
   void initState() {
     super.initState();
@@ -423,12 +428,11 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
           item?['group_id'] == null,
       orElse: () => null,
     );
-    final companySettings =
-        (data.company['settings'] as Map<String, dynamic>?) ?? const {};
+    final companySettings = _asMap(data.company['settings']);
     final configuredProtections =
-        ((companySettings['protection_options'] as List<dynamic>?) ??
-                (plan?['protection_options'] as List<dynamic>?) ??
-                const [])
+        (_asList(companySettings['protection_options']).isNotEmpty
+                ? _asList(companySettings['protection_options'])
+                : _asList(plan?['protection_options']))
             .whereType<Map<String, dynamic>>()
             .toList();
     final protections = configuredProtections.isEmpty
@@ -557,9 +561,7 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
                     const SizedBox(height: 12),
                     SizedBox(
                       height: 150,
-                      child: _photoCarousel(
-                        (vehicle?['photo_urls'] as List<dynamic>?) ?? const [],
-                      ),
+                      child: _photoCarousel(_asList(vehicle?['photo_urls'])),
                     ),
                     const SizedBox(height: 10),
                     Card(
@@ -989,7 +991,7 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
     Map<String, dynamic> vehicle, {
     required _RentalPageData data,
   }) {
-    final photos = (vehicle['photo_urls'] as List<dynamic>?) ?? const [];
+    final photos = _asList(vehicle['photo_urls']);
     final id = vehicle['id']?.toString() ?? '';
     final expanded = _expandedVehicleId == id;
     final daily = (vehicle['price_per_day'] as num?)?.toDouble() ?? 0;
@@ -1032,13 +1034,14 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
             SizedBox(height: 180, child: _photoCarousel(photos)),
             const SizedBox(height: 12),
             if (!expanded) ...[
-              if ((vehicle['specifications'] as Map?)?['rental_conditions'] !=
+              if (_asMap(vehicle['specifications'])['rental_conditions'] !=
                   null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Text(
-                    (vehicle['specifications'] as Map)['rental_conditions']
-                        .toString(),
+                    _asMap(
+                      vehicle['specifications'],
+                    )['rental_conditions'].toString(),
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
@@ -1148,16 +1151,14 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
   }
 
   String _vehicleCategory(Map<String, dynamic> vehicle) {
-    final specifications = vehicle['specifications'] as Map? ?? const {};
+    final specifications = _asMap(vehicle['specifications']);
     return specifications['category']?.toString() ??
         vehicle['vehicle_type']?.toString() ??
         'Veículo';
   }
 
   Widget _vehicleDetails(BuildContext context, Map<String, dynamic> vehicle) {
-    final specs = Map<String, dynamic>.from(
-      vehicle['specifications'] as Map? ?? const {},
-    );
+    final specs = Map<String, dynamic>.from(_asMap(vehicle['specifications']));
     final features = <({IconData icon, String label})>[
       if (specs['transmission']?.toString().toLowerCase().contains('auto') ??
           false)

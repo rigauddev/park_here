@@ -164,6 +164,22 @@ async def _unit(db: AsyncSession, unit_id: str, user: User | None = None) -> Par
     return unit
 
 
+async def _auto_checkout_ended(db: AsyncSession, rows: list[SportsFieldReservation]) -> None:
+    """Close simple field reservations after their scheduled end time."""
+    now = datetime.now(timezone.utc)
+    changed = False
+    for row in rows:
+        ends_at = row.ends_at
+        if ends_at.tzinfo is None:
+            ends_at = ends_at.replace(tzinfo=timezone.utc)
+        if row.status == "checked_in" and ends_at <= now:
+            row.status = "completed"
+            row.checked_out_at = ends_at
+            changed = True
+    if changed:
+        await db.commit()
+
+
 def _partner(user: User) -> None:
     if user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.PARKING_ADMIN, UserRoleEnum.OPERATOR}:
         raise HTTPException(status_code=403, detail="Acesso restrito à equipe do parceiro")
@@ -390,6 +406,7 @@ async def calendar(unit_id: str, day: date = Query(...), db: AsyncSession = Depe
         SportsFieldReservation.status.in_(["pending", "confirmed", "checked_in"]),
     ).order_by(SportsFieldReservation.starts_at))
     rows = rows.all()
+    await _auto_checkout_ended(db, rows)
     user_ids = {row.customer_user_id for row in rows if row.customer_user_id}
     users = (await db.scalars(select(User).where(User.id.in_(user_ids)))).all() if user_ids else []
     names = {user.id: user.name or user.firt_name for user in users}
@@ -462,7 +479,14 @@ async def list_participants(reservation_id: str, db: AsyncSession = Depends(get_
     row = await db.scalar(select(SportsFieldReservation).where(SportsFieldReservation.id == reservation_id))
     if row is None:
         raise HTTPException(status_code=404, detail="Reserva não encontrada")
-    allowed = row.customer_user_id == current_user.id or (current_user.role in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.PARKING_ADMIN, UserRoleEnum.OPERATOR} and row.tenant_id == current_user.tenant_id)
+    participant_user = await db.scalar(select(SportsReservationParticipant.user_id).where(
+        SportsReservationParticipant.reservation_id == reservation_id,
+        SportsReservationParticipant.user_id.is_not(None),
+    ).order_by(SportsReservationParticipant.created_at))
+    # For staff-created bookings the first persisted participant is the
+    # titular (the booking form adds the titular before invited players).
+    titular_id = row.customer_user_id or participant_user
+    allowed = titular_id == current_user.id or (current_user.role in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.PARKING_ADMIN, UserRoleEnum.OPERATOR} and row.tenant_id == current_user.tenant_id)
     if not allowed:
         raise HTTPException(status_code=403, detail="Reserva fora do escopo do usuário")
     participants = (await db.scalars(select(SportsReservationParticipant).where(SportsReservationParticipant.reservation_id == reservation_id).order_by(SportsReservationParticipant.created_at))).all()
@@ -476,7 +500,13 @@ async def add_participant(reservation_id: str, data: SportsParticipantInput, db:
     row = await db.scalar(select(SportsFieldReservation).where(SportsFieldReservation.id == reservation_id))
     if row is None:
         raise HTTPException(status_code=404, detail="Reserva não encontrada")
-    allowed = row.customer_user_id == current_user.id or (current_user.role in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.PARKING_ADMIN, UserRoleEnum.OPERATOR} and row.tenant_id == current_user.tenant_id)
+    if row.status in {"completed", "cancelled"}:
+        raise HTTPException(status_code=409, detail="Não é possível adicionar participantes após a reserva ser finalizada")
+    titular_participant = await db.scalar(select(SportsReservationParticipant.id).where(
+        SportsReservationParticipant.reservation_id == reservation_id,
+        SportsReservationParticipant.user_id == current_user.id,
+    ))
+    allowed = row.customer_user_id == current_user.id or titular_participant is not None or (current_user.role in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.PARKING_ADMIN, UserRoleEnum.OPERATOR} and row.tenant_id == current_user.tenant_id)
     if not allowed:
         raise HTTPException(status_code=403, detail="Reserva fora do escopo do usuário")
     cpf = ''.join(char for char in data.cpf if char.isdigit())
@@ -647,8 +677,10 @@ async def create_recurring_reservation(data: SportsRecurringReservationInput, db
 @router.get("/reservations/me")
 async def my_reservations(db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     rows = await db.scalars(select(SportsFieldReservation).where(SportsFieldReservation.customer_user_id == current_user.id).order_by(SportsFieldReservation.starts_at.desc()))
+    values = rows.all()
+    await _auto_checkout_ended(db, values)
     result = []
-    for row in rows.all():
+    for row in values:
         review = await db.scalar(select(SportsFieldReview).where(SportsFieldReview.reservation_id == row.id))
         result.append(_reservation_payload(row, review))
     return result
@@ -825,9 +857,13 @@ async def _reservation_for_operation(
         UserRoleEnum.PARKING_ADMIN,
         UserRoleEnum.OPERATOR,
     }
+    titular_participant = await db.scalar(select(SportsReservationParticipant.id).where(
+        SportsReservationParticipant.reservation_id == reservation_id,
+        SportsReservationParticipant.user_id == current_user.id,
+    ))
     owns_reservation = (
         current_user.role == UserRoleEnum.CUSTOMER
-        and row.customer_user_id == current_user.id
+        and (row.customer_user_id == current_user.id or titular_participant is not None)
     )
     if not owns_reservation and not partner_role:
         raise HTTPException(status_code=403, detail="Acesso restrito à reserva")
