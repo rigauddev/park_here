@@ -1268,7 +1268,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(
                                   content: Text(
-                                    'Este cliente ainda não possui cadastro de locação. Complete a CNH para continuar.',
+                                    'Este cliente ainda não possui perfil de locação. A CNH poderá ser anexada na documentação antes da retirada.',
                                   ),
                                 ),
                               );
