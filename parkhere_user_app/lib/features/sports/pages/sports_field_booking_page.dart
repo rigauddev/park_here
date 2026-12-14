@@ -54,6 +54,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
   late DateTime _day;
   late TimeOfDay _start;
   late TimeOfDay _end;
+  int _durationMinutes = 60;
   bool _loading = true;
   bool _saving = false;
   bool _slotSelected = false;
@@ -270,7 +271,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
             const SizedBox(height: 8),
             ...slots.map((hour) {
               final start = DateTime(_day.year, _day.month, _day.day, hour);
-              final end = start.add(const Duration(hours: 1));
+              final end = start.add(Duration(minutes: _durationMinutes));
               final busy = _busySlots.any((slot) {
                 if (slot['field_id'] != _selectedField) return false;
                 final from = DateTime.tryParse(
@@ -289,19 +290,59 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
                       ? null
                       : () => setState(() {
                           _start = TimeOfDay(hour: hour, minute: 0);
-                          _end = TimeOfDay(hour: hour + 1, minute: 0);
+                          final calculated = start.add(
+                            Duration(minutes: _durationMinutes),
+                          );
+                          _end = TimeOfDay(
+                            hour: calculated.hour,
+                            minute: calculated.minute,
+                          );
                           _slotSelected = true;
                         }),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text('$hour:00 – ${hour + 1}:00'),
+                      Text(
+                        '$hour:00 – ${end.hour.toString().padLeft(2, '0')}:${end.minute.toString().padLeft(2, '0')}',
+                      ),
                       Text(busy ? 'Indisponível' : 'Disponível'),
                     ],
                   ),
                 ),
               );
             }),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<int>(
+              initialValue: _durationMinutes,
+              decoration: const InputDecoration(
+                labelText: 'Duração da reserva',
+                prefixIcon: Icon(Icons.timer_outlined),
+              ),
+              items: const [30, 60, 90, 120, 150, 180]
+                  .map(
+                    (minutes) => DropdownMenuItem<int>(
+                      value: minutes,
+                      child: Text(
+                        '${minutes ~/ 60}h${minutes % 60 == 0 ? '' : ' 30min'}',
+                      ),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (value) {
+                if (value == null) return;
+                final calculated = _dateTime(
+                  _start,
+                ).add(Duration(minutes: value));
+                setState(() {
+                  _durationMinutes = value;
+                  _end = TimeOfDay(
+                    hour: calculated.hour,
+                    minute: calculated.minute,
+                  );
+                  _slotSelected = true;
+                });
+              },
+            ),
           ],
         ),
       ),
