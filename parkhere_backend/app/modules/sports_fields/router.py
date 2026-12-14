@@ -40,14 +40,6 @@ class SportsReservationInput(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
     extra_service_ids: list[str] = Field(default_factory=list, max_length=20)
 
-
-class SportsExtraServiceInput(BaseModel):
-    name: str = Field(min_length=2, max_length=120)
-    description: str | None = Field(default=None, max_length=1000)
-    pricing_mode: str = Field(default="fixed", pattern="^(fixed|hourly)$")
-    price: float = Field(default=0, ge=0)
-    is_active: bool = True
-
     @field_validator("ends_at")
     @classmethod
     def valid_end(cls, value, info):
@@ -58,6 +50,13 @@ class SportsExtraServiceInput(BaseModel):
             raise ValueError("A reserva não pode ultrapassar 24 horas")
         return value
 
+
+class SportsExtraServiceInput(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    description: str | None = Field(default=None, max_length=1000)
+    pricing_mode: str = Field(default="fixed", pattern="^(fixed|hourly)$")
+    price: float = Field(default=0, ge=0)
+    is_active: bool = True
 
 class SportsRecurringReservationInput(SportsReservationInput):
     recurrence_until: date
