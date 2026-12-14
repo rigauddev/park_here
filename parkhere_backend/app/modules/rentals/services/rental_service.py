@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import os
 from pathlib import Path
 from uuid import uuid4
@@ -29,6 +30,7 @@ from app.modules.platform_fees.service import PlatformFeeService
 from app.modules.partners.financial_models import FinancialEntry
 
 class RentalService:
+    logger = logging.getLogger(__name__)
     DEFAULT_TERMS = (
         "MINUTA OPERACIONAL DE LOCAÇÃO DE VEÍCULO\n\n"
         "1. Partes e veículo. A reserva identifica locadora, locatário, veículo, período, "
@@ -946,15 +948,45 @@ class RentalService:
         # id.  Keep those links working only when the tenant has one active
         # rental unit; once there are multiple units the caller must select the
         # concrete company id to avoid booking the wrong branch.
+        tenant_unit_count = 0
         if company is None:
             tenant_units = (await db.scalars(select(RentalCompany).where(
                 RentalCompany.tenant_id == company_id,
                 RentalCompany.is_active.is_(True),
             ).order_by(RentalCompany.created_at))).all()
+            tenant_unit_count = len(tenant_units)
             if len(tenant_units) == 1:
                 company = tenant_units[0]
-        if company is None or (current_user.role not in {UserRoleEnum.CUSTOMER, UserRoleEnum.SUPER_ADMIN} and company.tenant_id != current_user.tenant_id):
-            raise HTTPException(status_code=404, detail="Locadora não encontrada")
+        if company is None:
+            if tenant_unit_count > 1:
+                RentalService.logger.warning(
+                    "rental_unit_selection_required requested_id=%s user_id=%s tenant_id=%s active_units=%s",
+                    company_id, current_user.id, current_user.tenant_id, tenant_unit_count,
+                )
+                raise HTTPException(status_code=422, detail={
+                    "code": "RENTAL_UNIT_SELECTION_REQUIRED",
+                    "message": "Selecione a unidade da locadora para continuar.",
+                    "action": "Atualize a lista de locadoras e escolha uma unidade específica.",
+                })
+            RentalService.logger.warning(
+                "rental_unit_not_found requested_id=%s user_id=%s tenant_id=%s",
+                company_id, current_user.id, current_user.tenant_id,
+            )
+            raise HTTPException(status_code=404, detail={
+                "code": "RENTAL_UNIT_NOT_FOUND",
+                "message": "A locadora selecionada não foi encontrada ou está inativa.",
+                "action": "Volte para a lista de serviços e selecione a locadora novamente.",
+            })
+        if current_user.role not in {UserRoleEnum.CUSTOMER, UserRoleEnum.SUPER_ADMIN} and company.tenant_id != current_user.tenant_id:
+            RentalService.logger.warning(
+                "rental_unit_forbidden company_id=%s user_id=%s user_tenant_id=%s company_tenant_id=%s",
+                company.id, current_user.id, current_user.tenant_id, company.tenant_id,
+            )
+            raise HTTPException(status_code=403, detail={
+                "code": "RENTAL_UNIT_FORBIDDEN",
+                "message": "Você não tem acesso a esta unidade da locadora.",
+                "action": "Entre com um usuário vinculado à unidade correta.",
+            })
         await RentalService._require_company_access(db, company, current_user)
         return company
 

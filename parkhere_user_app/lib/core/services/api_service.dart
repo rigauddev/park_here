@@ -19,6 +19,26 @@ class ApiConnectionException implements Exception {
   String toString() => 'Nao foi possivel conectar com a API.';
 }
 
+/// Erro retornado pela API com uma mensagem segura para a pessoa usuária.
+/// O código é mantido para logs/telemetria, mas não precisa ser exibido na UI.
+class ApiRequestException implements Exception {
+  final int? statusCode;
+  final String message;
+  final String? action;
+  final String? code;
+
+  const ApiRequestException({
+    required this.message,
+    this.statusCode,
+    this.action,
+    this.code,
+  });
+
+  @override
+  String toString() =>
+      action == null || action!.isEmpty ? message : '$message\n$action';
+}
+
 class AuthorizedApiResponse {
   final int statusCode;
   final Map<String, dynamic> body;
@@ -77,8 +97,10 @@ class ApiService {
           }
         }
         final detail = decoded['detail'];
-        throw Exception(
-          detail?.toString() ??
+        throw _requestException(
+          detail,
+          statusCode: 200,
+          fallback:
               'Resposta inválida da API (objeto recebido onde era esperada uma lista).',
         );
       }
@@ -304,12 +326,34 @@ class ApiService {
             detail;
       }
       if (detail is Map && detail['message'] is String) {
-        return detail['message'] as String;
+        final action = detail['action'];
+        return action is String && action.trim().isNotEmpty
+            ? '${detail['message']}\n$action'
+            : detail['message'] as String;
       }
     } catch (_) {
       // Non-JSON responses keep the HTTP status without exposing the raw body.
     }
     return 'Erro na API: ${response.statusCode}';
+  }
+
+  ApiRequestException _requestException(
+    dynamic detail, {
+    int? statusCode,
+    String fallback = 'Não foi possível concluir a operação.',
+  }) {
+    if (detail is Map) {
+      return ApiRequestException(
+        statusCode: statusCode,
+        code: detail['code']?.toString(),
+        message: detail['message']?.toString() ?? fallback,
+        action: detail['action']?.toString(),
+      );
+    }
+    return ApiRequestException(
+      statusCode: statusCode,
+      message: detail?.toString() ?? fallback,
+    );
   }
 
   Future<void> _handleUnauthorized(http.Response response) async {

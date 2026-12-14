@@ -42,6 +42,33 @@ divulgada (por exemplo, `Volta à Ilha`). Quando o vínculo é do módulo inteir
 
 ## Frota de locação
 
+### Identificação da unidade e erros acionáveis
+
+Os endpoints de locação aceitam o `company_id` da unidade
+(`rental_companies.id`). Por compatibilidade, também aceitam o `tenant_id`
+somente quando existe uma única unidade de locação ativa para aquele parceiro.
+Quando houver mais de uma unidade, a API responde `422` com o código interno
+`RENTAL_UNIT_SELECTION_REQUIRED` e uma mensagem orientando a seleção da unidade.
+O código e o contexto dos IDs ficam no log do servidor; não são exibidos ao
+cliente.
+
+Erros de unidade seguem o formato:
+
+```json
+{
+  "detail": {
+    "code": "RENTAL_UNIT_NOT_FOUND",
+    "message": "A locadora selecionada não foi encontrada ou está inativa.",
+    "action": "Volte para a lista de serviços e selecione a locadora novamente."
+  }
+}
+```
+
+Os códigos previstos são `RENTAL_UNIT_NOT_FOUND` (`404`),
+`RENTAL_UNIT_FORBIDDEN` (`403`) e `RENTAL_UNIT_SELECTION_REQUIRED` (`422`).
+O Flutter exibe `message` e, quando presente, `action`; suporte e observabilidade
+usam `code` e os campos estruturados do log para diagnosticar rapidamente.
+
 `PATCH /rentals/vehicles/{vehicle_id}/status?status=maintenance|blocked|available`
 é exclusivo do gestor (ou administrador) e retira/recoloca o veículo no
 catálogo. `maintenance` é usado quando uma revisão vencida foi agendada;
