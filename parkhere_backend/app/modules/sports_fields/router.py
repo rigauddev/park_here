@@ -181,6 +181,16 @@ async def _auto_checkout_ended(db: AsyncSession, rows: list[SportsFieldReservati
         await db.commit()
 
 
+async def _reservation_titular_id(db: AsyncSession, row: SportsFieldReservation) -> str | None:
+    """Resolve the titular for both customer- and staff-created bookings."""
+    if row.customer_user_id:
+        return row.customer_user_id
+    return await db.scalar(select(SportsReservationParticipant.user_id).where(
+        SportsReservationParticipant.reservation_id == row.id,
+        SportsReservationParticipant.user_id.is_not(None),
+    ).order_by(SportsReservationParticipant.created_at))
+
+
 def _partner(user: User) -> None:
     if user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.PARKING_ADMIN, UserRoleEnum.OPERATOR}:
         raise HTTPException(status_code=403, detail="Acesso restrito à equipe do parceiro")
@@ -571,7 +581,8 @@ async def list_teams(reservation_id: str, db: AsyncSession = Depends(get_db), cu
     row = await db.scalar(select(SportsFieldReservation).where(SportsFieldReservation.id == reservation_id))
     if row is None:
         raise HTTPException(status_code=404, detail="Reserva não encontrada")
-    allowed = row.customer_user_id == current_user.id or (current_user.role in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.PARKING_ADMIN, UserRoleEnum.OPERATOR} and row.tenant_id == current_user.tenant_id)
+    titular_id = await _reservation_titular_id(db, row)
+    allowed = titular_id == current_user.id or (current_user.role in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.PARKING_ADMIN, UserRoleEnum.OPERATOR} and row.tenant_id == current_user.tenant_id)
     if not allowed:
         raise HTTPException(status_code=403, detail="Reserva fora do escopo do usuário")
     participants = (await db.scalars(select(SportsReservationParticipant).where(SportsReservationParticipant.reservation_id == reservation_id))).all()
@@ -585,9 +596,15 @@ async def assign_team(reservation_id: str, data: SportsTeamAssignmentInput, db: 
     row = await db.scalar(select(SportsFieldReservation).where(SportsFieldReservation.id == reservation_id))
     if row is None:
         raise HTTPException(status_code=404, detail="Reserva não encontrada")
-    allowed = row.customer_user_id == current_user.id or (current_user.role in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.PARKING_ADMIN, UserRoleEnum.OPERATOR} and row.tenant_id == current_user.tenant_id)
+    titular_id = await _reservation_titular_id(db, row)
+    allowed = titular_id == current_user.id or (current_user.role in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.PARKING_ADMIN, UserRoleEnum.OPERATOR} and row.tenant_id == current_user.tenant_id)
     if not allowed:
         raise HTTPException(status_code=403, detail="Reserva fora do escopo do usuário")
+    starts_at = row.starts_at
+    if starts_at.tzinfo is None:
+        starts_at = starts_at.replace(tzinfo=timezone.utc)
+    if datetime.now(timezone.utc) >= starts_at:
+        raise HTTPException(status_code=409, detail="A escalação não pode ser alterada após o início da reserva")
     participant = await db.scalar(select(SportsReservationParticipant).where(
         SportsReservationParticipant.id == data.participant_id,
         SportsReservationParticipant.reservation_id == reservation_id,
