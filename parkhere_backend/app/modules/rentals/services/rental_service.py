@@ -65,7 +65,12 @@ class RentalService:
                 settings = {}
         if not isinstance(settings, dict):
             settings = {}
-        sections: list[str] = [RentalService.DEFAULT_TERMS]
+        custom_text = settings.get("contract_text")
+        sections: list[str] = [
+            custom_text.strip()
+            if isinstance(custom_text, str) and custom_text.strip()
+            else RentalService.DEFAULT_TERMS
+        ]
         labels = {
             "daily_validity_hours": "Diária válida por (horas)",
             "excess_hour_amount": "Hora excedente (R$)",
@@ -315,10 +320,8 @@ class RentalService:
                 raise HTTPException(status_code=403, detail="Sem permissão para registrar o aceite presencial")
             contract.customer_accepted_at = now
         else:
-            if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN}:
-                raise HTTPException(status_code=403, detail="Sem permissão para aceitar o contrato")
-            contract.partner_accepted_at = now
-        contract.status = "accepted" if contract.customer_accepted_at and contract.partner_accepted_at else "partially_accepted"
+            raise HTTPException(status_code=422, detail="O aceite do contrato deve ser realizado pelo cliente")
+        contract.status = "accepted" if contract.customer_accepted_at else "pending_customer"
         await db.commit(); await db.refresh(contract); return contract
 
     @staticmethod
@@ -732,6 +735,12 @@ class RentalService:
             .order_by(RentalReservation.created_at.desc())
         )
         if reservation is not None:
+            contract = await db.scalar(select(RentalContract).where(
+                RentalContract.reservation_id == reservation.id,
+            ))
+            if contract is not None:
+                contract.customer_accepted_at = datetime.now(timezone.utc)
+                contract.status = "accepted"
             checkin = await db.scalar(
                 select(RentalCheckin).where(
                     RentalCheckin.reservation_id == reservation.id,
@@ -787,6 +796,12 @@ class RentalService:
         (folder / name).write_bytes(content)
         customer_profile.live_face_photo_path = name
         customer_profile.captured_by_id = current_user.id
+        contract = await db.scalar(select(RentalContract).where(
+            RentalContract.reservation_id == reservation.id,
+        ))
+        if contract is not None:
+            contract.customer_accepted_at = datetime.now(timezone.utc)
+            contract.status = "accepted"
         vehicle = await db.scalar(
             select(RentalVehicle).where(RentalVehicle.id == reservation.vehicle_id).with_for_update()
         )
@@ -982,6 +997,14 @@ class RentalService:
             company.operating_hours = json.dumps(changes["operating_hours"] or {})
         if "settings" in changes:
             company.settings_json = json.dumps(changes["settings"] or {})
+        if "contract_text" in changes:
+            settings = company.settings or {}
+            text = changes["contract_text"]
+            if text is None or not str(text).strip():
+                settings.pop("contract_text", None)
+            else:
+                settings["contract_text"] = str(text).strip()
+            company.settings_json = json.dumps(settings, ensure_ascii=False)
         await db.commit(); await db.refresh(company)
         return company
 
@@ -1389,11 +1412,6 @@ class RentalService:
             except (TypeError, ValueError):
                 commission_value = 0.0
             operator_amount = commission_value if commission_type == "fixed" else base_amount * commission_value / 100
-        approval_mode = (company.settings or {}).get(
-            "reservation_approval_mode", "automatic"
-        )
-        if approval_mode not in {"automatic", "manual"}:
-            approval_mode = "automatic"
         reservation = RentalReservation(tenant_id=company.tenant_id, user_id=customer.id,
             company_id=company.id, vehicle_id=vehicle.id, plan_id=plan.id if plan else data.plan_id,
             start_date=data.start_date, end_date=data.end_date,
@@ -1403,15 +1421,11 @@ class RentalService:
             platform_fee_amount=platform_fee, final_total=final_total,
             platform_fee_snapshot=json.dumps([line.to_dict() for line in fee_lines]),
             status="pending",
-            # A reservation created by an authenticated attendant is already
-            # the locadora's decision.  Only self-service customer bookings
-            # can wait for a manual partner approval.
-            approval_status=(
-                "approved"
-                if is_partner_staff or approval_mode == "automatic"
-                else "pending_approval"
-            ),
-            approval_mode_snapshot=approval_mode,
+            # Vehicle reservations do not have a second partner-approval
+            # stage. Availability plus payment determine confirmation; the
+            # customer contract acceptance is collected separately.
+            approval_status="approved",
+            approval_mode_snapshot="automatic",
             payment_status="pending", extras=json.dumps(extras_payload), km_start=data.km_start,
             protection_code=data.protection_code, protection_price_per_day=protection_price,
             payment_mode=data.payment_mode, reservation_fee_amount=reservation_fee_amount,
@@ -1426,8 +1440,10 @@ class RentalService:
             partner_terms_file_url=company.terms_file_url,
             # A team member cannot manufacture consent on behalf of a client.
             # It is collected from the customer session or at pickup.
-            customer_accepted_at=datetime.now(timezone.utc) if is_customer else None,
-            status="partially_accepted" if is_customer else "pending",
+            # The final contract signature is collected after payment and
+            # before pickup; the initial booking terms are not that signature.
+            customer_accepted_at=None,
+            status="pending_customer",
         )
         db.add(contract)
         db.add(reservation)
@@ -1493,17 +1509,8 @@ class RentalService:
             raise HTTPException(status_code=409, detail="Reserva não aceita pagamento neste status")
         if reservation.payment_status == "paid":
             return reservation
-        contract = await db.scalar(
-            select(RentalContract).where(RentalContract.reservation_id == reservation.id)
-        )
-        # Customer self-service payments still require their own contract
-        # acceptance. Staff-assisted bookings are already authorized by the
-        # operator and are confirmed through the manual-payment endpoint.
-        if current_user.role == UserRoleEnum.CUSTOMER and (contract is None or contract.customer_accepted_at is None):
-            raise HTTPException(
-                status_code=409,
-                detail="Aceite o contrato de locação antes de realizar o pagamento",
-            )
+        # Payment precedes the final contract signature. The customer accepts
+        # the printable/app contract after payment and before pickup.
         mode = payment_mode or reservation.payment_mode or "full"
         if mode == "reservation_fee" and reservation.reservation_fee_amount <= 0:
             raise HTTPException(status_code=422, detail="Esta locadora não configurou taxa de reserva")
@@ -1533,8 +1540,6 @@ class RentalService:
         reservation = await RentalService.get_reservation(db, reservation_id, current_user)
         if reservation.status != "pending":
             raise HTTPException(status_code=409, detail="A reserva não aceita confirmação de pagamento neste status")
-        if reservation.approval_status != "approved":
-            raise HTTPException(status_code=409, detail="A reserva ainda aguarda aceite da locadora")
         mode = data.payment_mode or reservation.payment_mode or "full"
         reservation.payment_method = data.method
         reservation.payment_mode = mode
@@ -1571,11 +1576,6 @@ class RentalService:
         reservation = await RentalService.get_reservation(db, reservation_id, current_user)
         if reservation.status != "pending":
             raise HTTPException(status_code=409, detail="A reserva não está aguardando confirmação")
-        if reservation.approval_status != "approved":
-            raise HTTPException(
-                status_code=409,
-                detail="A reserva ainda aguarda aceite da locadora",
-            )
         if reservation.payment_status not in {"paid", "reservation_fee_paid"}:
             raise HTTPException(status_code=409, detail="A reserva precisa ter pagamento ou taxa de reserva aprovada")
         reservation.status = "confirmed"
@@ -1661,18 +1661,6 @@ class RentalService:
         reservation = await RentalService.get_reservation(db, data.reservation_id, current_user)
         if reservation.status != "confirmed" or reservation.payment_status not in {"paid", "reservation_fee_paid"}:
             raise HTTPException(status_code=409, detail="A reserva precisa estar confirmada e paga antes do check-in")
-        contract = await db.scalar(
-            select(RentalContract).where(RentalContract.reservation_id == reservation.id)
-        )
-        if (
-            contract is None
-            or contract.customer_accepted_at is None
-            or contract.partner_accepted_at is None
-        ):
-            raise HTTPException(
-                status_code=409,
-                detail="Registre os aceites do cliente e da locadora no contrato antes da retirada",
-            )
         existing = await db.scalar(select(RentalCheckin).where(RentalCheckin.reservation_id == reservation.id))
         if existing is not None:
             raise HTTPException(status_code=409, detail="A vistoria do veículo já foi registrada")

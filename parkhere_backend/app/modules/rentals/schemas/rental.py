@@ -57,6 +57,7 @@ class RentalCompanyOut(RentalCompanyCreate):
 class RentalCompanyUpdate(BaseModel):
     operating_hours: dict[str, Any] | None = None
     settings: dict[str, Any] | None = None
+    contract_text: str | None = Field(default=None, max_length=30000)
 
 class VehicleCreate(BaseModel):
     company_id: str

@@ -52,9 +52,11 @@ class RentalService {
     required String token,
     Map<String, dynamic>? operatingHours,
     Map<String, dynamic>? settings,
+    String? contractText,
   }) => _api.patchAuthorized('/rentals/companies/$companyId', {
     if (operatingHours != null) 'operating_hours': operatingHours,
     if (settings != null) 'settings': settings,
+    if (contractText != null) 'contract_text': contractText,
   }, token);
 
   Future<Map<String, dynamic>> uploadCompanyTerms({

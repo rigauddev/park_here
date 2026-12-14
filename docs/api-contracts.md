@@ -2724,3 +2724,13 @@ links antigos que ainda enviam o `tenant_id`, a API resolve o tenant somente
 quando existe uma única locadora ativa naquele tenant (como BP
 Empreendimentos). Se houver duas ou mais locadoras/filiais, o `company_id`
 concreto passa a ser obrigatório para evitar uma reserva na unidade errada.
+
+### Locação: aceite e contrato
+
+Reservas de veículos não possuem uma etapa de aceite da locadora: uma reserva
+criada por cliente ou equipe fica `approved` quando o veículo está disponível.
+O pagamento ocorre antes da retirada. O contrato é criado com as condições
+publicadas da unidade (`contract_text` ou o texto padrão, além do PDF anexado)
+e recebe o aceite final do cliente por `POST /rentals/reservations/{id}/contract/accept`
+com `role=customer`/`customer_on_site`, ou pela captura facial do check-in.
+O aceite da locadora não é mais necessário para liberar o veículo.

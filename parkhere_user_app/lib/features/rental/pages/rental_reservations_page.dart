@@ -104,13 +104,6 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     _ => status,
   };
 
-  String _approvalLabel(String status) => switch (status) {
-    'pending_approval' => 'Aguardando aceite',
-    'approved' => 'Aceite aprovado',
-    'declined' => 'Recusada',
-    _ => status,
-  };
-
   String _protectionLabel(String code) => switch (code) {
     'basic' => 'Proteção básica',
     'intermediate' => 'Proteção intermediária',
@@ -135,10 +128,9 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
 
   bool _matchesFilter(Map<String, dynamic> reservation) {
     final status = reservation['status']?.toString() ?? '';
-    final approval = reservation['approval_status']?.toString() ?? '';
     return switch (_selectedFilter) {
-      'approval' => approval == 'pending_approval',
-      'payment' => status == 'pending' && approval == 'approved',
+      'payment' =>
+        status == 'pending' && reservation['payment_status'] != 'paid',
       'confirmed' => status == 'confirmed',
       'rental' => status == 'checked_in',
       _ => true,
@@ -160,8 +152,6 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     try {
       if (action == 'pay') {
         await _service.payReservation(reservationId: id, token: token);
-      } else if (action == 'approve') {
-        await _service.approveReservation(reservationId: id, token: token);
       } else if (action == 'confirm') {
         await _service.confirmReservation(reservationId: id, token: token);
       } else if (action == 'checkin') {
@@ -418,9 +408,8 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                 label: Text(face == null ? 'Abrir câmera' : 'Refazer foto'),
               ),
               TextButton.icon(
-                onPressed: () => setDialogState(
-                  () => useFrontCamera = !useFrontCamera,
-                ),
+                onPressed: () =>
+                    setDialogState(() => useFrontCamera = !useFrontCamera),
                 icon: Icon(
                   useFrontCamera
                       ? Icons.camera_rear_outlined
@@ -554,10 +543,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                               fit: BoxFit.cover,
                             ),
                           )
-                        : CircleAvatar(
-                            radius: 18,
-                            child: Text('${index + 1}'),
-                          ),
+                        : CircleAvatar(radius: 18, child: Text('${index + 1}')),
                     title: Text(photoLabels[index]),
                     trailing: IconButton(
                       icon: Icon(
@@ -669,7 +655,6 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
       final contract = await _service.contract(reservationId, token);
       if (!mounted) return;
       var customerAccepted = contract['customer_accepted_at'] != null;
-      var partnerAccepted = contract['partner_accepted_at'] != null;
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => StatefulBuilder(
@@ -688,10 +673,6 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                         label: 'Cliente',
                         accepted: customerAccepted,
                       ),
-                      _contractStatusChip(
-                        label: 'Locadora',
-                        accepted: partnerAccepted,
-                      ),
                     ],
                   ),
                   const SizedBox(height: 16),
@@ -707,39 +688,6 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                 onPressed: () => Navigator.pop(dialogContext),
                 child: const Text('Fechar'),
               ),
-              if (!partnerAccepted)
-                FilledButton(
-                  onPressed: () async {
-                    try {
-                      await _service.acceptContract(
-                        reservationId: reservationId,
-                        // A equipe só registra o aceite da locadora. O aceite
-                        // do cliente permanece vinculado à sessão do cliente,
-                        // preservando a evidência de assinatura digital.
-                        role: 'partner',
-                        token: token,
-                      );
-                      setDialogState(() => partnerAccepted = true);
-                      if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Aceite da locadora registrado com sucesso.',
-                            ),
-                          ),
-                        );
-                        setState(() => _future = _load());
-                      }
-                    } catch (error) {
-                      if (dialogContext.mounted) {
-                        ScaffoldMessenger.of(
-                          dialogContext,
-                        ).showSnackBar(SnackBar(content: Text('$error')));
-                      }
-                    }
-                  },
-                  child: const Text('Registrar aceite da locadora'),
-                ),
               if (!customerAccepted)
                 OutlinedButton.icon(
                   onPressed: () async {
@@ -2481,15 +2429,11 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
           final visibleReservations = reservations
               .where(_matchesFilter)
               .toList(growable: false);
-          final awaitingApproval = _countBy(
-            reservations,
-            (item) => item['approval_status']?.toString() == 'pending_approval',
-          );
           final awaitingPayment = _countBy(
             reservations,
             (item) =>
                 item['status']?.toString() == 'pending' &&
-                item['approval_status']?.toString() == 'approved',
+                item['payment_status'] != 'paid',
           );
           final readyForPickup = _countBy(
             reservations,
@@ -2534,14 +2478,6 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                               _metricCard(
                                 context,
                                 width: width,
-                                icon: Icons.rule_folder_outlined,
-                                label: 'Aguardando aceite',
-                                value: awaitingApproval,
-                                color: Colors.orange,
-                              ),
-                              _metricCard(
-                                context,
-                                width: width,
                                 icon: Icons.payments_outlined,
                                 label: 'Aguardando pagamento',
                                 value: awaitingPayment,
@@ -2573,7 +2509,6 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                         runSpacing: 8,
                         children: [
                           _filterChip('all', 'Todas'),
-                          _filterChip('approval', 'Aguardando aceite'),
                           _filterChip('payment', 'Aguardando pagamento'),
                           _filterChip('confirmed', 'Prontas para retirada'),
                           _filterChip('rental', 'Em locação'),
@@ -2601,18 +2536,12 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                 final id = _text(reservation['id']);
                 final canPay =
                     status == 'pending' &&
-                    reservation['approval_status']?.toString() == 'approved' &&
                     reservation['payment_status'] != 'paid';
                 final canCancel = status == 'pending' || status == 'confirmed';
                 final canConfirm =
                     status == 'pending' &&
-                    reservation['approval_status']?.toString() == 'approved' &&
                     reservation['payment_status']?.toString() ==
                         'reservation_fee_paid';
-                final canApprove =
-                    status == 'pending' &&
-                    reservation['approval_status']?.toString() ==
-                        'pending_approval';
                 final operation = status == 'confirmed'
                     ? 'checkin'
                     : status == 'checked_in'
@@ -2643,20 +2572,10 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                           trailing: Column(
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Chip(label: Text(_statusLabel(status))),
-                              if (canApprove)
-                                Text(
-                                  _approvalLabel(
-                                    reservation['approval_status'].toString(),
-                                  ),
-                                  style: Theme.of(context).textTheme.labelSmall,
-                                ),
-                            ],
+                            children: [Chip(label: Text(_statusLabel(status)))],
                           ),
                         ),
                         if (canPay ||
-                            canApprove ||
                             canCancel ||
                             operation != null ||
                             canConfirm)
@@ -2670,12 +2589,6 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                                       _showPaymentDialog(reservation),
                                   icon: const Icon(Icons.payments_outlined),
                                   label: const Text('Confirmar pagamento'),
-                                ),
-                              if (canApprove)
-                                FilledButton.icon(
-                                  onPressed: () => _action(id, 'approve'),
-                                  icon: const Icon(Icons.task_alt_outlined),
-                                  label: const Text('Aceitar reserva'),
                                 ),
                               if (canCancel)
                                 TextButton.icon(

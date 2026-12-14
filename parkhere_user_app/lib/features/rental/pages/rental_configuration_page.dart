@@ -23,12 +23,12 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
   final _premium = TextEditingController(text: '34,90');
   final _opening = TextEditingController(text: '08:00');
   final _closing = TextEditingController(text: '18:00');
+  final _contractText = TextEditingController();
   String? _token;
   int _step = 0;
   bool _busy = true;
   bool _saving = false;
   String _feeMode = 'percentage';
-  String _approvalMode = 'automatic';
   String _refundDeadline = '72';
   String _afterDeadline = 'credit_70';
   List<Map<String, dynamic>> _items = [];
@@ -49,6 +49,7 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
       _premium,
       _opening,
       _closing,
+      _contractText,
     ]) {
       controller.dispose();
     }
@@ -95,9 +96,6 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
       _feeMode = settings['reservation_fee_mode'] == 'fixed'
           ? 'fixed'
           : 'percentage';
-      _approvalMode = settings['reservation_approval_mode'] == 'manual'
-          ? 'manual'
-          : 'automatic';
       _fee.text = (settings['reservation_fee_value'] ?? 50).toString();
       final configuredDeadline = settings['refund_deadline_hours']?.toString();
       _refundDeadline = const {'24', '48', '72'}.contains(configuredDeadline)
@@ -117,6 +115,7 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
       _setProtectionPrice(_intermediate, protections, 'intermediate');
       _setProtectionPrice(_premium, protections, 'premium');
       _termsUrl = current['terms_file_url']?.toString();
+      _contractText.text = settings['contract_text']?.toString() ?? '';
     } catch (error) {
       if (mounted) {
         _notice('Não foi possível carregar as configurações: $error');
@@ -164,7 +163,6 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
       };
       final settings = {
         'reservation_fee_mode': _feeMode,
-        'reservation_approval_mode': _approvalMode,
         'reservation_fee_value': _number(_fee),
         'refund_deadline_hours': int.tryParse(_refundDeadline) ?? 72,
         'after_deadline_policy': _afterDeadline,
@@ -176,6 +174,7 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
         token: _token!,
         operatingHours: hours,
         settings: settings,
+        contractText: _contractText.text.trim(),
       );
       if (mounted) {
         _notice('Configurações salvas. A locadora está pronta para publicar.');
@@ -468,34 +467,9 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
   Widget _reservationCard() => Column(
     children: [
       _card(
-        title: 'Aceite de reserva',
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(
-                  value: 'automatic',
-                  icon: Icon(Icons.auto_awesome_outlined),
-                  label: Text('Automático'),
-                ),
-                ButtonSegment(
-                  value: 'manual',
-                  icon: Icon(Icons.fact_check_outlined),
-                  label: Text('Lista de aceite'),
-                ),
-              ],
-              selected: {_approvalMode},
-              onSelectionChanged: (value) =>
-                  setState(() => _approvalMode = value.first),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              _approvalMode == 'automatic'
-                  ? 'A pré-reserva é aceita automaticamente quando o veículo está livre no período escolhido. O pagamento continua em etapa própria.'
-                  : 'A pré-reserva entra na fila operacional. A equipe aceita ou recusa após revisar a disponibilidade do veículo.',
-            ),
-          ],
+        title: 'Aceite e contrato',
+        child: const Text(
+          'A locadora não precisa aceitar uma reserva novamente. Após o pagamento, o cliente assina o contrato impresso ou confirma pelo aplicativo com a captura facial antes da retirada.',
         ),
       ),
       const SizedBox(height: 16),
@@ -713,6 +687,19 @@ class _RentalConfigurationPageState extends State<RentalConfigurationPage> {
           icon: const Icon(Icons.upload_file),
           label: Text(
             _termsUrl == null ? 'Anexar termos em PDF' : 'Substituir termos',
+          ),
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _contractText,
+          minLines: 5,
+          maxLines: 12,
+          maxLength: 30000,
+          decoration: const InputDecoration(
+            labelText: 'Texto do contrato (opcional)',
+            hintText:
+                'Se preenchido, este texto será usado no contrato da reserva.',
+            border: OutlineInputBorder(),
           ),
         ),
         const SizedBox(height: 22),
