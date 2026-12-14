@@ -2716,3 +2716,11 @@ retorna um número curto (`EST-`, `LOC-`, `ESP-` ou o número turístico existen
 para apresentação; o UUID continua restrito ao uso técnico. A tela Flutter
 encaminha reservas de locação para a lista/detalhes da locadora e reservas
 esportivas para seus detalhes próprios.
+
+### Locação: identificação da unidade
+
+Os endpoints de locação usam o `rental_companies.id` como `company_id`. Para
+links antigos que ainda enviam o `tenant_id`, a API resolve o tenant somente
+quando existe uma única locadora ativa naquele tenant (como BP
+Empreendimentos). Se houver duas ou mais locadoras/filiais, o `company_id`
+concreto passa a ser obrigatório para evitar uma reserva na unidade errada.

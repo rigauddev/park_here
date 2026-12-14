@@ -927,6 +927,17 @@ class RentalService:
     @staticmethod
     async def company(db, company_id, current_user):
         company = await db.scalar(select(RentalCompany).where(RentalCompany.id == company_id, RentalCompany.is_active.is_(True)))
+        # Older partner links exposed the tenant id instead of the rental-unit
+        # id.  Keep those links working only when the tenant has one active
+        # rental unit; once there are multiple units the caller must select the
+        # concrete company id to avoid booking the wrong branch.
+        if company is None:
+            tenant_units = (await db.scalars(select(RentalCompany).where(
+                RentalCompany.tenant_id == company_id,
+                RentalCompany.is_active.is_(True),
+            ).order_by(RentalCompany.created_at))).all()
+            if len(tenant_units) == 1:
+                company = tenant_units[0]
         if company is None or (current_user.role not in {UserRoleEnum.CUSTOMER, UserRoleEnum.SUPER_ADMIN} and company.tenant_id != current_user.tenant_id):
             raise HTTPException(status_code=404, detail="Locadora não encontrada")
         await RentalService._require_company_access(db, company, current_user)
