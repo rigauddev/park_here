@@ -362,7 +362,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
   }
 
   bool _rangeAvailable(DateTime start, DateTime end) {
-    if (end <= start) return false;
+    if (!end.isAfter(start)) return false;
     return !_busySlots.any((slot) {
       if (slot['field_id'] != _selectedField) return false;
       final from = DateTime.tryParse('${slot['starts_at']}')?.toLocal();
