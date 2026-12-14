@@ -353,6 +353,8 @@ async def create_reservation(data: SportsReservationInput, db: AsyncSession = De
         raise HTTPException(status_code=403, detail="Usuário sem permissão para reservar")
     if data.starts_at.tzinfo is None or data.ends_at.tzinfo is None:
         raise HTTPException(status_code=422, detail="Informe data e hora com fuso")
+    if data.starts_at.astimezone(timezone.utc) <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=422, detail="Não é possível reservar um horário que já passou")
     field = await db.scalar(select(SportsField).where(SportsField.id == data.field_id, SportsField.is_active.is_(True)))
     if field is None or field.is_blocked:
         raise HTTPException(status_code=409, detail="Campo indisponível")

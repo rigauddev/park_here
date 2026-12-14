@@ -5,6 +5,7 @@ import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
 import 'sports_partner_reservations_page.dart';
 import 'sports_field_booking_page.dart';
+import 'sports_reservation_details_page.dart';
 
 class SportsFieldOperationsPage extends StatefulWidget {
   final String unitId;
@@ -186,23 +187,9 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
   }
 
   void _showReservationDetails(Map<String, dynamic> reservation) {
-    final remaining = _parse(reservation['ends_at']).difference(DateTime.now());
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(_fieldName(reservation['field_id'])),
-        content: Text(
-          'Horário: ${_time(reservation['starts_at'])}–${_time(reservation['ends_at'])}\n'
-          'Status: ${reservation['status']}\n'
-          'Valor: ${_money(reservation['total_amount'])}\n'
-          'Tempo restante: ${remaining.inMinutes.clamp(0, 999)} min',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Fechar'),
-          ),
-        ],
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SportsReservationDetailsPage(reservation: reservation),
       ),
     );
   }
@@ -271,9 +258,20 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
                   const SizedBox(height: 16),
                   _fieldsCard(),
                   const SizedBox(height: 16),
-                  _activeCard(),
-                  const SizedBox(height: 16),
-                  _reservationsTable(),
+                  if (wide)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: _activeCard()),
+                        const SizedBox(width: 12),
+                        Expanded(child: _reservationsTable()),
+                      ],
+                    )
+                  else ...[
+                    _activeCard(),
+                    const SizedBox(height: 16),
+                    _reservationsTable(),
+                  ],
                   const SizedBox(height: 16),
                   _pendingCard(),
                 ],

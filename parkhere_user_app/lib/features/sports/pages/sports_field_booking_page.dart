@@ -371,6 +371,13 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
 
   bool _rangeAvailable(DateTime start, DateTime end) {
     if (!end.isAfter(start)) return false;
+    final now = DateTime.now();
+    if (start.year == now.year &&
+        start.month == now.month &&
+        start.day == now.day &&
+        !start.isAfter(now)) {
+      return false;
+    }
     return !_busySlots.any((slot) {
       if (slot['field_id'] != _selectedField) return false;
       final from = DateTime.tryParse('${slot['starts_at']}')?.toLocal();
@@ -443,7 +450,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
             SizedBox(
               width: double.infinity,
               child: FilledButton(
-                onPressed: _saving || _participants.isEmpty
+                onPressed: _saving || _holderCpf.text.trim().isEmpty
                     ? null
                     : () async {
                         if (!_slotSelected) {
@@ -1066,24 +1073,34 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
                   );
                 }),
                 const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  initialValue: _paymentSplit,
-                  decoration: const InputDecoration(
-                    labelText: 'Forma de divisão do pagamento',
+                if (_participants.length > 1)
+                  DropdownButtonFormField<String>(
+                    initialValue: _paymentSplit,
+                    decoration: const InputDecoration(
+                      labelText: 'Pagamento dividido',
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'split',
+                        child: Text('Dividir igualmente entre participantes'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'holder',
+                        child: Text('Titular paga o total'),
+                      ),
+                    ],
+                    onChanged: (value) =>
+                        setSheetState(() => _paymentSplit = value ?? 'split'),
+                  )
+                else
+                  const ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.payments_outlined),
+                    title: Text('Pagamento pelo titular'),
+                    subtitle: Text(
+                      'Adicione outro participante para habilitar o pagamento dividido.',
+                    ),
                   ),
-                  items: const [
-                    DropdownMenuItem(
-                      value: 'split',
-                      child: Text('Dividir igualmente entre participantes'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'holder',
-                      child: Text('Titular paga o total'),
-                    ),
-                  ],
-                  onChanged: (value) =>
-                      setSheetState(() => _paymentSplit = value ?? 'split'),
-                ),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
                   value: _recurring,
@@ -1155,6 +1172,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
         ),
       ),
     );
+    if (confirmed == true && mounted) setState(() {});
     return confirmed == true;
   }
 
@@ -1398,23 +1416,30 @@ class _SportsPaymentPageState extends State<SportsPaymentPage> {
               ],
             ),
             const SizedBox(height: 16),
-            DropdownButtonFormField<String>(
-              initialValue: _split,
-              decoration: const InputDecoration(
-                labelText: 'Modelo de pagamento da reserva',
+            if (widget.participantRecords.length > 1)
+              DropdownButtonFormField<String>(
+                initialValue: _split,
+                decoration: const InputDecoration(
+                  labelText: 'Pagamento dividido',
+                ),
+                items: const [
+                  DropdownMenuItem(
+                    value: 'split',
+                    child: Text('Dividir igualmente entre participantes'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'holder',
+                    child: Text('Titular paga o total'),
+                  ),
+                ],
+                onChanged: (value) => setState(() => _split = value ?? 'split'),
+              )
+            else
+              const ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.person_outline),
+                title: Text('Pagamento pelo titular'),
               ),
-              items: const [
-                DropdownMenuItem(
-                  value: 'split',
-                  child: Text('Dividir igualmente entre participantes'),
-                ),
-                DropdownMenuItem(
-                  value: 'holder',
-                  child: Text('Titular paga o total'),
-                ),
-              ],
-              onChanged: (value) => setState(() => _split = value ?? 'split'),
-            ),
             if (_method == 'credit_card' ||
                 _method == 'debit_card' ||
                 _method == 'cash') ...[
