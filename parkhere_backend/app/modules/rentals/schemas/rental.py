@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 import json
 from typing import Any
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
@@ -261,6 +261,8 @@ class RentalCustomerProfileOut(BaseModel):
     phone: str | None = None
     phone_is_whatsapp: bool = False
     cnh_number: str | None = None
+    cnh_valid_until: date | None = None
+    cnh_validation_status: str = 'not_informed'
     has_cnh_document: bool = False
     has_cnh_back_document: bool = False
     cnh_document_is_pdf: bool = False

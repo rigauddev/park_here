@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, String, Text, UniqueConstraint
 
 from app.db.base import BaseModel
 
@@ -19,6 +19,7 @@ class RentalCustomerProfile(BaseModel):
     tenant_id = Column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
     user_id = Column(String(36), ForeignKey("users.id"), nullable=False, index=True)
     cnh_number = Column(String(32), nullable=True)
+    cnh_valid_until = Column(Date, nullable=True)
     cnh_document_path = Column(String(500), nullable=True)
     cnh_back_document_path = Column(String(500), nullable=True)
     live_face_photo_path = Column(String(500), nullable=True)

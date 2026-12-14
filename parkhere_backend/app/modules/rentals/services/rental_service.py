@@ -4,7 +4,7 @@ import logging
 import os
 from pathlib import Path
 from uuid import uuid4
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from math import ceil
 from zoneinfo import ZoneInfo
 from urllib.parse import quote, urlencode
@@ -591,6 +591,12 @@ class RentalService:
             'phone': customer.phone,
             'phone_is_whatsapp': bool(customer.phone_is_whatsapp),
             'cnh_number': profile.cnh_number if profile else None,
+            'cnh_valid_until': profile.cnh_valid_until if profile else None,
+            'cnh_validation_status': (
+                'missing' if not profile or not profile.cnh_document_path else
+                'expired' if profile.cnh_valid_until and profile.cnh_valid_until < date.today() else
+                'valid' if profile.cnh_valid_until else 'not_informed'
+            ),
             'has_cnh_document': bool(profile and profile.cnh_document_path),
             'has_cnh_back_document': bool(profile and profile.cnh_back_document_path),
             'cnh_document_is_pdf': bool(
@@ -694,7 +700,11 @@ class RentalService:
         payload only tells the operator whether the required files exist.
         """
         company = await RentalService.company(db, company_id, current_user)
-        await RentalService._require_company_access(db, company, current_user)
+        if current_user.role == UserRoleEnum.CUSTOMER:
+            if current_user.id != customer_id:
+                raise HTTPException(status_code=403, detail='Sem permissão para acessar este cadastro')
+        else:
+            await RentalService._require_company_access(db, company, current_user)
         customer = await db.scalar(
             select(User).where(
                 User.id == customer_id,
@@ -816,15 +826,41 @@ class RentalService:
         return {'captured': True, 'status': 'checked_in'}
 
     @staticmethod
-    async def upload_customer_cnh(db, company_id, customer_id, file, current_user, side='front'):
-        if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR, UserRoleEnum.SUPER_ADMIN}:
-            raise HTTPException(status_code=403, detail='Somente a equipe da locadora pode anexar a CNH')
-        _, profile = await RentalService._customer_profile_for_company(db, company_id, customer_id, current_user)
+    async def upload_customer_cnh(db, company_id, customer_id, file, current_user, side='front', valid_until=None):
+        allowed_staff = current_user.role in {
+            UserRoleEnum.PARTNER_MANAGER,
+            UserRoleEnum.OPERATOR,
+            UserRoleEnum.SUPER_ADMIN,
+        }
+        if not allowed_staff and not (
+            current_user.role == UserRoleEnum.CUSTOMER and current_user.id == customer_id
+        ):
+            raise HTTPException(status_code=403, detail='Somente o cliente da reserva ou a equipe da locadora pode anexar a CNH')
+        company = await RentalService.company(db, company_id, current_user)
+        if allowed_staff:
+            await RentalService._require_company_access(db, company, current_user)
+        profile = await db.scalar(select(RentalCustomerProfile).where(
+            RentalCustomerProfile.tenant_id == company.tenant_id,
+            RentalCustomerProfile.user_id == customer_id,
+            RentalCustomerProfile.deleted_at.is_(None),
+        ))
+        if profile is None:
+            profile = RentalCustomerProfile(
+                tenant_id=company.tenant_id,
+                user_id=customer_id,
+            )
+            db.add(profile)
+            await db.flush()
         suffix = Path(file.filename or '').suffix.lower()
         if suffix not in {'.pdf', '.jpg', '.jpeg', '.png'}:
             raise HTTPException(status_code=415, detail='A CNH deve estar em PDF, JPG ou PNG')
         if side not in {'front', 'back'}:
             raise HTTPException(status_code=422, detail='Lado do documento inválido')
+        if valid_until is not None and valid_until < date.today():
+            raise HTTPException(
+                status_code=422,
+                detail='A CNH informada está vencida. Envie um documento válido para continuar.',
+            )
         if side == 'back' and suffix == '.pdf':
             raise HTTPException(status_code=422, detail='O verso da CNH deve ser uma imagem JPG ou PNG')
         content = await file.read()
@@ -838,6 +874,8 @@ class RentalService:
             profile.cnh_back_document_path = name
         else:
             profile.cnh_document_path = name
+        if valid_until is not None:
+            profile.cnh_valid_until = valid_until
         await db.commit()
         return {'uploaded': True}
 
@@ -1249,27 +1287,11 @@ class RentalService:
             ))
             if customer is None:
                 raise HTTPException(status_code=404, detail="Cliente não encontrado ou inativo")
-            customer_profile = await db.scalar(select(RentalCustomerProfile).where(
-                RentalCustomerProfile.tenant_id == company.tenant_id,
-                RentalCustomerProfile.user_id == customer.id,
-                RentalCustomerProfile.deleted_at.is_(None),
-            ))
-            if (
-                customer_profile is None
-                or not customer_profile.cnh_document_path
-                or (
-                    Path(customer_profile.cnh_document_path).suffix.lower() != '.pdf'
-                    and not customer_profile.cnh_back_document_path
-                )
-            ):
-                raise HTTPException(
-                    status_code=422,
-                    detail=(
-                        'Conclua o cadastro da locação: anexe a CNH do cliente antes de criar a reserva presencial. '
-                        'Para imagens, envie frente e verso; para PDF, envie o documento completo. '
-                        'A foto do condutor é registrada na vistoria de retirada.'
-                    ),
-                )
+            # A documentação é validada na etapa de CNH/check-in, não no
+            # início da reserva. Se o cliente já possui uma CNH cadastrada,
+            # o perfil é reutilizado; caso contrário, a reserva pode ser
+            # criada e a pendência fica visível para conclusão antes da
+            # retirada do veículo.
         vehicle = await db.scalar(select(RentalVehicle).where(
             RentalVehicle.id == data.vehicle_id, RentalVehicle.company_id == company.id,
             RentalVehicle.status == "available", RentalVehicle.is_active.is_(True)).with_for_update())

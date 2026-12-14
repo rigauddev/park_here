@@ -410,8 +410,9 @@ class RentalService {
     required String fileName,
     required List<int> bytes,
     String side = 'front',
+    DateTime? validUntil,
   }) => _api.uploadAuthorizedFile(
-    '/rentals/companies/$companyId/customers/$customerId/verification/cnh?side=$side',
+    '/rentals/companies/$companyId/customers/$customerId/verification/cnh?side=$side${validUntil == null ? '' : '&valid_until=${validUntil.toIso8601String().split('T').first}'}',
     token,
     fileName,
     bytes,

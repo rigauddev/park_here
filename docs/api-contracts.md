@@ -78,6 +78,13 @@ catálogo. `maintenance` é usado quando uma revisão vencida foi agendada;
 `completed`). Uma manutenção agendada não deve ser tratada como concluída; o
 card da frota pode exibir o alerta até a revisão ser registrada.
 
+Na reserva de veículo, a documentação da CNH não bloqueia o início do fluxo.
+Se o cliente já possui perfil de locação, a CNH cadastrada é reutilizada; caso
+contrário, ela pode ser anexada na etapa de documentação/check-in. O upload
+aceita `valid_until=YYYY-MM-DD`, rejeita datas vencidas e retorna no perfil
+`cnh_validation_status` (`missing`, `not_informed`, `valid` ou `expired`). A
+retirada continua condicionada à documentação válida e à vistoria exigida.
+
 ## Dashboard agregado do parceiro
 
 `GET /partners/dashboard` exige um usuário parceiro autenticado e retorna os

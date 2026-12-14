@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from fastapi import APIRouter, Depends, Query, File, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -63,11 +63,12 @@ async def upload_customer_cnh(
     customer_id: str,
     file: UploadFile = File(...),
     side: str = Query('front', pattern='^(front|back)$'),
+    valid_until: date | None = Query(None, description='Data de validade informada na CNH'),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     return await RentalService.upload_customer_cnh(
-        db, company_id, customer_id, file, current_user, side
+        db, company_id, customer_id, file, current_user, side, valid_until
     )
 
 

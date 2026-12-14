@@ -92,6 +92,16 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
   String _text(Object? value) =>
       value?.toString().trim().isNotEmpty == true ? value.toString() : '—';
 
+  DateTime? _parseDate(String value) {
+    final parts = value.split('/');
+    if (parts.length != 3) return null;
+    final day = int.tryParse(parts[0]);
+    final month = int.tryParse(parts[1]);
+    final year = int.tryParse(parts[2]);
+    if (day == null || month == null || year == null) return null;
+    return DateTime(year, month, day);
+  }
+
   String _statusLabel(String status) => switch (status) {
     'pending' => 'Pendente',
     'pending_payment' => 'Aguardando pagamento',
@@ -871,12 +881,6 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
       return (daily + protectionDaily + extrasDaily) * days;
     }
 
-    bool hasCompleteDocuments(Map<String, dynamic>? profile) {
-      if (profile == null || profile['has_cnh_document'] != true) return false;
-      return profile['cnh_document_is_pdf'] == true ||
-          profile['has_cnh_back_document'] == true;
-    }
-
     if (companyId != null && companyId!.isNotEmpty) {
       try {
         final results = await Future.wait([
@@ -1486,8 +1490,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                   return;
                 }
                 if (activeStep == 2) {
-                  if (customerId == null ||
-                      !hasCompleteDocuments(selectedCustomerProfile)) {
+                  if (customerId == null) {
                     return;
                   }
                   setDialogState(() => activeStep = 3);
@@ -1506,10 +1509,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                   }
                   return;
                 }
-                if (!hasPeriod ||
-                    customerId == null ||
-                    !hasCompleteDocuments(selectedCustomerProfile) ||
-                    vehicleId == null) {
+                if (!hasPeriod || customerId == null || vehicleId == null) {
                   return;
                 }
                 try {
@@ -1617,12 +1617,22 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
     final email = TextEditingController();
     final phone = TextEditingController();
     final cnhNumber = TextEditingController();
+    final cnhValidUntil = TextEditingController();
     if (initialCustomer != null) {
       name.text = initialCustomer['name']?.toString() ?? '';
       cpf.text = initialCustomer['cpf']?.toString() ?? '';
       email.text = initialCustomer['email']?.toString() ?? '';
       phone.text = initialCustomer['phone']?.toString() ?? '';
       cnhNumber.text = initialCustomer['cnh_number']?.toString() ?? '';
+      final validUntil = initialCustomer['cnh_valid_until']?.toString();
+      if (validUntil != null && validUntil.isNotEmpty) {
+        cnhValidUntil.text = validUntil
+            .split('T')
+            .first
+            .split('-')
+            .reversed
+            .join('/');
+      }
     }
     PlatformFile? cnhFront;
     PlatformFile? cnhBack;
@@ -1707,6 +1717,38 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                           value == null || value.trim().length < 5
                           ? 'Informe o número da CNH'
                           : null,
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: cnhValidUntil,
+                      readOnly: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Validade da CNH',
+                        hintText: 'DD/MM/AAAA',
+                        suffixIcon: Icon(Icons.calendar_month_outlined),
+                      ),
+                      onTap: saving
+                          ? null
+                          : () async {
+                              final picked = await showDatePicker(
+                                context: context,
+                                firstDate: DateTime.now().subtract(
+                                  const Duration(days: 3650),
+                                ),
+                                lastDate: DateTime.now().add(
+                                  const Duration(days: 3650),
+                                ),
+                                initialDate: DateTime.now().add(
+                                  const Duration(days: 365),
+                                ),
+                              );
+                              if (picked != null) {
+                                setDialogState(() {
+                                  cnhValidUntil.text =
+                                      '${picked.day.toString().padLeft(2, '0')}/${picked.month.toString().padLeft(2, '0')}/${picked.year}';
+                                });
+                              }
+                            },
                     ),
                     const SizedBox(height: 12),
                     SegmentedButton<bool>(
@@ -1932,6 +1974,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                           fileName: cnhFront!.name,
                           bytes: cnhFront!.bytes!,
                           side: 'front',
+                          validUntil: _parseDate(cnhValidUntil.text),
                         );
                         if (!cnhAsPdf) {
                           await _service.uploadCustomerCnh(
@@ -1941,6 +1984,7 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                             fileName: cnhBack!.name,
                             bytes: cnhBack!.bytes!,
                             side: 'back',
+                            validUntil: _parseDate(cnhValidUntil.text),
                           );
                         }
                         final completedProfile = await _service.customerProfile(
@@ -2107,12 +2151,26 @@ class _RentalReservationsPageState extends State<RentalReservationsPage> {
                     ),
                     label: Text(hasBack ? 'Verso anexado' : 'Verso pendente'),
                   ),
+                Chip(
+                  avatar: Icon(
+                    profile['cnh_validation_status'] == 'expired'
+                        ? Icons.error_outline
+                        : profile['cnh_validation_status'] == 'valid'
+                        ? Icons.verified_outlined
+                        : Icons.help_outline,
+                  ),
+                  label: Text(switch (profile['cnh_validation_status']) {
+                    'expired' => 'CNH vencida',
+                    'valid' => 'Validade conferida',
+                    _ => 'Validade não informada',
+                  }),
+                ),
               ],
             ),
             if (!complete) ...[
               const SizedBox(height: 8),
               Text(
-                'Complete a CNH antes de criar a reserva. Isso evita uma falha somente ao final do atendimento.',
+                'A CNH pode ser anexada agora ou aproveitada do cadastro do cliente. A validade será conferida antes da retirada do veículo.',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: 4),
