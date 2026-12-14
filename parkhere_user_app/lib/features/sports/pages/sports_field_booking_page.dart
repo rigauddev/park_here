@@ -267,89 +267,106 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 8),
-            DropdownButtonFormField<int>(
-              initialValue: _slotSelected
-                  ? _start.hour * 60 + _start.minute
-                  : null,
-              decoration: const InputDecoration(
-                labelText: 'Hora de início',
-                prefixIcon: Icon(Icons.login),
-                helperText: 'Horários livres em intervalos de 30 minutos.',
-              ),
-              items: _startTimes().map((minutes) {
-                final start = DateTime(
-                  _day.year,
-                  _day.month,
-                  _day.day,
-                  minutes ~/ 60,
-                  minutes % 60,
-                );
-                final available = _rangeAvailable(
-                  start,
-                  start.add(const Duration(hours: 1)),
-                );
-                return DropdownMenuItem<int>(
-                  value: minutes,
-                  enabled: available,
-                  child: Text(
-                    '${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')}${available ? '' : ' · indisponível'}',
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              children: [
+                SizedBox(
+                  width: 260,
+                  child: DropdownButtonFormField<int>(
+                    initialValue: _slotSelected
+                        ? _start.hour * 60 + _start.minute
+                        : null,
+                    decoration: const InputDecoration(
+                      labelText: 'Hora de início',
+                      prefixIcon: Icon(Icons.login),
+                      helperText:
+                          'Horários livres em intervalos de 30 minutos.',
+                    ),
+                    items: _startTimes().map((minutes) {
+                      final start = DateTime(
+                        _day.year,
+                        _day.month,
+                        _day.day,
+                        minutes ~/ 60,
+                        minutes % 60,
+                      );
+                      final available = _rangeAvailable(
+                        start,
+                        start.add(const Duration(hours: 1)),
+                      );
+                      return DropdownMenuItem<int>(
+                        value: minutes,
+                        enabled: available,
+                        child: Text(
+                          '${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')}${available ? '' : ' · indisponível'}',
+                        ),
+                      );
+                    }).toList(),
+                    onChanged: (value) {
+                      if (value == null) return;
+                      final start = DateTime(
+                        _day.year,
+                        _day.month,
+                        _day.day,
+                        value ~/ 60,
+                        value % 60,
+                      );
+                      final end = start.add(const Duration(hours: 1));
+                      setState(() {
+                        _start = TimeOfDay(
+                          hour: start.hour,
+                          minute: start.minute,
+                        );
+                        _end = TimeOfDay(hour: end.hour, minute: end.minute);
+                        _slotSelected = true;
+                      });
+                    },
                   ),
-                );
-              }).toList(),
-              onChanged: (value) {
-                if (value == null) return;
-                final start = DateTime(
-                  _day.year,
-                  _day.month,
-                  _day.day,
-                  value ~/ 60,
-                  value % 60,
-                );
-                final end = start.add(const Duration(hours: 1));
-                setState(() {
-                  _start = TimeOfDay(hour: start.hour, minute: start.minute);
-                  _end = TimeOfDay(hour: end.hour, minute: end.minute);
-                  _slotSelected = true;
-                });
-              },
-            ),
-            if (_slotSelected) ...[
-              const SizedBox(height: 8),
-              DropdownButtonFormField<int>(
-                initialValue: _end.hour * 60 + _end.minute,
-                decoration: const InputDecoration(
-                  labelText: 'Horário de término',
-                  prefixIcon: Icon(Icons.logout),
-                  helperText: 'O acréscimo é feito em blocos de 30 minutos.',
                 ),
-                items: _endTimes().map((minutes) {
-                  final available = _rangeAvailable(
-                    _dateTime(_start),
-                    DateTime(
-                      _day.year,
-                      _day.month,
-                      _day.day,
-                      minutes ~/ 60,
-                      minutes % 60,
+                if (_slotSelected)
+                  SizedBox(
+                    width: 260,
+                    child: DropdownButtonFormField<int>(
+                      initialValue: _end.hour * 60 + _end.minute,
+                      decoration: const InputDecoration(
+                        labelText: 'Horário de término',
+                        prefixIcon: Icon(Icons.logout),
+                        helperText:
+                            'O acréscimo é feito em blocos de 30 minutos.',
+                      ),
+                      items: _endTimes().map((minutes) {
+                        final available = _rangeAvailable(
+                          _dateTime(_start),
+                          DateTime(
+                            _day.year,
+                            _day.month,
+                            _day.day,
+                            minutes ~/ 60,
+                            minutes % 60,
+                          ),
+                        );
+                        return DropdownMenuItem<int>(
+                          value: minutes,
+                          enabled: available,
+                          child: Text(
+                            '${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')}${available ? '' : ' · indisponível'}',
+                          ),
+                        );
+                      }).toList(),
+                      onChanged: (value) {
+                        if (value == null) return;
+                        setState(
+                          () => _end = TimeOfDay(
+                            hour: value ~/ 60,
+                            minute: value % 60,
+                          ),
+                        );
+                      },
                     ),
-                  );
-                  return DropdownMenuItem<int>(
-                    value: minutes,
-                    enabled: available,
-                    child: Text(
-                      '${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')}${available ? '' : ' · indisponível'}',
-                    ),
-                  );
-                }).toList(),
-                onChanged: (value) {
-                  if (value == null) return;
-                  setState(
-                    () =>
-                        _end = TimeOfDay(hour: value ~/ 60, minute: value % 60),
-                  );
-                },
-              ),
-            ],
+                  ),
+              ],
+            ),
           ],
         ),
       ),
