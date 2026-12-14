@@ -2677,3 +2677,9 @@ Cada item possui `name`, `description`, `pricing_mode` (`fixed` ou `hourly`) e
 duração em horas, soma itens por hora ou fixos, grava `extra_amount` e devolve
 `extras` no resumo. Os adicionais são sempre validados dentro da unidade para
 evitar inclusão de serviço de outro parceiro.
+
+O calendário diário possui referências separadas para web e mobile:
+`sports-partner-day-reservations.html` e
+`sports-partner-day-reservations-mobile.html`. No Flutter, telas estreitas
+devem trocar o mês por uma faixa semanal; filtros, solicitações e reservas
+continuam na mesma ordem, com “Nova reserva” em ação flutuante.
