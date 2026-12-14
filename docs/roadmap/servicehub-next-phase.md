@@ -184,6 +184,8 @@ O ciclo operacional reutiliza os estados comuns (`pre_reserved`, `confirmed`,
 - Leitura de QR Code na mesa integrada a atendimento em tempo real.
 - Chat cliente–parceiro.
 - Integração de maquininhas Android.
+- Ativação de contas com tokens persistidos de forma revogável, auditoria de
+  uso e limite de tentativas/reenvios por e-mail ou WhatsApp.
 - Reconhecimento de placa/face e automações de portaria.
 - Cobranças automáticas de multas e integrações externas.
 
