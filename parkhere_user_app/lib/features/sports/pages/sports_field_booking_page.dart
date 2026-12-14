@@ -54,7 +54,6 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
   late DateTime _day;
   late TimeOfDay _start;
   late TimeOfDay _end;
-  int _durationMinutes = 60;
   bool _loading = true;
   bool _saving = false;
   bool _slotSelected = false;
@@ -271,7 +270,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
             const SizedBox(height: 8),
             ...slots.map((hour) {
               final start = DateTime(_day.year, _day.month, _day.day, hour);
-              final end = start.add(Duration(minutes: _durationMinutes));
+              final end = start.add(const Duration(hours: 1));
               final busy = _busySlots.any((slot) {
                 if (slot['field_id'] != _selectedField) return false;
                 final from = DateTime.tryParse(
@@ -291,7 +290,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
                       : () => setState(() {
                           _start = TimeOfDay(hour: hour, minute: 0);
                           final calculated = start.add(
-                            Duration(minutes: _durationMinutes),
+                            const Duration(hours: 1),
                           );
                           _end = TimeOfDay(
                             hour: calculated.hour,
@@ -311,42 +310,68 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
                 ),
               );
             }),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<int>(
-              initialValue: _durationMinutes,
-              decoration: const InputDecoration(
-                labelText: 'Duração da reserva',
-                prefixIcon: Icon(Icons.timer_outlined),
-              ),
-              items: const [30, 60, 90, 120, 150, 180]
-                  .map(
-                    (minutes) => DropdownMenuItem<int>(
-                      value: minutes,
-                      child: Text(
-                        '${minutes ~/ 60}h${minutes % 60 == 0 ? '' : ' 30min'}',
-                      ),
+            if (_slotSelected) ...[
+              const SizedBox(height: 8),
+              DropdownButtonFormField<int>(
+                initialValue: _end.hour * 60 + _end.minute,
+                decoration: const InputDecoration(
+                  labelText: 'Horário de término',
+                  prefixIcon: Icon(Icons.logout),
+                  helperText: 'O acréscimo é feito em blocos de 30 minutos.',
+                ),
+                items: _endTimes().map((minutes) {
+                  final available = _rangeAvailable(
+                    _dateTime(_start),
+                    DateTime(
+                      _day.year,
+                      _day.month,
+                      _day.day,
+                      minutes ~/ 60,
+                      minutes % 60,
                     ),
-                  )
-                  .toList(),
-              onChanged: (value) {
-                if (value == null) return;
-                final calculated = _dateTime(
-                  _start,
-                ).add(Duration(minutes: value));
-                setState(() {
-                  _durationMinutes = value;
-                  _end = TimeOfDay(
-                    hour: calculated.hour,
-                    minute: calculated.minute,
                   );
-                  _slotSelected = true;
-                });
-              },
-            ),
+                  return DropdownMenuItem<int>(
+                    value: minutes,
+                    enabled: available,
+                    child: Text(
+                      '${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')}${available ? '' : ' · indisponível'}',
+                    ),
+                  );
+                }).toList(),
+                onChanged: (value) {
+                  if (value == null) return;
+                  setState(
+                    () =>
+                        _end = TimeOfDay(hour: value ~/ 60, minute: value % 60),
+                  );
+                },
+              ),
+            ],
           ],
         ),
       ),
     );
+  }
+
+  List<int> _endTimes() {
+    final start = _start.hour * 60 + _start.minute;
+    return List.generate(
+      23,
+      (index) => start + 60 + index * 30,
+    ).where((minutes) => minutes < 24 * 60).toList();
+  }
+
+  bool _rangeAvailable(DateTime start, DateTime end) {
+    if (end <= start) return false;
+    return !_busySlots.any((slot) {
+      if (slot['field_id'] != _selectedField) return false;
+      final from = DateTime.tryParse('${slot['starts_at']}')?.toLocal();
+      final to = DateTime.tryParse('${slot['ends_at']}')?.toLocal();
+      return from != null &&
+          to != null &&
+          start.isBefore(to) &&
+          end.isAfter(from);
+    });
   }
 
   Widget _summaryPanel(Map<String, dynamic> field, double price) {
