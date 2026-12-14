@@ -189,6 +189,7 @@ async def list_system_users(db: AsyncSession = Depends(get_db), current_user: Us
         'id': user.id, 'name': user.name, 'email': user.email,
         'role': user.role.value, 'permissions': json.loads(user.permissions or '[]'),
         'is_active': user.is_active, 'email_verified': user.email_verified,
+        'must_change_password': bool(user.must_change_password),
     } for user in users]
 
 
@@ -1090,6 +1091,41 @@ async def set_admin_user_status(user_id: str, data: UserActiveRequest, db: Async
             {'name': user.name, 'reason': user.deactivation_reason or ''},
         )
     return {'id': user.id, 'is_active': user.is_active}
+
+
+@router.post('/users/{user_id}/resend-activation')
+async def resend_admin_activation(
+    user_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Regenerate a first-access link from the platform admin console.
+
+    The token is intentionally not persisted or returned by user-list
+    endpoints. It is returned only for this explicit, audited admin action so
+    homologation staff can copy it to the approved WhatsApp channel.
+    """
+    _ensure_admin(current_user)
+    user = await db.scalar(select(User).where(User.id == user_id, User.deleted_at.is_(None)))
+    if user is None:
+        raise HTTPException(status_code=404, detail='Usuário não encontrado')
+    if not user.email:
+        raise HTTPException(status_code=422, detail='O usuário precisa de e-mail para ativação')
+    if not user.is_active:
+        raise HTTPException(status_code=409, detail='Ative o usuário antes de recriar o link')
+    if not user.must_change_password:
+        raise HTTPException(status_code=409, detail='Este usuário não possui ativação pendente')
+    activation_token = create_first_access_token(user.id)
+    activation_url = f"{settings.PUBLIC_APP_URL.rstrip('/')}?activate_token={quote(activation_token, safe='')}"
+    delivered = EmailService.send_email(
+        user.email,
+        'Novo link de ativação do ServiceHub',
+        f'<p>Olá, {html.escape(user.name)}.</p><p>Use este link para definir sua senha: '
+        f'<a href="{html.escape(activation_url, quote=True)}">Ativar acesso</a></p>',
+    )
+    _audit(db, current_user, 'user.activation_link.regenerated', 'user', user.id, user.tenant_id, {'email_sent': bool(delivered)})
+    await db.commit()
+    return {'id': user.id, 'activation_url': activation_url, 'email_sent': bool(delivered), 'expires_in_hours': 48}
 
 
 @router.patch('/partners/{tenant_id}/status')

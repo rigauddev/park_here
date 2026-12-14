@@ -1,6 +1,5 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
@@ -3056,8 +3055,20 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
             isThreeLine: true,
             trailing: PopupMenuButton<String>(
               tooltip: 'Gerenciar acesso',
-              onSelected: (value) => _setUserActive(user, value == 'activate'),
+              onSelected: (value) {
+                if (value == 'resend') {
+                  _resendActivationLink(user);
+                } else {
+                  _setUserActive(user, value == 'activate');
+                }
+              },
               itemBuilder: (_) => [
+                if (user['must_change_password'] == true &&
+                    user['is_active'] == true)
+                  const PopupMenuItem(
+                    value: 'resend',
+                    child: Text('Recriar link de ativação'),
+                  ),
                 PopupMenuItem(
                   value: user['is_active'] == true ? 'deactivate' : 'activate',
                   child: Text(
@@ -3738,6 +3749,30 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
         'Taxa individual salva; ela substitui a taxa padrão para este parceiro.',
         isError: false,
       );
+    }
+  }
+
+  Future<void> _resendActivationLink(Map<String, dynamic> user) async {
+    try {
+      final token = ref.read(authProvider).accessToken;
+      final result = await _api.postAuthorized(
+        '/admin/platform-fees/users/${user['id']}/resend-activation',
+        const {},
+        token!,
+      );
+      if (!mounted) return;
+      final link = '${result['activation_url'] ?? ''}';
+      await Clipboard.setData(ClipboardData(text: link));
+      if (!mounted) return;
+      ApiFeedback.show(
+        context,
+        result['email_sent'] == true
+            ? 'Novo link enviado por e-mail e copiado para a área de transferência.'
+            : 'Novo link criado e copiado para a área de transferência.',
+        isError: false,
+      );
+    } catch (error) {
+      if (mounted) ApiFeedback.show(context, error.toString());
     }
   }
 

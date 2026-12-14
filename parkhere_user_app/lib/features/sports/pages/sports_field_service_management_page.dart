@@ -23,6 +23,7 @@ class _SportsFieldServiceManagementPageState
     extends State<SportsFieldServiceManagementPage> {
   final _api = ApiService();
   List<Map<String, dynamic>> _fields = [];
+  List<Map<String, dynamic>> _extras = [];
   bool _loading = true;
   bool _allowSplit = true;
   String _approval = 'recurring';
@@ -47,6 +48,10 @@ class _SportsFieldServiceManagementPageState
         '/sports/units/${widget.unitId}/fields',
         token,
       );
+      final extras = await _api.getAuthorized(
+        '/sports/units/${widget.unitId}/extras',
+        token,
+      );
       Map<String, dynamic>? settings;
       try {
         settings = await _api.getMapAuthorized(
@@ -57,6 +62,7 @@ class _SportsFieldServiceManagementPageState
       if (!mounted) return;
       setState(() {
         _fields = fields.whereType<Map<String, dynamic>>().toList();
+        _extras = extras.whereType<Map<String, dynamic>>().toList();
         _approval = '${settings?['approval_mode'] ?? _approval}';
         _allowSplit = settings?['allow_split_payment'] as bool? ?? _allowSplit;
         _loading = false;
@@ -68,6 +74,114 @@ class _SportsFieldServiceManagementPageState
         context,
       ).showSnackBar(SnackBar(content: Text('$error')));
     }
+  }
+
+  Future<void> _editExtra([Map<String, dynamic>? current]) async {
+    final name = TextEditingController(text: '${current?['name'] ?? ''}');
+    final description = TextEditingController(
+      text: '${current?['description'] ?? ''}',
+    );
+    final price = TextEditingController(text: '${current?['price'] ?? 0}');
+    var mode = '${current?['pricing_mode'] ?? 'fixed'}';
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialog) => AlertDialog(
+          title: Text(
+            current == null
+                ? 'Novo serviço opcional'
+                : 'Editar serviço opcional',
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: name,
+                  decoration: const InputDecoration(labelText: 'Nome *'),
+                ),
+                TextField(
+                  controller: description,
+                  decoration: const InputDecoration(labelText: 'Descrição'),
+                ),
+                DropdownButtonFormField<String>(
+                  initialValue: mode,
+                  decoration: const InputDecoration(labelText: 'Cobrança'),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'fixed',
+                      child: Text('Valor fixo por reserva'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'hourly',
+                      child: Text('Valor por hora'),
+                    ),
+                  ],
+                  onChanged: (v) => setDialog(() => mode = v ?? mode),
+                ),
+                TextField(
+                  controller: price,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(labelText: 'Valor'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                if (name.text.trim().length < 2) return;
+                final payload = {
+                  'name': name.text.trim(),
+                  'description': description.text.trim().isEmpty
+                      ? null
+                      : description.text.trim(),
+                  'pricing_mode': mode,
+                  'price':
+                      double.tryParse(price.text.replaceAll(',', '.')) ?? 0,
+                  'is_active': true,
+                };
+                try {
+                  final token = await _token();
+                  if (current == null) {
+                    await _api.postAuthorized(
+                      '/sports/units/${widget.unitId}/extras',
+                      payload,
+                      token,
+                    );
+                  } else {
+                    await _api.putAuthorized(
+                      '/sports/units/${widget.unitId}/extras/${current['id']}',
+                      payload,
+                      token,
+                    );
+                  }
+                  if (dialogContext.mounted) Navigator.pop(dialogContext, true);
+                } catch (error) {
+                  if (dialogContext.mounted)
+                    Navigator.pop(dialogContext, false);
+                  if (mounted)
+                    ScaffoldMessenger.of(
+                      context,
+                    ).showSnackBar(SnackBar(content: Text('$error')));
+                }
+              },
+              child: const Text('Salvar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    name.dispose();
+    description.dispose();
+    price.dispose();
+    if (saved == true) _load();
   }
 
   Future<void> _saveSettings() async {
@@ -327,6 +441,47 @@ class _SportsFieldServiceManagementPageState
                       ),
                       trailing: IconButton(
                         onPressed: () => _edit(field),
+                        icon: const Icon(Icons.edit_outlined),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 24),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Serviços opcionais',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    FilledButton.icon(
+                      onPressed: () => _editExtra(),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Adicionar'),
+                    ),
+                  ],
+                ),
+                const Text(
+                  'Itens como área gourmet e churrasqueira podem ser adicionados à reserva e cobrados por hora ou por valor fixo.',
+                ),
+                const SizedBox(height: 8),
+                if (_extras.isEmpty)
+                  const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text('Nenhum serviço opcional cadastrado.'),
+                    ),
+                  ),
+                ..._extras.map(
+                  (extra) => Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.add_business),
+                      title: Text('${extra['name']}'),
+                      subtitle: Text(
+                        '${extra['pricing_mode'] == 'hourly' ? 'Por hora' : 'Valor fixo'} · R\$ ${extra['price']}',
+                      ),
+                      trailing: IconButton(
+                        onPressed: () => _editExtra(extra),
                         icon: const Icon(Icons.edit_outlined),
                       ),
                     ),

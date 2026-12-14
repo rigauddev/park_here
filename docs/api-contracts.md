@@ -790,6 +790,11 @@ O cliente também precisa cancelar antes de `hold_expires_at`; vencida, a pré-r
 
 `PATCH /admin/platform-fees/users/{user_id}/status` desativa ou reativa usuários de cliente e parceiro. Desativar exige motivo, define `is_active=false` e `deleted_at`; reativar limpa a data lógica. Autenticação e listagens operacionais omitem usuários com `deleted_at` preenchido. O painel administrativo mantém o registro visível para auditoria e eventual reativação; suas relações continuam no banco para preservar histórico.
 
+`POST /admin/platform-fees/users/{user_id}/resend-activation` recria, somente
+para administradores, o link de primeiro acesso válido por 48 horas. Exige
+usuário ativo com troca de senha pendente, envia e-mail quando habilitado e
+retorna o link apenas nesta ação explícita para cópia no WhatsApp.
+
 O cliente também precisa cancelar antes de `hold_expires_at`; vencida, a pré-reserva já é encerrada pela API. O app oculta o botão depois do prazo e sempre depende da revalidação do endpoint. Consulte [Ciclo de vida da reserva](reservation-lifecycle.md) para a matriz de estados e permissões.
 
 ## Pagamento De Reserva E Excedente
@@ -2662,3 +2667,13 @@ do afiliado com o módulo e o backend grava `affiliate_link_id` e o código
 efetivo na reserva. Assim a indicação continua atribuída mesmo quando o código
 foi esquecido. O código digitado continua disponível para links compartilhados
 fora da plataforma; nunca é aceito sem validação do vínculo aprovado.
+
+### Serviços opcionais de campos e quadras
+
+`GET /sports/units/{unit_id}/extras/public` retorna os adicionais ativos para a
+página pública. A gestão usa `GET/POST/PUT/DELETE /sports/units/{unit_id}/extras`.
+Cada item possui `name`, `description`, `pricing_mode` (`fixed` ou `hourly`) e
+`price`. A criação de reserva aceita `extra_service_ids`; o servidor calcula a
+duração em horas, soma itens por hora ou fixos, grava `extra_amount` e devolve
+`extras` no resumo. Os adicionais são sempre validados dentro da unidade para
+evitar inclusão de serviço de outro parceiro.

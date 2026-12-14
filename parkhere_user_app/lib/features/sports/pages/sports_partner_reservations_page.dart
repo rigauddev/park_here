@@ -30,6 +30,7 @@ class _SportsPartnerReservationsPageState
   bool _loading = true;
   List<Map<String, dynamic>> _fields = const [];
   List<Map<String, dynamic>> _reservations = const [];
+  final Map<String, List<Map<String, dynamic>>> _reservationsByDay = {};
   String? _fieldFilter;
 
   Future<String> _token() async {
@@ -66,6 +67,7 @@ class _SportsPartnerReservationsPageState
       setState(() {
         _fields = fields.whereType<Map<String, dynamic>>().toList();
         _reservations = reservations.whereType<Map<String, dynamic>>().toList();
+        _reservationsByDay[_dateKey(_day)] = _reservations;
         _loading = false;
         if (_fieldFilter != null &&
             !_fields.any((field) => field['id'] == _fieldFilter)) {
@@ -293,14 +295,17 @@ class _SportsPartnerReservationsPageState
                     date.year == _day.year &&
                     date.month == _day.month &&
                     date.day == _day.day;
-                final count = _reservations.where((row) {
-                  final starts = DateTime.tryParse(
-                    '${row['starts_at']}',
-                  )?.toLocal();
-                  return starts?.year == date.year &&
-                      starts?.month == date.month &&
-                      starts?.day == date.day;
-                }).length;
+                final count = _reservationsByDay.values
+                    .expand((rows) => rows)
+                    .where((row) {
+                      final starts = DateTime.tryParse(
+                        '${row['starts_at']}',
+                      )?.toLocal();
+                      return starts?.year == date.year &&
+                          starts?.month == date.month &&
+                          starts?.day == date.day;
+                    })
+                    .length;
                 return InkWell(
                   borderRadius: BorderRadius.circular(10),
                   onTap: () async {
@@ -351,9 +356,11 @@ class _SportsPartnerReservationsPageState
     final pending = _reservations
         .where((row) {
           final status = '${row['status'] ?? ''}';
-          return status == 'pending' ||
-              status == 'awaiting_payment' ||
-              row['payment_status'] != 'paid';
+          // Non-recurring reservations are not approval requests. Payment
+          // remains visible in the day list, but only recurring bookings need
+          // partner acceptance.
+          return (status == 'pending' || status == 'awaiting_payment') &&
+              row['recurrence_group_id'] != null;
         })
         .take(4)
         .toList();

@@ -48,6 +48,8 @@ class SportsFieldBookingPage extends StatefulWidget {
 class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
   final _api = ApiService();
   List<Map<String, dynamic>> _fields = [];
+  List<Map<String, dynamic>> _extras = [];
+  final Set<String> _selectedExtras = <String>{};
   String? _selectedField;
   late DateTime _day;
   late TimeOfDay _start;
@@ -306,50 +308,87 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
     );
   }
 
-  Widget _summaryPanel(Map<String, dynamic> field, double price) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Resumo', style: Theme.of(context).textTheme.titleLarge),
-          const Divider(height: 24),
-          _summaryRow('Quadra', '${field['name'] ?? 'Campo'}'),
-          _summaryRow(
-            'Data',
-            '${_day.day.toString().padLeft(2, '0')}/${_day.month.toString().padLeft(2, '0')}/${_day.year}',
-          ),
-          _summaryRow(
-            'Horário',
-            '${_start.format(context)} – ${_end.format(context)}',
-          ),
-          _summaryRow(
-            'Valor',
-            'R\$ ${price.toStringAsFixed(2).replaceAll('.', ',')}',
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: _saving
-                  ? null
-                  : () async {
-                      if (!_slotSelected) {
-                        _message(
-                          'Selecione um horário disponível para continuar.',
-                        );
-                        return;
-                      }
-                      setState(() => _activeStep = 2);
-                      if (await _showParticipantStep()) await _reserve();
-                    },
-              child: const Text('Continuar'),
+  Widget _summaryPanel(Map<String, dynamic> field, double price) {
+    final hours =
+        (_end.hour * 60 + _end.minute - _start.hour * 60 - _start.minute) / 60;
+    final extraTotal = _extras
+        .where((e) => _selectedExtras.contains('${e['id']}'))
+        .fold<double>(
+          0,
+          (sum, e) =>
+              sum +
+              (((e['price'] as num?)?.toDouble() ?? 0) *
+                  (e['pricing_mode'] == 'hourly' ? hours : 1)),
+        );
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Resumo', style: Theme.of(context).textTheme.titleLarge),
+            const Divider(height: 24),
+            _summaryRow('Quadra', '${field['name'] ?? 'Campo'}'),
+            _summaryRow(
+              'Data',
+              '${_day.day.toString().padLeft(2, '0')}/${_day.month.toString().padLeft(2, '0')}/${_day.year}',
             ),
-          ),
-        ],
+            _summaryRow(
+              'Horário',
+              '${_start.format(context)} – ${_end.format(context)}',
+            ),
+            _summaryRow(
+              'Valor',
+              'R\$ ${(price * hours + extraTotal).toStringAsFixed(2).replaceAll('.', ',')}',
+            ),
+            if (_extras.isNotEmpty) ...[
+              const Divider(height: 24),
+              const Text(
+                'Serviços opcionais',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              ..._extras.map(
+                (extra) => CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _selectedExtras.contains('${extra['id']}'),
+                  onChanged: (value) => setState(() {
+                    if (value == true) {
+                      _selectedExtras.add('${extra['id']}');
+                    } else {
+                      _selectedExtras.remove('${extra['id']}');
+                    }
+                  }),
+                  title: Text('${extra['name']}'),
+                  subtitle: Text(
+                    '${extra['pricing_mode'] == 'hourly' ? 'Por hora' : 'Valor fixo'} · R\$ ${extra['price']}',
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: _saving
+                    ? null
+                    : () async {
+                        if (!_slotSelected) {
+                          _message(
+                            'Selecione um horário disponível para continuar.',
+                          );
+                          return;
+                        }
+                        setState(() => _activeStep = 2);
+                        if (await _showParticipantStep()) await _reserve();
+                      },
+                child: const Text('Continuar'),
+              ),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _summaryRow(String label, String value) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 6),
@@ -489,10 +528,16 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
       final result = await _api.getMap(
         '/sports/units/${widget.unitId}/fields/public',
       );
+      final extras = await _api.getMap(
+        '/sports/units/${widget.unitId}/extras/public',
+      );
       if (!mounted) return;
       final data = result['fields'];
       setState(() {
         _fields = (data as List? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .toList();
+        _extras = (extras['items'] as List? ?? const [])
             .whereType<Map<String, dynamic>>()
             .toList();
         _selectedField =
@@ -593,6 +638,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
         'field_id': _selectedField,
         'starts_at': start.toUtc().toIso8601String(),
         'ends_at': end.toUtc().toIso8601String(),
+        'extra_service_ids': _selectedExtras.toList(),
       }, token);
       if (!mounted) return;
       final reservationId = created['id']?.toString();

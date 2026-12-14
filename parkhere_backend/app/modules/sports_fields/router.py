@@ -11,7 +11,8 @@ from app.core.dependencies import get_current_user
 from app.modules.parkings.models import Parking
 from app.modules.users.models.user_model import User
 from app.modules.users.models.user_model_role_enum import UserRoleEnum
-from .models import SportsField, SportsFieldReservation, SportsFieldReview, SportsReservationParticipant, SportsTeamAssignment, SportsSkillRating
+from .models import SportsField, SportsFieldReservation, SportsFieldReview, SportsReservationParticipant, SportsTeamAssignment, SportsSkillRating, SportsExtraService
+import json
 from app.modules.users.customer_onboarding_service import CustomerOnboardingService
 
 router = APIRouter(prefix="/sports", tags=["Sports fields"])
@@ -37,6 +38,15 @@ class SportsReservationInput(BaseModel):
     starts_at: datetime
     ends_at: datetime
     notes: str | None = Field(default=None, max_length=1000)
+    extra_service_ids: list[str] = Field(default_factory=list, max_length=20)
+
+
+class SportsExtraServiceInput(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    description: str | None = Field(default=None, max_length=1000)
+    pricing_mode: str = Field(default="fixed", pattern="^(fixed|hourly)$")
+    price: float = Field(default=0, ge=0)
+    is_active: bool = True
 
     @field_validator("ends_at")
     @classmethod
@@ -131,6 +141,8 @@ def _reservation_payload(row: SportsFieldReservation, review: SportsFieldReview 
         "payment_status": row.payment_status,
         "payment_method": row.payment_method,
         "total_amount": row.total_amount,
+        "extra_amount": row.extra_amount,
+        "extras": json.loads(row.extras or "[]"),
         "checked_in_at": row.checked_in_at.isoformat() if row.checked_in_at else None,
         "checked_out_at": row.checked_out_at.isoformat() if row.checked_out_at else None,
         "recurrence_group_id": row.recurrence_group_id,
@@ -174,6 +186,51 @@ async def list_fields(unit_id: str, db: AsyncSession = Depends(get_db), current_
     unit = await _unit(db, unit_id, current_user)
     rows = await db.scalars(select(SportsField).where(SportsField.parking_id == unit.id).order_by(SportsField.name))
     return [_payload(row) for row in rows.all()]
+
+
+def _extra_payload(row: SportsExtraService) -> dict:
+    return {"id": row.id, "name": row.name, "description": row.description, "pricing_mode": row.pricing_mode, "price": row.price, "is_active": row.is_active}
+
+
+@router.get("/units/{unit_id}/extras")
+async def list_extras(unit_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    _partner(current_user)
+    unit = await _unit(db, unit_id, current_user)
+    rows = await db.scalars(select(SportsExtraService).where(SportsExtraService.parking_id == unit.id, SportsExtraService.deleted_at.is_(None)).order_by(SportsExtraService.name))
+    return {"items": [_extra_payload(row) for row in rows.all()]}
+
+
+@router.get("/units/{unit_id}/extras/public")
+async def public_extras(unit_id: str, db: AsyncSession = Depends(get_db)):
+    unit = await _unit(db, unit_id)
+    rows = await db.scalars(select(SportsExtraService).where(SportsExtraService.parking_id == unit.id, SportsExtraService.is_active.is_(True), SportsExtraService.deleted_at.is_(None)).order_by(SportsExtraService.name))
+    return {"items": [_extra_payload(row) for row in rows.all()]}
+
+
+@router.post("/units/{unit_id}/extras", status_code=201)
+async def create_extra(unit_id: str, data: SportsExtraServiceInput, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    _partner(current_user)
+    unit = await _unit(db, unit_id, current_user)
+    row = SportsExtraService(tenant_id=unit.tenant_id, parking_id=unit.id, **data.model_dump())
+    db.add(row); await db.commit(); await db.refresh(row)
+    return _extra_payload(row)
+
+
+@router.put("/units/{unit_id}/extras/{extra_id}")
+async def update_extra(unit_id: str, extra_id: str, data: SportsExtraServiceInput, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    _partner(current_user); unit = await _unit(db, unit_id, current_user)
+    row = await db.scalar(select(SportsExtraService).where(SportsExtraService.id == extra_id, SportsExtraService.parking_id == unit.id, SportsExtraService.deleted_at.is_(None)))
+    if row is None: raise HTTPException(status_code=404, detail="Serviço extra não encontrado")
+    for key, value in data.model_dump().items(): setattr(row, key, value)
+    await db.commit(); await db.refresh(row); return _extra_payload(row)
+
+
+@router.delete("/units/{unit_id}/extras/{extra_id}")
+async def delete_extra(unit_id: str, extra_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    _partner(current_user); unit = await _unit(db, unit_id, current_user)
+    row = await db.scalar(select(SportsExtraService).where(SportsExtraService.id == extra_id, SportsExtraService.parking_id == unit.id, SportsExtraService.deleted_at.is_(None)))
+    if row is None: raise HTTPException(status_code=404, detail="Serviço extra não encontrado")
+    row.is_active = False; await db.commit(); return {"id": extra_id, "is_active": False}
 
 
 @router.get("/units/{unit_id}/settings")
@@ -305,6 +362,18 @@ async def create_reservation(data: SportsReservationInput, db: AsyncSession = De
     if conflict is not None:
         raise HTTPException(status_code=409, detail="Horário já reservado")
     hours = (data.ends_at - data.starts_at).total_seconds() / 3600
+    selected_extras = []
+    if data.extra_service_ids:
+        selected_extras = (await db.scalars(select(SportsExtraService).where(
+            SportsExtraService.id.in_(data.extra_service_ids),
+            SportsExtraService.parking_id == field.parking_id,
+            SportsExtraService.is_active.is_(True),
+            SportsExtraService.deleted_at.is_(None),
+        ))).all()
+        if len(selected_extras) != len(set(data.extra_service_ids)):
+            raise HTTPException(status_code=422, detail="Um dos serviços opcionais não está disponível")
+    extra_amount = round(sum((extra.price * hours) if extra.pricing_mode == "hourly" else extra.price for extra in selected_extras), 2)
+    total_amount = round(field.price_per_hour * hours + extra_amount, 2)
     row = SportsFieldReservation(
         tenant_id=field.tenant_id,
         parking_id=field.parking_id,
@@ -315,7 +384,9 @@ async def create_reservation(data: SportsReservationInput, db: AsyncSession = De
         ends_at=data.ends_at,
         status="pending",
         payment_status="pending",
-        total_amount=round(field.price_per_hour * hours, 2),
+        total_amount=total_amount,
+        extra_amount=extra_amount,
+        extras=json.dumps([_extra_payload(extra) for extra in selected_extras], ensure_ascii=False),
         notes=data.notes,
     )
     db.add(row)
@@ -329,7 +400,7 @@ async def create_reservation(data: SportsReservationInput, db: AsyncSession = De
             payment_amount=row.total_amount,
         ))
         await db.commit()
-    return {"id": row.id, "field_id": row.field_id, "starts_at": row.starts_at.isoformat(), "ends_at": row.ends_at.isoformat(), "status": row.status, "payment_status": row.payment_status, "payment_method": row.payment_method, "total_amount": row.total_amount}
+    return {"id": row.id, "field_id": row.field_id, "starts_at": row.starts_at.isoformat(), "ends_at": row.ends_at.isoformat(), "status": row.status, "payment_status": row.payment_status, "payment_method": row.payment_method, "total_amount": row.total_amount, "extra_amount": row.extra_amount, "extras": json.loads(row.extras or "[]")}
 
 
 @router.get("/reservations/{reservation_id}/participants")

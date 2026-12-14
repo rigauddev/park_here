@@ -31,6 +31,8 @@ class SportsFieldReservation(BaseModel):
     payment_status = Column(String(20), nullable=False, default="pending")
     payment_method = Column(String(30), nullable=True)
     total_amount = Column(Float, nullable=False, default=0)
+    extra_amount = Column(Float, nullable=False, default=0)
+    extras = Column(Text, nullable=True)
     notes = Column(Text, nullable=True)
     checked_in_at = Column(DateTime(timezone=True), nullable=True)
     checked_out_at = Column(DateTime(timezone=True), nullable=True)
@@ -38,6 +40,19 @@ class SportsFieldReservation(BaseModel):
     checked_out_by_id = Column(String(36), ForeignKey("users.id"), nullable=True)
     recurrence_group_id = Column(String(36), nullable=True, index=True)
     recurrence_until = Column(DateTime(timezone=True), nullable=True)
+
+
+class SportsExtraService(BaseModel):
+    """Optional services sold together with a field booking (e.g. barbecue)."""
+    __tablename__ = "sports_extra_services"
+
+    tenant_id = Column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    parking_id = Column(String(36), ForeignKey("parkings.id"), nullable=False, index=True)
+    name = Column(String(120), nullable=False)
+    description = Column(Text, nullable=True)
+    pricing_mode = Column(String(20), nullable=False, default="fixed")
+    price = Column(Float, nullable=False, default=0)
+    is_active = Column(Boolean, nullable=False, default=True)
 
 
 class SportsFieldReview(BaseModel):
