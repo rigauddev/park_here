@@ -2694,7 +2694,8 @@ continuam na mesma ordem, com “Nova reserva” em ação flutuante.
 
 - O titular (cliente autenticado ou participante titular de uma reserva criada
   pela equipe) pode adicionar participantes enquanto a reserva estiver ativa;
-  reservas `completed` ou `cancelled` retornam `409` e não aceitam alterações.
+  depois do horário de início, ou quando a reserva estiver `completed` ou
+  `cancelled`, a API retorna `409` e permite apenas consulta/avaliação.
 - O endpoint de participantes pode ser consultado pelo titular ou por qualquer
   participante da própria reserva. A equipe do parceiro mantém acesso à unidade.
 - O check-in do titular é registrado manualmente no dia; o check-in dos demais
@@ -2704,3 +2705,13 @@ continuam na mesma ordem, com “Nova reserva” em ação flutuante.
 - Após registrar o pagamento, o Flutter recarrega participantes e o resumo da
   reserva exibindo o novo status; o indicador de carregamento permanece visível
   durante a consulta para evitar uma tela aparentemente desatualizada.
+
+### Central de reservas do cliente
+
+`GET /reservations/central` reúne as reservas do cliente em todos os módulos.
+Além do titular, reservas esportivas em que o cliente é participante e reservas
+turísticas cujo CPF consta na lista de passageiros também aparecem. Cada item
+retorna um número curto (`EST-`, `LOC-`, `ESP-` ou o número turístico existente)
+para apresentação; o UUID continua restrito ao uso técnico. A tela Flutter
+encaminha reservas de locação para a lista/detalhes da locadora e reservas
+esportivas para seus detalhes próprios.

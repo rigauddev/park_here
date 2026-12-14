@@ -251,6 +251,11 @@ class _SportsReservationDetailsPageState
   @override
   Widget build(BuildContext context) {
     final id = '${widget.reservation['id'] ?? ''}';
+    final displayNumber =
+        widget.reservation['reservation_number']?.toString() ??
+        (id.isEmpty
+            ? 'Reserva'
+            : 'RES-${id.substring(0, id.length > 8 ? 8 : id.length).toUpperCase()}');
     final status = '${widget.reservation['status'] ?? 'pending'}';
     final paid = widget.reservation['payment_status'] == 'paid';
     return Scaffold(
@@ -261,7 +266,7 @@ class _SportsReservationDetailsPageState
           Card(
             child: ListTile(
               leading: const Icon(Icons.confirmation_number_outlined),
-              title: Text(id),
+              title: Text(displayNumber),
               subtitle: Text('Status: $status'),
             ),
           ),

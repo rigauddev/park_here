@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../sports/pages/sports_reservation_details_page.dart';
+import '../../rental/pages/rental_reservations_page.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/services/api_service.dart';
@@ -967,6 +968,12 @@ class _CentralReservationCard extends StatelessWidget {
     final partner = item['partner_name']?.toString() ?? 'Parceiro';
     final date = item['starts_at']?.toString() ?? '—';
     final amount = (item['amount'] as num?)?.toDouble() ?? 0;
+    final rawId = item['id']?.toString() ?? '';
+    final number =
+        item['reservation_number']?.toString() ??
+        (rawId.isEmpty
+            ? 'Reserva'
+            : 'RES-${rawId.substring(0, rawId.length > 8 ? 8 : rawId.length).toUpperCase()}');
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
@@ -986,6 +993,14 @@ class _CentralReservationCard extends StatelessWidget {
                   ),
                 ),
               )
+            : item['service_type'] == 'vehicle_rental'
+            ? () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => RentalReservationsPage(
+                    companyId: item['company_id']?.toString(),
+                  ),
+                ),
+              )
             : null,
         leading: CircleAvatar(
           backgroundColor: AppTheme.softCyan,
@@ -1001,7 +1016,7 @@ class _CentralReservationCard extends StatelessWidget {
           ),
         ),
         title: Text(
-          name == null || name.isEmpty ? service : '$service · $name',
+          '$number · ${name == null || name.isEmpty ? service : '$service · $name'}',
         ),
         subtitle: Text('$partner\n$date · R\$ ${amount.toStringAsFixed(2)}'),
         isThreeLine: true,

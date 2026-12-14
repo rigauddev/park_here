@@ -133,6 +133,7 @@ def _payload(field: SportsField) -> dict:
 def _reservation_payload(row: SportsFieldReservation, review: SportsFieldReview | None = None) -> dict:
     return {
         "id": row.id,
+        "reservation_number": f"ESP-{row.id[:8].upper()}",
         "field_id": row.field_id,
         "starts_at": row.starts_at.isoformat(),
         "ends_at": row.ends_at.isoformat(),
@@ -471,7 +472,7 @@ async def create_reservation(data: SportsReservationInput, db: AsyncSession = De
             payment_amount=row.total_amount,
         ))
         await db.commit()
-    return {"id": row.id, "field_id": row.field_id, "starts_at": row.starts_at.isoformat(), "ends_at": row.ends_at.isoformat(), "status": row.status, "payment_status": row.payment_status, "payment_method": row.payment_method, "total_amount": row.total_amount, "extra_amount": row.extra_amount, "extras": json.loads(row.extras or "[]")}
+    return {"id": row.id, "reservation_number": f"ESP-{row.id[:8].upper()}", "field_id": row.field_id, "starts_at": row.starts_at.isoformat(), "ends_at": row.ends_at.isoformat(), "status": row.status, "payment_status": row.payment_status, "payment_method": row.payment_method, "total_amount": row.total_amount, "extra_amount": row.extra_amount, "extras": json.loads(row.extras or "[]")}
 
 
 @router.get("/reservations/{reservation_id}/participants")
@@ -502,6 +503,11 @@ async def add_participant(reservation_id: str, data: SportsParticipantInput, db:
         raise HTTPException(status_code=404, detail="Reserva não encontrada")
     if row.status in {"completed", "cancelled"}:
         raise HTTPException(status_code=409, detail="Não é possível adicionar participantes após a reserva ser finalizada")
+    starts_at = row.starts_at
+    if starts_at.tzinfo is None:
+        starts_at = starts_at.replace(tzinfo=timezone.utc)
+    if datetime.now(timezone.utc) >= starts_at:
+        raise HTTPException(status_code=409, detail="Não é possível alterar participantes após o início da reserva")
     titular_participant = await db.scalar(select(SportsReservationParticipant.id).where(
         SportsReservationParticipant.reservation_id == reservation_id,
         SportsReservationParticipant.user_id == current_user.id,

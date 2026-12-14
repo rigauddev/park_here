@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,8 +21,8 @@ from app.modules.users.models.user_model import User
 from app.modules.rentals.models.rental_reservation import RentalReservation
 from app.modules.rentals.models.vehicle import RentalVehicle
 from app.modules.rentals.models.rental_company import RentalCompany
-from app.modules.sports_fields.models import SportsFieldReservation, SportsField
-from app.modules.tourism.models import TourismReservation, TourismOffer, TourismUnit
+from app.modules.sports_fields.models import SportsFieldReservation, SportsField, SportsReservationParticipant
+from app.modules.tourism.models import TourismReservation, TourismOffer, TourismUnit, TourismReservationParticipant
 
 router = APIRouter(prefix="/reservations", tags=["Reservations"])
 PHOTO_ROOT = Path('/app/storage/inspection')
@@ -48,7 +48,7 @@ async def central_reservations(
             select(Reservation, Parking.name).join(Parking, Parking.id == Reservation.parking_id)
             .where(Reservation.user_id == current_user.id)
         )
-        rows.extend({"id": r.id, "service_type": "parking", "partner_name": name,
+        rows.extend({"id": r.id, "reservation_number": f"EST-{r.id[:8].upper()}", "service_type": "parking", "partner_name": name,
                      "status": r.status, "payment_status": r.payment_status,
                      "starts_at": r.created_at.isoformat(), "amount": float(r.final_total or r.estimated_total or 0)}
                     for r, name in result.all())
@@ -59,7 +59,7 @@ async def central_reservations(
             .join(RentalCompany, RentalCompany.id == RentalReservation.company_id)
             .where(RentalReservation.user_id == current_user.id)
         )
-        rows.extend({"id": r.id, "service_type": "vehicle_rental", "partner_name": c.name,
+        rows.extend({"id": r.id, "reservation_number": f"LOC-{r.id[:8].upper()}", "company_id": r.company_id, "service_type": "vehicle_rental", "partner_name": c.name,
                      "service_name": f"{v.brand} {v.model}", "status": r.status,
                      "payment_status": r.payment_status, "starts_at": r.start_date.isoformat(),
                      "ends_at": r.end_date.isoformat(), "amount": float(r.final_total or r.total_price or 0)}
@@ -67,9 +67,14 @@ async def central_reservations(
     if service_type in (None, "sports_field"):
         result = await db.execute(
             select(SportsFieldReservation, SportsField.name).join(SportsField, SportsField.id == SportsFieldReservation.field_id)
-            .where(SportsFieldReservation.customer_user_id == current_user.id)
+            .outerjoin(SportsReservationParticipant, SportsReservationParticipant.reservation_id == SportsFieldReservation.id)
+            .where(or_(
+                SportsFieldReservation.customer_user_id == current_user.id,
+                SportsReservationParticipant.user_id == current_user.id,
+            ))
+            .distinct()
         )
-        rows.extend({"id": r.id, "service_type": "sports_field", "partner_name": "Serviço esportivo",
+        rows.extend({"id": r.id, "reservation_number": f"ESP-{r.id[:8].upper()}", "service_type": "sports_field", "partner_name": "Serviço esportivo",
                      "service_name": name, "status": r.status, "payment_status": r.payment_status,
                      "starts_at": r.starts_at.isoformat(), "ends_at": r.ends_at.isoformat(),
                      "amount": float(r.total_amount or 0)} for r, name in result.all())
@@ -78,7 +83,12 @@ async def central_reservations(
             select(TourismReservation, TourismOffer, TourismUnit)
             .join(TourismOffer, TourismOffer.id == TourismReservation.offer_id)
             .join(TourismUnit, TourismUnit.id == TourismReservation.unit_id)
-            .where(TourismReservation.customer_user_id == current_user.id)
+            .outerjoin(TourismReservationParticipant, TourismReservationParticipant.reservation_id == TourismReservation.id)
+            .where(or_(
+                TourismReservation.customer_user_id == current_user.id,
+                TourismReservationParticipant.cpf == current_user.cpf,
+            ))
+            .distinct()
         )
         rows.extend({"id": r.id, "reservation_number": r.reservation_number,
                      "service_type": "tourism", "partner_name": u.name, "service_name": o.name,
