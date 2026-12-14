@@ -1715,6 +1715,22 @@ class RentalService:
         reservation = await RentalService.get_reservation(db, data.reservation_id, current_user)
         if reservation.status != "confirmed" or reservation.payment_status not in {"paid", "reservation_fee_paid"}:
             raise HTTPException(status_code=409, detail="A reserva precisa estar confirmada e paga antes do check-in")
+        profile = await db.scalar(select(RentalCustomerProfile).where(
+            RentalCustomerProfile.tenant_id == reservation.tenant_id,
+            RentalCustomerProfile.user_id == reservation.user_id,
+            RentalCustomerProfile.deleted_at.is_(None),
+        ))
+        if profile is None or not profile.cnh_document_path:
+            raise HTTPException(
+                status_code=422,
+                detail="Anexe a CNH do condutor antes da retirada do veículo. A reserva continua disponível para concluir esta etapa.",
+            )
+        if Path(profile.cnh_document_path).suffix.lower() != '.pdf' and not profile.cnh_back_document_path:
+            raise HTTPException(status_code=422, detail="Envie frente e verso da CNH antes da retirada do veículo.")
+        if profile.cnh_valid_until is None:
+            raise HTTPException(status_code=422, detail="Informe a data de validade da CNH antes da retirada do veículo.")
+        if profile.cnh_valid_until < date.today():
+            raise HTTPException(status_code=422, detail="A CNH do condutor está vencida. Atualize o documento antes da retirada.")
         existing = await db.scalar(select(RentalCheckin).where(RentalCheckin.reservation_id == reservation.id))
         if existing is not None:
             raise HTTPException(status_code=409, detail="A vistoria do veículo já foi registrada")
