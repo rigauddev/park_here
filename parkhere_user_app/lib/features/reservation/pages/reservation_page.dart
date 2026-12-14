@@ -182,6 +182,7 @@ class _ReservationPageState extends ConsumerState<ReservationPage>
                 RefreshIndicator(
                   onRefresh: () async {
                     ref.invalidate(reservationsProvider);
+                    await _loadCentralReservations();
                     await ref.read(reservationsProvider.future);
                   },
                   child: ListView(
@@ -1005,7 +1006,13 @@ class _CentralReservationCard extends StatelessWidget {
         subtitle: Text('$partner\n$date · R\$ ${amount.toStringAsFixed(2)}'),
         isThreeLine: true,
         trailing: item['service_type'] == 'sports_field'
-            ? const Icon(Icons.chevron_right)
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Chip(label: Text(status)),
+                  const Icon(Icons.chevron_right),
+                ],
+              )
             : Chip(label: Text(status)),
       ),
     );
