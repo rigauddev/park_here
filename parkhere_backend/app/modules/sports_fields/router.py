@@ -340,7 +340,11 @@ async def calendar(unit_id: str, day: date = Query(...), db: AsyncSession = Depe
         SportsFieldReservation.ends_at > start,
         SportsFieldReservation.status.in_(["pending", "confirmed", "checked_in"]),
     ).order_by(SportsFieldReservation.starts_at))
-    return [{"id": row.id, "field_id": row.field_id, "starts_at": row.starts_at.isoformat(), "ends_at": row.ends_at.isoformat(), "status": row.status, "payment_status": row.payment_status, "payment_method": row.payment_method, "total_amount": row.total_amount, "checked_in_at": row.checked_in_at.isoformat() if row.checked_in_at else None, "checked_out_at": row.checked_out_at.isoformat() if row.checked_out_at else None, "recurrence_group_id": row.recurrence_group_id, "recurrence_until": row.recurrence_until.isoformat() if row.recurrence_until else None} for row in rows.all()]
+    rows = rows.all()
+    user_ids = {row.customer_user_id for row in rows if row.customer_user_id}
+    users = (await db.scalars(select(User).where(User.id.in_(user_ids)))).all() if user_ids else []
+    names = {user.id: user.name or user.firt_name for user in users}
+    return [{"id": row.id, "field_id": row.field_id, "customer_user_id": row.customer_user_id, "customer_name": names.get(row.customer_user_id), "starts_at": row.starts_at.isoformat(), "ends_at": row.ends_at.isoformat(), "status": row.status, "payment_status": row.payment_status, "payment_method": row.payment_method, "total_amount": row.total_amount, "checked_in_at": row.checked_in_at.isoformat() if row.checked_in_at else None, "checked_out_at": row.checked_out_at.isoformat() if row.checked_out_at else None, "recurrence_group_id": row.recurrence_group_id, "recurrence_until": row.recurrence_until.isoformat() if row.recurrence_until else None} for row in rows]
 
 
 @router.post("/reservations", status_code=201)

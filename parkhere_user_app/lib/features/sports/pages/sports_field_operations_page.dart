@@ -273,6 +273,8 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
                   const SizedBox(height: 16),
                   _activeCard(),
                   const SizedBox(height: 16),
+                  _reservationsTable(),
+                  const SizedBox(height: 16),
                   _pendingCard(),
                 ],
               ),
@@ -727,6 +729,48 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
       }),
     ],
   );
+
+  Widget _reservationsTable() {
+    final rows = [
+      ..._reservations,
+    ]..sort((a, b) => _parse(a['starts_at']).compareTo(_parse(b['starts_at'])));
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Reservas na sequência',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
+            ),
+            const SizedBox(height: 8),
+            if (rows.isEmpty)
+              const Text('Nenhuma reserva para o dia selecionado.'),
+            ...rows.map(
+              (r) => ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: CircleAvatar(
+                  child: Text(_time(r['starts_at']).substring(0, 2)),
+                ),
+                title: Text(
+                  '${_fieldName(r['field_id'])} · ${_time(r['starts_at'])}–${_time(r['ends_at'])}',
+                ),
+                subtitle: Text(
+                  'Titular: ${r['customer_name'] ?? r['customer_user_id'] ?? 'não informado'} · ${r['payment_status'] ?? 'pagamento pendente'}',
+                ),
+                trailing: OutlinedButton(
+                  onPressed: () => _showReservationDetails(r),
+                  child: const Text('Ver reserva'),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _pendingCard() {
     final pending = _reservations

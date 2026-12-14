@@ -173,7 +173,6 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
     cells.addAll(
       List.generate(days, (i) => DateTime(_day.year, _day.month, i + 1)),
     );
-    final slots = [18, 19, 20, 21];
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -268,48 +267,52 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 8),
-            ...slots.map((hour) {
-              final start = DateTime(_day.year, _day.month, _day.day, hour);
-              final end = start.add(const Duration(hours: 1));
-              final busy = _busySlots.any((slot) {
-                if (slot['field_id'] != _selectedField) return false;
-                final from = DateTime.tryParse(
-                  '${slot['starts_at']}',
-                )?.toLocal();
-                final to = DateTime.tryParse('${slot['ends_at']}')?.toLocal();
-                return from != null &&
-                    to != null &&
-                    start.isBefore(to) &&
-                    end.isAfter(from);
-              });
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: OutlinedButton(
-                  onPressed: busy
-                      ? null
-                      : () => setState(() {
-                          _start = TimeOfDay(hour: hour, minute: 0);
-                          final calculated = start.add(
-                            const Duration(hours: 1),
-                          );
-                          _end = TimeOfDay(
-                            hour: calculated.hour,
-                            minute: calculated.minute,
-                          );
-                          _slotSelected = true;
-                        }),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        '$hour:00 – ${end.hour.toString().padLeft(2, '0')}:${end.minute.toString().padLeft(2, '0')}',
-                      ),
-                      Text(busy ? 'Indisponível' : 'Disponível'),
-                    ],
+            DropdownButtonFormField<int>(
+              initialValue: _slotSelected
+                  ? _start.hour * 60 + _start.minute
+                  : null,
+              decoration: const InputDecoration(
+                labelText: 'Hora de início',
+                prefixIcon: Icon(Icons.login),
+                helperText: 'Horários livres em intervalos de 30 minutos.',
+              ),
+              items: _startTimes().map((minutes) {
+                final start = DateTime(
+                  _day.year,
+                  _day.month,
+                  _day.day,
+                  minutes ~/ 60,
+                  minutes % 60,
+                );
+                final available = _rangeAvailable(
+                  start,
+                  start.add(const Duration(hours: 1)),
+                );
+                return DropdownMenuItem<int>(
+                  value: minutes,
+                  enabled: available,
+                  child: Text(
+                    '${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')}${available ? '' : ' · indisponível'}',
                   ),
-                ),
-              );
-            }),
+                );
+              }).toList(),
+              onChanged: (value) {
+                if (value == null) return;
+                final start = DateTime(
+                  _day.year,
+                  _day.month,
+                  _day.day,
+                  value ~/ 60,
+                  value % 60,
+                );
+                final end = start.add(const Duration(hours: 1));
+                setState(() {
+                  _start = TimeOfDay(hour: start.hour, minute: start.minute);
+                  _end = TimeOfDay(hour: end.hour, minute: end.minute);
+                  _slotSelected = true;
+                });
+              },
+            ),
             if (_slotSelected) ...[
               const SizedBox(height: 8),
               DropdownButtonFormField<int>(
@@ -360,6 +363,11 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
       (index) => start + 60 + index * 30,
     ).where((minutes) => minutes < 24 * 60).toList();
   }
+
+  List<int> _startTimes() => List.generate(
+    34,
+    (index) => 7 * 60 + index * 30,
+  ).where((minutes) => minutes < 23 * 60).toList();
 
   bool _rangeAvailable(DateTime start, DateTime end) {
     if (!end.isAfter(start)) return false;
@@ -435,7 +443,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
             SizedBox(
               width: double.infinity,
               child: FilledButton(
-                onPressed: _saving
+                onPressed: _saving || _participants.isEmpty
                     ? null
                     : () async {
                         if (!_slotSelected) {
@@ -1342,6 +1350,35 @@ class _SportsPaymentPageState extends State<SportsPaymentPage> {
               'Forma de pagamento',
               style: Theme.of(context).textTheme.titleLarge,
             ),
+            Card(
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Resumo da reserva ${_bookingNumber}',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 6),
+                    Text('Campo: ${widget.fieldName}'),
+                    Text(
+                      'Data: ${_dateTime(widget.startsAt)} até ${_dateTime(widget.endsAt)}',
+                    ),
+                    if (widget.fieldDescription.trim().isNotEmpty)
+                      Text(widget.fieldDescription),
+                    Text('Participantes: ${widget.participantRecords.length}'),
+                    const Divider(),
+                    Text(
+                      'Total da reserva: ${_money(widget.totalAmount)}',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
             const SizedBox(height: 12),
             Wrap(
               spacing: 8,
