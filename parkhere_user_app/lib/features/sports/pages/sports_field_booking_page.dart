@@ -59,7 +59,9 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
   bool _slotSelected = false;
   int _activeStep = 1;
   List<Map<String, dynamic>> _busySlots = [];
-  String _paymentSplit = 'split';
+  // A single holder pays the total by default. Splitting is an explicit
+  // choice that becomes available only after a second participant is added.
+  String _paymentSplit = 'holder';
   bool _recurring = false;
   final _holderCpf = TextEditingController();
   final _holderName = TextEditingController();
@@ -78,6 +80,28 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
     _slotSelected = widget.initialStart != null;
     super.initState();
     _load();
+    if (!widget.operatorMode) _loadCurrentCustomer();
+  }
+
+  Future<void> _loadCurrentCustomer() async {
+    try {
+      final token = (await LocalStorageService().getTokens())['access'];
+      if (token == null) return;
+      final customer = await _api.getAuthorizedMap(
+        '/sports/customers/me',
+        token,
+      );
+      if (!mounted) return;
+      setState(() {
+        _holderFound = true;
+        _holderCpf.text = '${customer['cpf'] ?? ''}';
+        _holderName.text = '${customer['name'] ?? ''}';
+        _holderEmail.text = '${customer['email'] ?? ''}';
+        _holderPhone.text = '${customer['phone'] ?? ''}';
+      });
+    } catch (_) {
+      // The form remains usable; the API validates the authenticated titular.
+    }
   }
 
   Widget _prototypeLayout() {
@@ -520,25 +544,33 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
             'O titular pode convidar participantes por CPF. O pagamento pode ser dividido igualmente.',
           ),
           const SizedBox(height: 10),
-          DropdownButtonFormField<String>(
-            initialValue: _paymentSplit,
-            decoration: const InputDecoration(
-              labelText: 'Forma de divisão do pagamento',
-              prefixIcon: Icon(Icons.payments_outlined),
+          if (_participants.length > 1)
+            DropdownButtonFormField<String>(
+              initialValue: _paymentSplit,
+              decoration: const InputDecoration(
+                labelText: 'Forma de divisão do pagamento',
+                prefixIcon: Icon(Icons.payments_outlined),
+              ),
+              items: const [
+                DropdownMenuItem(
+                  value: 'split',
+                  child: Text('Dividir igualmente entre participantes'),
+                ),
+                DropdownMenuItem(
+                  value: 'holder',
+                  child: Text('Titular paga o total'),
+                ),
+              ],
+              onChanged: (value) =>
+                  setState(() => _paymentSplit = value ?? 'holder'),
+            )
+          else
+            const ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.payments_outlined),
+              title: Text('Pagamento pelo titular'),
+              subtitle: Text('Adicione outro participante para dividir.'),
             ),
-            items: const [
-              DropdownMenuItem(
-                value: 'split',
-                child: Text('Dividir igualmente entre participantes'),
-              ),
-              DropdownMenuItem(
-                value: 'holder',
-                child: Text('Titular paga o total'),
-              ),
-            ],
-            onChanged: (value) =>
-                setState(() => _paymentSplit = value ?? 'split'),
-          ),
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             value: _recurring,
@@ -852,7 +884,6 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
     String cpf, {
     String? email,
   }) async {
-    if (!widget.operatorMode) return null;
     final digits = cpf.replaceAll(RegExp(r'\D'), '');
     if (digits.length != 11) {
       throw Exception('Informe um CPF válido para pesquisar.');
@@ -860,7 +891,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
     final token = (await LocalStorageService().getTokens())['access'];
     if (token == null) throw Exception('Sessão expirada.');
     final response = await _api.getAuthorizedMap(
-      '/tourism/customers/lookup?cpf=$digits${email != null && email.trim().isNotEmpty ? '&email=${Uri.encodeQueryComponent(email.trim())}' : ''}',
+      '/sports/customers/lookup?cpf=$digits',
       token,
     );
     if (response['found'] != true) return null;
@@ -1024,41 +1055,38 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
                             inputFormatters: [BrazilianInputFormatters.cpf],
                             decoration: InputDecoration(
                               labelText: 'Participante ${index + 1} · CPF *',
-                              suffixIcon: widget.operatorMode
-                                  ? Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        IconButton(
-                                          tooltip: 'Buscar cliente',
-                                          onPressed: searching
-                                              ? null
-                                              : () =>
-                                                    _lookupParticipantCustomer(
-                                                      participant,
-                                                    ),
-                                          icon: searching
-                                              ? const SizedBox(
-                                                  width: 18,
-                                                  height: 18,
-                                                  child:
-                                                      CircularProgressIndicator(
-                                                        strokeWidth: 2,
-                                                      ),
-                                                )
-                                              : const Icon(Icons.search),
-                                        ),
-                                        IconButton(
-                                          tooltip: 'Remover participante',
-                                          icon: const Icon(Icons.close),
-                                          onPressed: () => setSheetState(() {
-                                            final removed = _participants
-                                                .removeAt(index);
-                                            removed.dispose();
-                                          }),
-                                        ),
-                                      ],
-                                    )
-                                  : null,
+                              suffixIcon: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: 'Buscar cliente',
+                                    onPressed: searching
+                                        ? null
+                                        : () => _lookupParticipantCustomer(
+                                            participant,
+                                          ),
+                                    icon: searching
+                                        ? const SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : const Icon(Icons.search),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Remover participante',
+                                    icon: const Icon(Icons.close),
+                                    onPressed: () => setSheetState(() {
+                                      final removed = _participants.removeAt(
+                                        index,
+                                      );
+                                      removed.dispose();
+                                    }),
+                                  ),
+                                ],
+                              ),
                             ),
                             onChanged: (_) => participant.found = false,
                           ),
@@ -1107,7 +1135,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
                       ),
                     ],
                     onChanged: (value) =>
-                        setSheetState(() => _paymentSplit = value ?? 'split'),
+                        setSheetState(() => _paymentSplit = value ?? 'holder'),
                   )
                 else
                   const ListTile(
@@ -1163,6 +1191,36 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
                       return;
                     }
                     for (final participant in _participants) {
+                      final participantCpf = participant.cpf.text.replaceAll(
+                        RegExp(r'\D'),
+                        '',
+                      );
+                      final holderCpf = _holderCpf.text.replaceAll(
+                        RegExp(r'\D'),
+                        '',
+                      );
+                      if (participantCpf.isNotEmpty &&
+                          (participantCpf == holderCpf ||
+                              _participants
+                                      .where(
+                                        (other) =>
+                                            other.cpf.text.replaceAll(
+                                              RegExp(r'\D'),
+                                              '',
+                                            ) ==
+                                            participantCpf,
+                                      )
+                                      .length >
+                                  1)) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Este CPF já foi adicionado a esta reserva.',
+                            ),
+                          ),
+                        );
+                        return;
+                      }
                       if (participant.cpf.text
                                   .replaceAll(RegExp(r'\D'), '')
                                   .length !=
@@ -1254,7 +1312,7 @@ class SportsPaymentPage extends StatefulWidget {
 class _SportsPaymentPageState extends State<SportsPaymentPage> {
   final _api = ApiService();
   String _method = 'pix';
-  String _split = 'split';
+  String _split = 'holder';
   bool _submitting = false;
   final _transaction = TextEditingController();
 
@@ -1449,7 +1507,8 @@ class _SportsPaymentPageState extends State<SportsPaymentPage> {
                     child: Text('Titular paga o total'),
                   ),
                 ],
-                onChanged: (value) => setState(() => _split = value ?? 'split'),
+                onChanged: (value) =>
+                    setState(() => _split = value ?? 'holder'),
               )
             else
               const ListTile(

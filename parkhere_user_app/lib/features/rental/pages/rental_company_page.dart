@@ -1032,11 +1032,13 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
             SizedBox(height: 180, child: _photoCarousel(photos)),
             const SizedBox(height: 12),
             if (!expanded) ...[
-              if ((vehicle['specifications'] as Map?)?['rental_conditions'] != null)
+              if ((vehicle['specifications'] as Map?)?['rental_conditions'] !=
+                  null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Text(
-                    (vehicle['specifications'] as Map)['rental_conditions'].toString(),
+                    (vehicle['specifications'] as Map)['rental_conditions']
+                        .toString(),
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
@@ -1076,13 +1078,28 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
               FilledButton(
                 onPressed: () async {
                   if (!context.mounted) return;
-                  await _showReservationDialog(
-                    data,
-                    initialVehicle: vehicle,
-                    initialRange: _returnTime == null ? null : _selectedPeriod,
-                    initialPickupTime: _returnTime == null ? null : _pickupTime,
-                    initialReturnTime: _returnTime,
-                  );
+                  try {
+                    await _showReservationDialog(
+                      data,
+                      initialVehicle: vehicle,
+                      initialRange: _returnTime == null
+                          ? null
+                          : _selectedPeriod,
+                      initialPickupTime: _returnTime == null
+                          ? null
+                          : _pickupTime,
+                      initialReturnTime: _returnTime,
+                    );
+                  } catch (error) {
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'Não foi possível abrir a reserva: $error',
+                        ),
+                      ),
+                    );
+                  }
                 },
                 child: const Text('Reservar'),
               ),
@@ -1171,42 +1188,50 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-      Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: features
-          .map(
-            (feature) => Container(
-              width: 142,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                children: [
-                  Icon(feature.icon, size: 18),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      feature.label,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: features
+              .map(
+                (feature) => Container(
+                  width: 142,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                ],
-              ),
-            ),
-          )
-          .toList(),
-      ),
-      if (conditions != null && conditions.trim().isNotEmpty) ...[
-        const SizedBox(height: 12),
-        Text('Condições da locadora', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
-        const SizedBox(height: 4),
-        Text(conditions),
+                  child: Row(
+                    children: [
+                      Icon(feature.icon, size: 18),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          feature.label,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+              .toList(),
+        ),
+        if (conditions != null && conditions.trim().isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(
+            'Condições da locadora',
+            style: Theme.of(
+              context,
+            ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 4),
+          Text(conditions),
+        ],
       ],
-    ]);
+    );
   }
 
   Widget _emptyAvailability(BuildContext context) => Card(

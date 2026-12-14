@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import and_, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -177,6 +177,55 @@ async def public_fields(unit_id: str, db: AsyncSession = Depends(get_db)):
         SportsField.is_active.is_(True),
     ).order_by(SportsField.name))
     return {"unit": {"id": unit.id, "name": unit.name, "city": unit.city}, "fields": [_payload(row) for row in rows.all()]}
+
+
+@router.get("/customers/me")
+async def current_customer(db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Return the minimum titular projection used by a customer reservation."""
+    if current_user.role != UserRoleEnum.CUSTOMER:
+        raise HTTPException(status_code=403, detail="Apenas clientes podem consultar o próprio cadastro")
+    return {
+        "id": current_user.id,
+        "name": current_user.name or current_user.firt_name,
+        "cpf": current_user.cpf,
+        "email": current_user.email,
+        "phone": current_user.phone,
+    }
+
+
+@router.get("/customers/lookup")
+async def lookup_customer(
+    cpf: str = Query(min_length=11, max_length=14),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Find only a customer projection for participant invitations."""
+    if current_user.role not in {
+        UserRoleEnum.CUSTOMER,
+        UserRoleEnum.OPERATOR,
+        UserRoleEnum.PARTNER_MANAGER,
+        UserRoleEnum.PARKING_ADMIN,
+        UserRoleEnum.SUPER_ADMIN,
+    }:
+        raise HTTPException(status_code=403, detail="Perfil não pode consultar clientes")
+    digits = "".join(char for char in cpf if char.isdigit())
+    if len(digits) != 11:
+        raise HTTPException(status_code=422, detail="CPF inválido")
+    normalized_cpf = func.replace(func.replace(func.replace(User.cpf, ".", ""), "-", ""), " ", "")
+    customer = await db.scalar(select(User).where(
+        User.role == UserRoleEnum.CUSTOMER,
+        User.deleted_at.is_(None),
+        (User.cpf == digits) | (normalized_cpf == digits),
+    ))
+    if customer is None:
+        return {"found": False, "customer": None}
+    return {"found": True, "customer": {
+        "id": customer.id,
+        "name": customer.name or customer.firt_name,
+        "cpf": customer.cpf,
+        "email": customer.email,
+        "phone": customer.phone,
+    }}
 
 
 @router.get("/units/{unit_id}/fields")

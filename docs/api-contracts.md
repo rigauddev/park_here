@@ -1827,6 +1827,12 @@ O módulo usa tabelas próprias (`sports_fields` e
 - `POST /sports/reservations` cria uma reserva com início/fim em UTC e calcula
   o preço no servidor;
 - `GET /sports/reservations/me` lista as reservas do cliente;
+- `GET /sports/customers/me` retorna a projeção mínima do cliente autenticado
+  para preencher automaticamente o titular de uma nova reserva;
+- `GET /sports/customers/lookup?cpf=...` consulta somente usuários com papel
+  `customer` e retorna uma projeção mínima (`id`, `name`, `cpf`, `email`,
+  `phone`) para convites de participantes. Clientes e equipe do parceiro
+  podem consultar; nenhum token, senha ou dado de tenant é exposto;
 - `POST /sports/reservations/{id}/cancel` cancela uma reserva pendente ou
   confirmada dentro do escopo permitido e marca o pagamento como `cancelled`
   quando ainda não houve pagamento.
