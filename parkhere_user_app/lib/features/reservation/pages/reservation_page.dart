@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../sports/pages/sports_reservation_details_page.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/services/api_service.dart';
@@ -157,7 +158,10 @@ class _ReservationPageState extends ConsumerState<ReservationPage>
               ),
             ];
 
-            if (allReservations.isEmpty) {
+            // The central feed also contains non-parking modules (sports,
+            // tourism and rentals). Do not hide it just because the legacy
+            // parking provider returned no rows.
+            if (allReservations.isEmpty && _centralReservations.isEmpty) {
               return const Center(child: Text("Nenhuma reserva encontrada."));
             }
 
@@ -965,6 +969,23 @@ class _CentralReservationCard extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
+        onTap: item['service_type'] == 'sports_field' && item['id'] != null
+            ? () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => SportsReservationDetailsPage(
+                    // The central endpoint uses a generic `amount` field;
+                    // the sports detail screen consumes the sports contract
+                    // (`total_amount`). Normalize it at the boundary so
+                    // the same detail screen works from both entry points.
+                    reservation: {
+                      ...item,
+                      'total_amount': item['total_amount'] ?? item['amount'],
+                      'field_name': item['service_name'],
+                    },
+                  ),
+                ),
+              )
+            : null,
         leading: CircleAvatar(
           backgroundColor: AppTheme.softCyan,
           foregroundColor: AppTheme.primary,
@@ -983,7 +1004,9 @@ class _CentralReservationCard extends StatelessWidget {
         ),
         subtitle: Text('$partner\n$date · R\$ ${amount.toStringAsFixed(2)}'),
         isThreeLine: true,
-        trailing: Chip(label: Text(status)),
+        trailing: item['service_type'] == 'sports_field'
+            ? const Icon(Icons.chevron_right)
+            : Chip(label: Text(status)),
       ),
     );
   }
