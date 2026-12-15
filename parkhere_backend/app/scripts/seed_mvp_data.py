@@ -947,6 +947,12 @@ async def seed_homologation_valenca(include_demo_reservations: bool = False):
             affiliate_commission_type="percentage", affiliate_commission_value=10,
             operator_commission_type="percentage", operator_commission_value=5,
         )
+        # The demo tourism tenant belongs only to ``seed_demo``.  Keep its
+        # rows available for foreign-key-safe fixtures, but never publish it
+        # in the clean homologation catalogue.
+        if not include_demo_reservations:
+            tourism_demo_tenant.status = TenantStatusEnum.SUSPENDED
+            tourism_demo_unit.is_active = False
         db.add(tourism_demo_unit)
         await db.flush()
         db.add(OperatorServiceAssignment(

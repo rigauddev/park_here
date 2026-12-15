@@ -1,5 +1,11 @@
 # Catálogo de homologação
 
+Este catálogo é criado por `python -m app.scripts.seed_homologation`. Ele não
+é o catálogo rico de apresentação: `python -m app.scripts.seed_demo` é o seed
+separado que inclui atividade concluída, reservas e vendas de conveniência.
+Registros de demonstração mantidos para integridade referencial ficam
+inativos no seed de homologação e não aparecem no mapa.
+
 O comando `python -m app.scripts.seed_homologation` recria o cenário usado nos
 testes manuais. O catálogo é isolado por conta: cada parceiro tem seu próprio
 módulo/unidade e não herda passeios, veículos ou quadras de outro parceiro.
