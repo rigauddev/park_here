@@ -1776,7 +1776,8 @@ async def seed_homologation_valenca(include_demo_reservations: bool = False):
         # inteiro sem depender de aprovação manual de entitlement.
         homologation_tenants = [
             tenant.id, rental_tenant.id, hybrid_tenant.id, cotia_tenant.id, sports_tenant.id,
-            tourism_tenant.id, tourism_demo_tenant.id, car_wash_tenant.id,
+            tourism_tenant.id, tourism_demo_tenant.id, lolli_tenant.id,
+            ituana_tenant.id, car_wash_tenant.id,
             *(guide_tenant.id for guide_tenant in guide_tenants),
             *(affiliate_tenant.id for affiliate_tenant in affiliate_tenants),
         ]
