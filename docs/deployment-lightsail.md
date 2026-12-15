@@ -190,6 +190,33 @@ Neste commit, SES pode ser usado via SMTP; FCM/SNS ainda precisam da etapa de
 integração de tokens, credenciais e endpoints antes de serem considerados
 funcionais no produto.
 
+### Credenciais do FCM HTTP v1
+
+No projeto Firebase `servicehubstore`, abra **Configurações do projeto →
+Contas de serviço**, gere uma nova chave privada e baixe o JSON. Esse arquivo é
+um segredo: não o coloque no Git, no Flutter ou em respostas da API. No
+Lightsail, armazene-o fora do repositório (permissão `600`) e injete o conteúdo
+como segredo de runtime em `FCM_SERVICE_ACCOUNT_JSON`; informe também
+`FCM_PROJECT_ID=servicehubstore`. Como alternativa operacional, o SDK Admin do
+Firebase aceita `GOOGLE_APPLICATION_CREDENTIALS` apontando para o arquivo
+protegido. A API HTTP v1 usa OAuth 2.0/conta de serviço para autorizar o envio,
+e o aplicativo ainda precisa solicitar permissão, obter o token FCM e registrá-lo
+em um endpoint do backend antes de `PUSH_ENABLED=true`.
+
+Passos no console Firebase:
+
+1. confirme o projeto `servicehubstore` e habilite o Cloud Messaging;
+2. em **Contas de serviço**, crie a chave privada e baixe o JSON uma única vez;
+3. configure `FCM_PROJECT_ID`, `FCM_SERVICE_ACCOUNT_JSON` e mantenha
+   `PUSH_ENABLED=false` até que o endpoint de tokens e o app estejam testados;
+4. para Android, adicione o `google-services.json`; para iOS, o
+   `GoogleService-Info.plist` e a chave APNs no Firebase; depois teste token,
+   foreground e background.
+
+O envio pode ser direcionado a token de dispositivo, tópico ou condição. A
+[documentação HTTP v1 do FCM](https://firebase.google.com/docs/cloud-messaging/send/v1-api?hl=pt-br)
+detalha os destinos e as credenciais. Nunca use a chave privada no cliente.
+
 Para preparar a próxima etapa sem ativá-la na homologação, mantenha:
 
 ```env

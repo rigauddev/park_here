@@ -3,6 +3,7 @@ import urllib.parse
 import secrets
 import re
 import hashlib
+from math import asin, cos, radians, sin, sqrt
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
@@ -14,6 +15,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
 from app.core.email_service import EmailService
+from app.core.simple_pdf import write_text_pdf
 from app.modules.users.models.user_model import User
 from app.modules.users.models.user_model_role_enum import UserRoleEnum
 from app.modules.users.customer_onboarding_service import CustomerOnboardingService
@@ -59,6 +61,7 @@ class UnitCreate(BaseModel):
     logo_url: str | None = None
     accepts_affiliates: bool = False
     operating_hours: dict = Field(default_factory=dict)
+    checkin_method: str = Field(default="qr", pattern=r"^(qr|geolocation|manual)$")
     affiliate_commission_type: str = Field(default="percentage", pattern=r"^(percentage|fixed)$")
     affiliate_commission_value: float = Field(default=0, ge=0)
     operator_commission_type: str = Field(default="percentage", pattern=r"^(percentage|fixed)$")
@@ -78,6 +81,7 @@ class UnitUpdate(BaseModel):
     whatsapp_phone: str | None = None
     logo_url: str | None = None
     description: str | None = None
+    checkin_method: str | None = Field(default=None, pattern=r"^(qr|geolocation|manual)$")
     operating_hours: dict | None = None
     accepts_affiliates: bool | None = None
 
@@ -242,6 +246,8 @@ class VehicleCheckinCreate(BaseModel):
 
 class ParticipantCheckinCreate(BaseModel):
     participant_code: str | None = Field(default=None, max_length=48)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
 
 
 class TripStopCreate(BaseModel):
@@ -298,6 +304,7 @@ def _unit_payload(row: TourismUnit) -> dict:
             "reservation_fee_mode": row.reservation_fee_mode,
             "reservation_fee_value": row.reservation_fee_value,
             "allow_operator_unpaid_confirmation": row.allow_operator_unpaid_confirmation,
+            "checkin_method": row.checkin_method or "qr",
             "operating_hours": json.loads(row.operating_hours or "{}")}
 
 
@@ -1424,6 +1431,15 @@ async def upload_operation_photo(
     return {"url": f"/storage/tourism_operations/{departure_id}/{filename}"}
 
 
+def _distance_meters(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Great-circle distance used only for the explicit check-in action."""
+    earth_radius = 6_371_000
+    delta_lat = radians(lat2 - lat1)
+    delta_lon = radians(lon2 - lon1)
+    a = sin(delta_lat / 2) ** 2 + cos(radians(lat1)) * cos(radians(lat2)) * sin(delta_lon / 2) ** 2
+    return earth_radius * 2 * asin(sqrt(max(0.0, min(1.0, a))))
+
+
 @router.post("/departures/{departure_id}/participants/{participant_id}/checkin")
 async def checkin_participant(
     departure_id: str,
@@ -1433,6 +1449,18 @@ async def checkin_participant(
     current_user: User = Depends(get_current_user),
 ):
     departure, _, _ = await _departure_for_operation(departure_id, db, current_user)
+    unit = await db.get(TourismUnit, departure.unit_id)
+    method = (unit.checkin_method if unit else "qr") or "qr"
+    if method == "qr" and not (data.participant_code or "").strip():
+        raise HTTPException(status_code=422, detail="Leia o QR Code do cartão de embarque")
+    if method == "geolocation":
+        if data.latitude is None or data.longitude is None:
+            raise HTTPException(status_code=422, detail="A localização é necessária para confirmar o embarque")
+        if unit is None or unit.latitude is None or unit.longitude is None:
+            raise HTTPException(status_code=409, detail="A unidade ainda não possui geolocalização configurada")
+        distance = _distance_meters(data.latitude, data.longitude, unit.latitude, unit.longitude)
+        if distance > 200:
+            raise HTTPException(status_code=422, detail="Você está fora do local de embarque")
     participant = await db.scalar(select(TourismReservationParticipant).join(
         TourismReservation, TourismReservation.id == TourismReservationParticipant.reservation_id,
     ).where(
@@ -1464,6 +1492,9 @@ async def scan_participant_code(
     boarding_token = urllib.parse.parse_qs(parsed.query).get("token", [None])[0]
     code = raw_code.upper()
     departure, _, _ = await _departure_for_operation(departure_id, db, current_user)
+    unit = await db.get(TourismUnit, departure.unit_id)
+    if unit is not None and (unit.checkin_method or "qr") != "qr":
+        raise HTTPException(status_code=409, detail="Esta saída usa validação por geolocalização ou manual")
     participant_query = select(TourismReservationParticipant).join(
         TourismReservation, TourismReservation.id == TourismReservationParticipant.reservation_id,
     ).where(
@@ -1498,16 +1529,40 @@ async def issue_boarding_pass(
     The raw token is returned once for rendering the QR/link. The database only
     stores its hash, so neither the QR payload nor the database exposes CPF.
     """
-    departure, unit, offer = await _departure_for_operation(departure_id, db, current_user)
+    if current_user.role == UserRoleEnum.CUSTOMER:
+        departure = await db.scalar(select(TourismDeparture).where(
+            TourismDeparture.id == departure_id,
+            TourismDeparture.deleted_at.is_(None),
+        ))
+        if departure is None:
+            raise HTTPException(status_code=404, detail="Saída não encontrada")
+        reservation_owner = await db.scalar(select(TourismReservation).where(
+            TourismReservation.departure_id == departure.id,
+            TourismReservation.customer_user_id == current_user.id,
+            TourismReservation.deleted_at.is_(None),
+        ))
+        if reservation_owner is None:
+            raise HTTPException(status_code=403, detail="A saída não pertence ao usuário")
+        unit = await db.get(TourismUnit, departure.unit_id)
+        offer = await db.get(TourismOffer, departure.offer_id)
+    else:
+        departure, unit, offer = await _departure_for_operation(departure_id, db, current_user)
     participant = await db.scalar(select(TourismReservationParticipant).join(
         TourismReservation, TourismReservation.id == TourismReservationParticipant.reservation_id,
     ).where(
         TourismReservationParticipant.id == participant_id,
         TourismReservation.departure_id == departure.id,
         TourismReservationParticipant.deleted_at.is_(None),
+        *([TourismReservationParticipant.reservation_id == reservation_owner.id]
+          if current_user.role == UserRoleEnum.CUSTOMER else []),
     ))
     if participant is None:
         raise HTTPException(status_code=404, detail="Passageiro não encontrado nesta saída")
+    if current_user.role == UserRoleEnum.CUSTOMER and not (
+        (participant.email and participant.email.lower() == (current_user.email or "").lower())
+        or (participant.cpf and participant.cpf == current_user.cpf)
+    ):
+        raise HTTPException(status_code=403, detail="Este cartão não pertence ao usuário")
     raw_token = secrets.token_urlsafe(24)
     participant.boarding_token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
     participant.boarding_token_expires_at = datetime.now(timezone.utc) + timedelta(hours=24)
@@ -1520,6 +1575,20 @@ async def issue_boarding_pass(
         f"Saída {departure.departure_number or departure.id[:8].upper()}. "
         f"Apresente o QR Code: {boarding_url}"
     )
+    pdf_path = Path("/app/storage/tourism_boarding") / departure.id / f"{participant.id}.pdf"
+    write_text_pdf(
+        pdf_path,
+        "ServiceHub — CARTÃO DE EMBARQUE",
+        [
+            f"Parceiro: {unit.name}",
+            f"Passeio: {offer.name}",
+            f"Passageiro: {participant.name}",
+            f"Saída: {departure.departure_number or departure.id[:8].upper()}",
+            f"Data/hora: {departure.departure_at.astimezone().strftime('%d/%m/%Y %H:%M')}",
+            "Apresente este cartão no embarque. O QR Code é individual e válido por 24 horas.",
+            boarding_url,
+        ],
+    )
     email_sent = False
     if participant.email:
         email_sent = EmailService.send_email(
@@ -1527,6 +1596,7 @@ async def issue_boarding_pass(
             "Seu cartão de embarque ServiceHub",
             f"<p>Olá, {participant.name}.</p><p>{message}</p>",
             inline_logo=True,
+            attachments=[("cartao-embarque.pdf", pdf_path.read_bytes(), "pdf")],
         )
     phone = "".join(char for char in (participant.phone or "") if char.isdigit())
     return {
@@ -1536,6 +1606,7 @@ async def issue_boarding_pass(
         "qr_payload": boarding_url,
         "email_sent": email_sent,
         "whatsapp_url": f"https://wa.me/{phone}?text={urllib.parse.quote(message)}" if phone else None,
+        "pdf_filename": pdf_path.name,
     }
 
 

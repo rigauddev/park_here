@@ -2356,7 +2356,8 @@ da imagem enviada.
 ### Cartão de embarque turístico
 
 `POST /tourism/departures/{departure_id}/participants/{participant_id}/boarding-pass`
-é exclusivo da equipe autorizada da saída. Emite uma credencial web de 24 horas
+é emitido pela equipe autorizada ou pelo próprio cliente para o seu passageiro.
+Emite uma credencial web de 24 horas
 para um passageiro, devolvendo `boarding_url`, `qr_payload`, `expires_at` e,
 quando houver telefone, `whatsapp_url`. O QR contém somente a URL com token
 opaco; CPF, e-mail, telefone, pagamento e outros dados pessoais não integram
@@ -2366,6 +2367,14 @@ o código. O banco guarda apenas o hash do token em
 Se o passageiro informou e-mail, a emissão tenta enviar a mensagem; falha de
 SMTP não invalida a credencial e fica indicada por `email_sent: false`. A
 validação definitiva do QR continua no endpoint operacional da saída.
+Quando houver e-mail, a mensagem inclui o anexo `cartao-embarque.pdf` em formato
+imprimível; o aplicativo também oferece o mesmo cartão digital com QR Code. A
+resposta inclui `pdf_filename` apenas como referência do anexo enviado.
+
+Cada unidade turística possui `checkin_method`: `qr`, `geolocation` ou `manual`.
+No modo QR, a leitura usa `POST /tourism/departures/{departure_id}/scan`; no
+modo geolocalização, o check-in individual recebe `latitude` e `longitude` e
+exige proximidade de até 200 metros da unidade. O modo manual não exige código.
 
 ### Taxa de reserva da locação veicular
 

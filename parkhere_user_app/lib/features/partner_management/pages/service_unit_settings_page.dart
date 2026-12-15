@@ -33,6 +33,7 @@ class _ServiceUnitSettingsPageState extends State<ServiceUnitSettingsPage> {
   final _hours = <String, TextEditingController>{};
   bool _acceptsAffiliates = false;
   bool _mapVisible = true;
+  String _checkinMethod = 'manual';
   bool _loading = true;
   bool _saving = false;
   String? _token;
@@ -87,6 +88,11 @@ class _ServiceUnitSettingsPageState extends State<ServiceUnitSettingsPage> {
       _longitude.text = data['longitude']?.toString() ?? '';
       _acceptsAffiliates = data['accepts_affiliates'] == true;
       _mapVisible = data['is_map_visible'] != false;
+      _checkinMethod = switch (data['checkin_method']?.toString()) {
+        'qr' => 'qr',
+        'geolocation' => 'geolocation',
+        _ => 'manual',
+      };
       final hours = data['operating_hours'] is Map
           ? Map<String, dynamic>.from(data['operating_hours'] as Map)
           : <String, dynamic>{};
@@ -136,6 +142,7 @@ class _ServiceUnitSettingsPageState extends State<ServiceUnitSettingsPage> {
           'operating_hours': _hoursPayload(),
           'accepts_affiliates': _acceptsAffiliates,
           'is_map_visible': _mapVisible,
+          'checkin_method': _checkinMethod,
         },
         _token!,
       );
@@ -242,6 +249,31 @@ class _ServiceUnitSettingsPageState extends State<ServiceUnitSettingsPage> {
                         setState(() => _acceptsAffiliates = value),
                     title: const Text('Aceita afiliados e guias'),
                     contentPadding: EdgeInsets.zero,
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    value: _checkinMethod,
+                    decoration: const InputDecoration(
+                      labelText: 'Validação de embarque/check-in',
+                      helperText: 'Escolha como a presença será confirmada.',
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'qr',
+                        child: Text('QR Code do cartão de embarque'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'geolocation',
+                        child: Text('Geolocalização no local'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'manual',
+                        child: Text('Validação manual pelo operador'),
+                      ),
+                    ],
+                    onChanged: (value) => setState(() {
+                      _checkinMethod = value ?? 'manual';
+                    }),
                   ),
                   SwitchListTile(
                     value: _mapVisible,

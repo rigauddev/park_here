@@ -4,6 +4,7 @@ import 'package:printing/printing.dart';
 
 import '../../../core/i18n/app_localizations.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../tourism/pages/customer_boarding_pass_page.dart';
 
 /// Detalhes seguros da reserva para o cliente.
 ///
@@ -196,6 +197,21 @@ class CustomerServiceReservationDetailsPage extends StatelessWidget {
                           statusLabel: (value) => _statusLabel(context, value),
                         ),
                     ],
+                  ),
+                ],
+                if ((_text('service_type') == 'tourism' ||
+                        _text('service_type') == 'tourism_company') &&
+                    reservation['departure_id'] != null) ...[
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            CustomerBoardingPassPage(reservation: reservation),
+                      ),
+                    ),
+                    icon: const Icon(Icons.qr_code_2_outlined),
+                    label: const Text('Abrir cartão de embarque'),
                   ),
                 ],
                 const SizedBox(height: 20),

@@ -103,11 +103,13 @@ async def central_reservations(
             .distinct()
         )
         rows.extend({"id": r.id, "reservation_number": r.reservation_number,
-                     "service_type": "tourism", "partner_name": u.name, "service_name": o.name,
+                     "service_type": "tourism", "partner_name": u.name, "partner_logo_url": u.logo_url,
+                     "service_name": o.name,
+                     "departure_id": r.departure_id,
                      "status": r.status, "payment_status": r.payment_status,
                      "starts_at": r.scheduled_date.isoformat(), "amount": float(r.agreed_amount or o.price or 0),
                      "party_size": r.party_size, "customer": customer_summary,
-                     "participants": [{"name": p.name, "cpf": p.cpf, "email": p.email, "phone": p.phone,
+                     "participants": [{"id": p.id, "name": p.name, "cpf": p.cpf, "email": p.email, "phone": p.phone,
                                        "payment_status": p.payment_status}
                                       for p in await db.scalars(select(TourismReservationParticipant).where(TourismReservationParticipant.reservation_id == r.id))]}
                     for r, o, u in result.all())

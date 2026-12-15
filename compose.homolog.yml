@@ -57,6 +57,7 @@ services:
     volumes:
       - inspection_photos:/app/storage/inspection
       - partner_documents:/app/storage/partner_documents
+      - tourism_boarding_passes:/app/storage/tourism_boarding
     depends_on:
       mysql:
         condition: service_healthy
@@ -93,3 +94,4 @@ volumes:
   caddy_config:
   inspection_photos:
   partner_documents:
+  tourism_boarding_passes:

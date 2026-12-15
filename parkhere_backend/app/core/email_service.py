@@ -2,6 +2,7 @@ import html
 import re
 import smtplib
 from email.mime.image import MIMEImage
+from email.mime.application import MIMEApplication
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from pathlib import Path
@@ -92,6 +93,7 @@ class EmailService:
         subject: str,
         body: str,
         inline_logo: bool = False,
+        attachments: list[tuple[str, bytes, str]] | None = None,
     ) -> bool:
         if not settings.EMAIL_ENABLED:
             return False
@@ -112,6 +114,10 @@ class EmailService:
                 message.attach(image)
         else:
             message.attach(MIMEText(body, "html", "utf-8"))
+        for filename, content, subtype in attachments or []:
+            attachment = MIMEApplication(content, _subtype=subtype)
+            attachment.add_header("Content-Disposition", "attachment", filename=filename)
+            message.attach(attachment)
 
         try:
             with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as server:

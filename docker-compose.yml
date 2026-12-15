@@ -16,6 +16,7 @@ services:
       - ./parkhere_backend:/app
       - inspection_photos:/app/storage/inspection
       - partner_documents:/app/storage/partner_documents
+      - tourism_boarding_passes:/app/storage/tourism_boarding
       - feature_request_receipts:/app/storage/feature_requests
       - operator_package_receipts:/app/storage/operator_packages
     command: >
@@ -76,5 +77,6 @@ volumes:
   mysql_data:
   inspection_photos:
   partner_documents:
+  tourism_boarding_passes:
   feature_request_receipts:
   operator_package_receipts:

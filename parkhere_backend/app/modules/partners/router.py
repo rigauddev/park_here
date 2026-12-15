@@ -512,6 +512,7 @@ class ServiceUnitSettingsRequest(BaseModel):
     operating_hours: dict[str, dict[str, object] | None] = Field(default_factory=dict)
     accepts_affiliates: bool = False
     is_map_visible: bool = True
+    checkin_method: str = Field(default="manual", pattern=r"^(qr|geolocation|manual)$")
 
 
 class GuideReviewRequest(BaseModel):
@@ -1659,6 +1660,7 @@ def _service_unit_settings_payload(profile: PartnerProfile, unit, service_type: 
         'operating_hours': hours,
         'accepts_affiliates': bool(getattr(unit, 'accepts_affiliates', getattr(unit, 'accepts_guide_affiliates', False))),
         'is_map_visible': bool(profile.is_map_visible),
+        'checkin_method': getattr(unit, 'checkin_method', 'manual'),
     }
 
 
@@ -1712,6 +1714,8 @@ async def update_service_unit_settings(
             unit.accepts_affiliates = data.accepts_affiliates
     else:
         unit.latitude, unit.longitude = data.latitude, data.longitude
+    if hasattr(unit, 'checkin_method'):
+        unit.checkin_method = data.checkin_method
     unit.operating_hours = json.dumps(data.operating_hours, ensure_ascii=False)
     profile.is_map_visible = data.is_map_visible
     await db.commit()

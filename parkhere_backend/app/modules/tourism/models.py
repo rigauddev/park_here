@@ -24,6 +24,9 @@ class TourismUnit(BaseModel):
     whatsapp_phone = Column(String(30), nullable=True)
     logo_url = Column(String(500), nullable=True)
     operating_hours = Column(Text, nullable=True)
+    # Método público de validação do passageiro no embarque. QR não expõe
+    # dados pessoais; geolocation exige posição do aparelho no local.
+    checkin_method = Column(String(20), nullable=False, default="qr", server_default="qr")
     is_active = Column(Boolean, nullable=False, default=True)
     accepts_affiliates = Column(Boolean, nullable=False, default=False)
     affiliate_commission_type = Column(String(20), nullable=False, default="percentage")
