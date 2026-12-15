@@ -217,13 +217,7 @@ class _RentalCompanyPageState extends State<RentalCompanyPage> {
                           ? () => _selectPickup(data)
                           : () => _selectReturnAndSearch(data),
                       icon: const Icon(Icons.search),
-                      label: Text(
-                        _pickupTime == null
-                            ? 'Informar retirada'
-                            : _returnTime == null
-                            ? 'Informar devolução'
-                            : 'Atualizar veículos',
-                      ),
+                      label: const Text('Pesquisar veículos'),
                     ),
                   ],
                 );
