@@ -45,9 +45,8 @@ class AppLocalizations {
     'paid' => isEnglish ? 'Paid' : 'Pago',
     'pending_checkin' =>
       isEnglish ? 'Pay at check-in' : 'Pagamento no check-in',
-    'pending' ||
-    'payment_pending' ||
-    'pending_payment' => isEnglish ? 'Pending' : 'Pendente',
+    'pending' || 'payment_pending' => isEnglish ? 'Pending' : 'Pendente',
+    'pending_payment' => isEnglish ? 'Payment pending' : 'Pagamento pendente',
     'failed' => isEnglish ? 'Failed' : 'Falhou',
     _ => value,
   };
