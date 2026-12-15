@@ -32,6 +32,7 @@ class AppLocalizations {
       isEnglish ? 'Invitation pending' : 'Convocação pendente',
     'pending_whatsapp' =>
       isEnglish ? 'Awaiting confirmation' : 'Aguardando confirmação',
+    'paid' => isEnglish ? 'Paid' : 'Pago',
     'confirmed' => isEnglish ? 'Confirmed' : 'Confirmada',
     'checked_in' => isEnglish ? 'Checked in' : 'Em permanência',
     'completed' => isEnglish ? 'Completed' : 'Finalizada',

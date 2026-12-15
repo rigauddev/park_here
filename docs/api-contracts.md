@@ -2160,6 +2160,12 @@ limitado ao cliente autenticado. Cada item pode conter `customer` (titular) e
 visão segura do cliente; informações operacionais, comissões, manutenção e
 anotações internas nunca são retornadas pela central.
 
+`GET /auth/me` retorna os dados mínimos do usuário autenticado (`id`, `name`,
+`email`, `phone` e `cpf`). O app usa esse contrato para preencher o titular em
+novas reservas turísticas sem permitir que o cliente altere a própria
+identidade; passageiros adicionais seguem a busca por CPF e o pré-cadastro
+existente.
+
 ### Frota e inventário de turismo
 
 - `GET /tourism/units/{unit_id}/fleet` lista embarcações/veículos ativos da

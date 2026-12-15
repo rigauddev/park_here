@@ -44,6 +44,32 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
   final phoneCountryCodes = <String>['+55'];
 
   @override
+  void initState() {
+    super.initState();
+    _loadLoggedCustomer();
+  }
+
+  Future<void> _loadLoggedCustomer() async {
+    final token = (await LocalStorageService().getTokens())['access'];
+    if (token == null) return;
+    try {
+      final profile = await api.getAuthorizedMap('/auth/me', token);
+      if (!mounted) return;
+      final values = Map<String, dynamic>.from(profile);
+      final fields = passengers.first;
+      fields[0].text = values['name']?.toString() ?? '';
+      fields[2].text = values['cpf']?.toString() ?? '';
+      final phone = values['phone']?.toString() ?? '';
+      fields[3].text = phone.startsWith('+55') ? phone.substring(3) : phone;
+      fields[4].text = values['email']?.toString() ?? '';
+      setState(() {});
+    } catch (_) {
+      // O formulário continua disponível mesmo quando o perfil não puder ser
+      // carregado; a API valida os dados no envio.
+    }
+  }
+
+  @override
   void dispose() {
     for (final passenger in passengers) {
       for (final controller in passenger) {
@@ -147,11 +173,12 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
         return 'Informe o nome completo válido do passageiro ${index + 1}.';
       }
       final rawDate = fields[1].text.trim();
-      if (!datePattern.hasMatch(rawDate) ||
-          DateTime.tryParse(
-                '${rawDate.substring(6)}-${rawDate.substring(3, 5)}-${rawDate.substring(0, 2)}',
-              ) ==
-              null) {
+      if (rawDate.isNotEmpty &&
+          (!datePattern.hasMatch(rawDate) ||
+              DateTime.tryParse(
+                    '${rawDate.substring(6)}-${rawDate.substring(3, 5)}-${rawDate.substring(0, 2)}',
+                  ) ==
+                  null)) {
         return 'Informe uma data de nascimento válida (dd/mm/aaaa).';
       }
       if (!_isValidCpf(fields[2].text))
@@ -442,6 +469,7 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
                       ),
                       TextField(
                         controller: fields[0],
+                        readOnly: entry.key == 0,
                         inputFormatters: [
                           FilteringTextInputFormatter.allow(
                             RegExp(r"[A-Za-zÀ-ÖØ-öø-ÿ' -]"),
@@ -451,37 +479,41 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
                           labelText: 'Nome completo',
                         ),
                       ),
-                      TextField(
-                        controller: fields[1],
-                        keyboardType: TextInputType.datetime,
-                        inputFormatters: [BrazilianInputFormatters.date],
-                        decoration: const InputDecoration(
-                          labelText: 'Data de nascimento',
+                      if (entry.key != 0) ...[
+                        TextField(
+                          controller: fields[1],
+                          keyboardType: TextInputType.datetime,
+                          inputFormatters: [BrazilianInputFormatters.date],
+                          decoration: const InputDecoration(
+                            labelText: 'Data de nascimento',
+                          ),
                         ),
-                      ),
-                      TextField(
-                        controller: fields[2],
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [BrazilianInputFormatters.cpf],
-                        decoration: const InputDecoration(labelText: 'CPF'),
-                      ),
+                        TextField(
+                          controller: fields[2],
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [BrazilianInputFormatters.cpf],
+                          decoration: const InputDecoration(labelText: 'CPF'),
+                        ),
+                      ],
                       CountryPhoneField(
                         controller: fields[3],
                         labelText: entry.key == 0
                             ? 'Contato do titular *'
                             : 'Contato (opcional)',
                         required: entry.key == 0,
+                        enabled: entry.key != 0,
                         onCountryCodeChanged: (code) {
                           phoneCountryCodes[entry.key] = code;
                         },
                       ),
-                      TextField(
-                        controller: fields[4],
-                        keyboardType: TextInputType.emailAddress,
-                        decoration: const InputDecoration(
-                          labelText: 'E-mail (opcional)',
+                      if (entry.key != 0)
+                        TextField(
+                          controller: fields[4],
+                          keyboardType: TextInputType.emailAddress,
+                          decoration: const InputDecoration(
+                            labelText: 'E-mail (opcional)',
+                          ),
                         ),
-                      ),
                       CheckboxListTile(
                         value: lifeVestRequested[entry.key],
                         onChanged: (value) => setState(

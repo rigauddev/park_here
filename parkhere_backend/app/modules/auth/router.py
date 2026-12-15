@@ -23,6 +23,17 @@ from app.modules.users.models.user_model import User
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
+@router.get("/me")
+async def current_profile(current_user: User = Depends(get_current_user)):
+    """Dados mínimos do cliente autenticado para iniciar uma reserva."""
+    return {
+        "id": current_user.id,
+        "name": current_user.name,
+        "email": current_user.email,
+        "phone": current_user.phone,
+        "cpf": current_user.cpf,
+    }
+
 @router.post("/register-parking")
 async def register_parking(
     data: RegisterParkingSchema,
