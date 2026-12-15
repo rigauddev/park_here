@@ -18,6 +18,7 @@ import 'partner_affiliates_page.dart';
 import 'guide_services_page.dart';
 import 'partner_cash_report_page.dart';
 import 'partner_feature_access_page.dart';
+import 'service_unit_settings_page.dart';
 import 'parking_convenience_page.dart';
 import 'convenience_pos_page.dart';
 import '../../rental/pages/rental_management_page.dart';
@@ -144,6 +145,18 @@ class _PartnerManagementBody extends StatelessWidget {
                               ),
                               icon: const Icon(Icons.tune_outlined),
                               label: const Text('Gestão do serviço'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: () => _open(
+                                context,
+                                ServiceUnitSettingsPage(
+                                  serviceType: unit.serviceType,
+                                  unitId: unit.id,
+                                  unitName: unit.name,
+                                ),
+                              ),
+                              icon: const Icon(Icons.settings_outlined),
+                              label: const Text('Configuração da unidade'),
                             ),
                             OutlinedButton.icon(
                               onPressed: () => _openUnit(

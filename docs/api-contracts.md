@@ -2778,3 +2778,16 @@ publicadas da unidade (`contract_text` ou o texto padrão, além do PDF anexado)
 e recebe o aceite final do cliente por `POST /rentals/reservations/{id}/contract/accept`
 com `role=customer`/`customer_on_site`, ou pela captura facial do check-in.
 O aceite da locadora não é mais necessário para liberar o veículo.
+
+### Configuração comum da unidade
+
+`GET /partners/service-units/{service_type}/{unit_id}/settings` retorna os
+dados comuns da unidade (`name`, `address`, `city`, `latitude`, `longitude`,
+`operating_hours`, `accepts_affiliates` e `is_map_visible`).
+
+`PUT` no mesmo recurso aceita o mesmo objeto e exige gestor do parceiro ou
+administrador. `service_type` pode ser `parking`, `vehicle_rental`, `tourism`,
+`sports_field` ou `car_wash`; o backend resolve a tabela de unidade correta e
+mantém inventário e operação específicos de cada módulo. A tela não altera
+tarifas, veículos, passeios ou reservas: isso continua nas telas de gestão e
+operação do respectivo módulo.

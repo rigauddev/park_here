@@ -1,5 +1,8 @@
 # Arquitetura
 
+> Modelo de conta, módulos/unidades e separação entre configuração, gestão e
+> operação: [servicehub-model.md](architecture/servicehub-model.md).
+
 ## Estrutura Atual
 
 ```text

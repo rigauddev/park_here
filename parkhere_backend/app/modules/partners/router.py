@@ -53,6 +53,7 @@ from app.modules.platform_fees.feature_catalog import feature_by_key, features_f
 from app.modules.tenants.models.tenant_models import Tenant
 from app.modules.partners.document_models import PartnerDocument
 from app.modules.rentals.models import RentalCompany, RentalReservation
+from app.modules.car_wash.models import CarWashUnit
 from app.modules.sports_fields.models import SportsField, SportsFieldReservation
 from app.modules.tourism.models import TourismOffer, TourismReservation, TourismUnit
 from app.modules.payments.models import PartnerPaymentAccount, PartnerFeeDebt, PartnerFeeSettlement, PaymentTransaction
@@ -499,6 +500,18 @@ class GuideCommissionRequest(BaseModel):
     commission_value: float = 0
     terms: dict[str, dict[str, str | float]] | None = None
     accepts_affiliates: bool | None = None
+
+
+class ServiceUnitSettingsRequest(BaseModel):
+    """Common configuration shared by every partner module/unit."""
+    name: str = Field(min_length=2, max_length=160)
+    address: str | None = Field(default=None, max_length=240)
+    city: str | None = Field(default=None, max_length=120)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    operating_hours: dict[str, dict[str, object] | None] = Field(default_factory=dict)
+    accepts_affiliates: bool = False
+    is_map_visible: bool = True
 
 
 class GuideReviewRequest(BaseModel):
@@ -1600,6 +1613,109 @@ async def approve_partner_affiliate(
         'commission_type': link.commission_type,
         'commission_value': float(link.commission_value),
     }
+
+
+async def _service_unit_for_settings(
+    db: AsyncSession, current_user: User, service_type: str, unit_id: str
+):
+    """Resolve a module unit without treating all modules as parking."""
+    if service_type in {'parking', 'sports_field'}:
+        unit = await db.scalar(select(Parking).where(
+            Parking.id == unit_id, Parking.tenant_id == current_user.tenant_id
+        ))
+    elif service_type == 'vehicle_rental':
+        unit = await db.scalar(select(RentalCompany).where(
+            RentalCompany.id == unit_id, RentalCompany.tenant_id == current_user.tenant_id
+        ))
+    elif service_type in {'tourism', 'tourism_company'}:
+        unit = await db.scalar(select(TourismUnit).where(
+            TourismUnit.id == unit_id, TourismUnit.tenant_id == current_user.tenant_id
+        ))
+    elif service_type == 'car_wash':
+        unit = await db.scalar(select(CarWashUnit).where(
+            CarWashUnit.id == unit_id, CarWashUnit.tenant_id == current_user.tenant_id
+        ))
+    else:
+        unit = None
+    if unit is None:
+        raise HTTPException(status_code=404, detail='Unidade do módulo não encontrada')
+    return unit
+
+
+def _service_unit_settings_payload(profile: PartnerProfile, unit, service_type: str) -> dict:
+    hours = getattr(unit, 'operating_hours', None)
+    try:
+        hours = json.loads(hours or '{}') if isinstance(hours, str) else (hours or {})
+    except (TypeError, ValueError):
+        hours = {}
+    return {
+        'id': unit.id,
+        'service_type': service_type,
+        'name': unit.name,
+        'address': getattr(unit, 'address', None),
+        'city': getattr(unit, 'city', None),
+        'latitude': getattr(unit, 'latitude', getattr(unit, 'lat', None)),
+        'longitude': getattr(unit, 'longitude', getattr(unit, 'lng', None)),
+        'operating_hours': hours,
+        'accepts_affiliates': bool(getattr(unit, 'accepts_affiliates', getattr(unit, 'accepts_guide_affiliates', False))),
+        'is_map_visible': bool(profile.is_map_visible),
+    }
+
+
+@router.get('/service-units/{service_type}/{unit_id}/settings')
+async def get_service_unit_settings(
+    service_type: str,
+    unit_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _ensure_partner_user(current_user)
+    profile_type = 'tourism_company' if service_type == 'tourism' else service_type
+    profile = await db.scalar(select(PartnerProfile).where(
+        PartnerProfile.tenant_id == current_user.tenant_id,
+        PartnerProfile.service_type == profile_type,
+    ))
+    if profile is None:
+        raise HTTPException(status_code=404, detail='Perfil do módulo não encontrado')
+    unit = await _service_unit_for_settings(db, current_user, service_type, unit_id)
+    return _service_unit_settings_payload(profile, unit, service_type)
+
+
+@router.put('/service-units/{service_type}/{unit_id}/settings')
+async def update_service_unit_settings(
+    service_type: str,
+    unit_id: str,
+    data: ServiceUnitSettingsRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _ensure_partner_user(current_user)
+    if current_user.role not in {UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.SUPER_ADMIN}:
+        raise HTTPException(status_code=403, detail='Somente o gestor pode editar a configuração da unidade')
+    profile_type = 'tourism_company' if service_type == 'tourism' else service_type
+    profile = await db.scalar(select(PartnerProfile).where(
+        PartnerProfile.tenant_id == current_user.tenant_id,
+        PartnerProfile.service_type == profile_type,
+    ))
+    if profile is None:
+        raise HTTPException(status_code=404, detail='Perfil do módulo não encontrado')
+    unit = await _service_unit_for_settings(db, current_user, service_type, unit_id)
+    unit.name = data.name.strip()
+    unit.address = data.address.strip() if data.address else None
+    unit.city = data.city.strip() if data.city else None
+    if service_type in {'parking', 'sports_field'}:
+        unit.lat, unit.lng = data.latitude, data.longitude
+        unit.accepts_guide_affiliates = data.accepts_affiliates
+    elif service_type != 'car_wash':
+        unit.latitude, unit.longitude = data.latitude, data.longitude
+        if hasattr(unit, 'accepts_affiliates'):
+            unit.accepts_affiliates = data.accepts_affiliates
+    else:
+        unit.latitude, unit.longitude = data.latitude, data.longitude
+    unit.operating_hours = json.dumps(data.operating_hours, ensure_ascii=False)
+    profile.is_map_visible = data.is_map_visible
+    await db.commit()
+    return _service_unit_settings_payload(profile, unit, service_type)
 
 
 @router.get('/guide/parkings')

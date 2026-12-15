@@ -68,7 +68,7 @@ O arquivo nunca deve ser commitado:
 
 ```bash
 python3 scripts/create_homolog_env.py \
-  --domain app.seudominio.com \
+  --domain app.servicehubstore.com.br \
   --allowed-ip SEU_IP_PUBLICO/32
 chmod 600 .env.homolog
 ```
@@ -96,7 +96,9 @@ não solicita código MFA e nenhum e-mail é enviado. Isso é apropriado somente
 para o piloto restrito pelo firewall/Caddy; antes de qualquer uso público,
 defina `EMAIL_ENABLED=true` e `MFA_ENABLED=true` após configurar o SES.
 
-Crie um registro DNS `A` para `app.seudominio.com` apontando para o Static IP.
+O domínio previsto é `app.servicehubstore.com.br`. Crie um registro DNS `A`
+para esse host apontando para o Static IP; durante a homologação,
+`servicehub.servehttp.com` pode continuar sendo usado.
 Edite `.env.homolog` somente no servidor e preencha o SMTP quando o SES estiver
 pronto. Não coloque tokens, senhas ou chaves no Flutter nem no Git.
 
@@ -107,7 +109,7 @@ Compile o Flutter fora do servidor quando a instância tiver 2 GB:
 ```bash
 cd parkhere_user_app
 flutter build web --release \
-  --dart-define=API_URL=https://app.seudominio.com/api \
+  --dart-define=API_URL=https://app.servicehubstore.com.br/api \
   --output=../deploy/web
 cd ..
 ```
@@ -131,7 +133,7 @@ ser carregados separadamente e nunca misturados à base dos clientes-piloto.
 O Caddy termina HTTPS e encaminha `/api` para a API. Verifique:
 
 ```bash
-curl -fsS https://app.seudominio.com/health
+curl -fsS https://app.servicehubstore.com.br/health
 docker compose --env-file .env.homolog -f compose.homolog.yml ps
 docker compose --env-file .env.homolog -f compose.homolog.yml logs --tail=100 api
 ```

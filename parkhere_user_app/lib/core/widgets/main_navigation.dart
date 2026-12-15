@@ -427,6 +427,7 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
           children: [
             _WebMenu(
               expanded: _menuExpanded,
+              onToggle: () => setState(() => _menuExpanded = !_menuExpanded),
               selectedArea: _selectedArea,
               isPartner: isPartner,
               isPartnerOwner: isPartnerOwner,
@@ -470,6 +471,7 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
           if (!_menuExpanded)
             _WebMenu(
               expanded: false,
+              onToggle: () => setState(() => _menuExpanded = !_menuExpanded),
               selectedArea: _selectedArea,
               isPartner: isPartner,
               isPartnerOwner: isPartnerOwner,
@@ -1028,6 +1030,7 @@ class _WebMenu extends ConsumerWidget {
   final bool operatorHasShiftToday;
   final List<PartnerServiceUnit> serviceUnits;
   final bool convenienceEnabled;
+  final VoidCallback? onToggle;
   final void Function(_MainArea area, [int? serviceTabIndex]) onSelected;
 
   const _WebMenu({
@@ -1042,6 +1045,7 @@ class _WebMenu extends ConsumerWidget {
     required this.operatorHasShiftToday,
     required this.serviceUnits,
     required this.convenienceEnabled,
+    this.onToggle,
     required this.onSelected,
   });
 
@@ -1064,6 +1068,17 @@ class _WebMenu extends ConsumerWidget {
           child: ListView(
             padding: EdgeInsets.all(expanded ? 16 : 4),
             children: [
+              Align(
+                alignment: expanded ? Alignment.centerRight : Alignment.center,
+                child: IconButton(
+                  tooltip: expanded ? 'Ocultar menu' : 'Mostrar menu',
+                  onPressed: onToggle,
+                  icon: Icon(
+                    expanded ? Icons.chevron_left : Icons.chevron_right,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
               if (isAdmin)
                 _MenuCategory(
                   expanded: expanded,
