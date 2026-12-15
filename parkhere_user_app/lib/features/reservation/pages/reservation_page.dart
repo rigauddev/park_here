@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../sports/pages/sports_reservation_details_page.dart';
-import '../../rental/pages/rental_reservations_page.dart';
+import 'customer_service_reservation_details_page.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/services/api_service.dart';
@@ -956,7 +956,7 @@ class _CentralReservationCard extends StatelessWidget {
     'parking' => 'Estacionamento',
     'vehicle_rental' => 'Locação de veículos',
     'sports_field' => 'Campos e quadras',
-    'tourism' => 'Passeio turístico',
+    'tourism' || 'tourism_company' => 'Turismo',
     _ => 'Serviço',
   };
 
@@ -993,12 +993,20 @@ class _CentralReservationCard extends StatelessWidget {
                   ),
                 ),
               )
-            : item['service_type'] == 'vehicle_rental'
+            : item['service_type'] == 'vehicle_rental' ||
+                  item['service_type'] == 'tourism' ||
+                  item['service_type'] == 'tourism_company'
             ? () => Navigator.of(context).push(
                 MaterialPageRoute(
-                  builder: (_) => RentalReservationsPage(
-                    companyId: item['company_id']?.toString(),
-                  ),
+                  builder: (_) =>
+                      CustomerServiceReservationDetailsPage(reservation: item),
+                ),
+              )
+            : item['id'] != null
+            ? () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) =>
+                      CustomerServiceReservationDetailsPage(reservation: item),
                 ),
               )
             : null,
@@ -1012,6 +1020,8 @@ class _CentralReservationCard extends StatelessWidget {
                 ? Icons.directions_car_outlined
                 : item['service_type'] == 'tourism'
                 ? Icons.tour_outlined
+                : item['service_type'] == 'tourism_company'
+                ? Icons.explore_outlined
                 : Icons.local_parking,
           ),
         ),
@@ -1020,7 +1030,11 @@ class _CentralReservationCard extends StatelessWidget {
         ),
         subtitle: Text('$partner\n$date · R\$ ${amount.toStringAsFixed(2)}'),
         isThreeLine: true,
-        trailing: item['service_type'] == 'sports_field'
+        trailing:
+            item['service_type'] == 'sports_field' ||
+                item['service_type'] == 'vehicle_rental' ||
+                item['service_type'] == 'tourism' ||
+                item['service_type'] == 'tourism_company'
             ? Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [

@@ -1232,6 +1232,11 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
           final filteredServices =
               (mapServicesState.asData?.value ?? const <MapServiceModel>[])
                   .where((service) {
+                    // Afiliados divulgam serviços, mas não são unidades
+                    // prestadoras e, portanto, nunca viram marcador no mapa.
+                    if (service.serviceType == 'affiliate' ||
+                        service.serviceType == 'afiliado')
+                      return false;
                     if (selectedServiceType != null &&
                         service.serviceType != selectedServiceType)
                       return false;
@@ -1307,6 +1312,8 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
                               const <MapServiceModel>[])
                           .where(
                             (service) =>
+                                service.serviceType != 'affiliate' &&
+                                service.serviceType != 'afiliado' &&
                                 service.lat != null &&
                                 service.lng != null &&
                                 (selectedCity.trim().isNotEmpty ||
@@ -2046,6 +2053,9 @@ String _serviceTypeLabel(String type) => switch (type) {
   'sports_field' => 'Campos e quadras',
   'tourism_company' => 'Agência de turismo',
   'car_wash' => 'Lava-jato',
+  'hotel' || 'lodging' => 'Hotel e pousada',
+  'convenience' || 'store' => 'Conveniência',
+  'electronics' => 'Eletrônicos',
   _ => type,
 };
 
@@ -2069,10 +2079,13 @@ String _formatServiceHours(String value) {
 IconData _iconForService(String type) => switch (type) {
   'parking' => Icons.local_parking_outlined,
   'vehicle_rental' => Icons.directions_car_outlined,
-  'tour_guide' => Icons.tour_outlined,
+  'tour_guide' => Icons.person_pin_circle_outlined,
   'sports_field' => Icons.sports_soccer_outlined,
   'tourism_company' => Icons.explore_outlined,
   'car_wash' => Icons.local_car_wash_outlined,
+  'hotel' || 'lodging' => Icons.hotel_outlined,
+  'convenience' || 'store' => Icons.storefront_outlined,
+  'electronics' => Icons.devices_other_outlined,
   _ => Icons.miscellaneous_services_outlined,
 };
 
@@ -2088,10 +2101,13 @@ class _ServiceMarker extends StatelessWidget {
         const Color(0xFF6B5CE7),
         Icons.directions_car_filled,
       ),
-      'tour_guide' => (const Color(0xFFE58A22), Icons.tour),
+      'tour_guide' => (const Color(0xFFE58A22), Icons.person_pin_circle),
       'sports_field' => (const Color(0xFF35A96B), Icons.sports_soccer),
       'tourism_company' => (const Color(0xFF13A6A6), Icons.explore),
       'car_wash' => (const Color(0xFF1F9AB5), Icons.local_car_wash),
+      'hotel' || 'lodging' => (const Color(0xFF8B5CF6), Icons.hotel),
+      'convenience' || 'store' => (const Color(0xFFDB8A28), Icons.storefront),
+      'electronics' => (const Color(0xFF475569), Icons.devices_other),
       _ => (const Color(0xFF169FC4), Icons.local_parking),
     };
     return Column(
