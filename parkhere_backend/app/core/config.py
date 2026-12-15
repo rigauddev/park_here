@@ -28,6 +28,10 @@ class Settings:
     SMTP_PASSWORD: str = os.getenv("SMTP_PASSWORD")
     SMTP_FROM: str = os.getenv("SMTP_FROM")
     EMAIL_ENABLED: bool = _bool_env("EMAIL_ENABLED", True)
+    # SES can be used through its SMTP endpoint without changing application
+    # code.  Keep the provider explicit so homologation can remain disabled.
+    EMAIL_PROVIDER: str = os.getenv("EMAIL_PROVIDER", "smtp")
+    AWS_REGION: str = os.getenv("AWS_REGION", "sa-east-1")
     # MFA remains opt-in until the transactional e-mail provider is configured.
     # Homologation sets this explicitly to false; keeping the default disabled
     # also prevents a fresh local deployment from trapping users on an
@@ -43,6 +47,11 @@ class Settings:
     MERCADO_PAGO_WEBHOOK_SECRET: str = os.getenv("MERCADO_PAGO_WEBHOOK_SECRET")
     MERCADO_PAGO_API_BASE_URL: str = os.getenv("MERCADO_PAGO_API_BASE_URL", "https://api.mercadopago.com")
     MERCADO_PAGO_WEBHOOK_URL: str = os.getenv("MERCADO_PAGO_WEBHOOK_URL")
+    # FCM HTTP v1 is opt-in. Tokens are only sent when a provider adapter is
+    # configured; no Firebase secret is ever bundled into Flutter.
+    PUSH_ENABLED: bool = _bool_env("PUSH_ENABLED", False)
+    FCM_PROJECT_ID: str = os.getenv("FCM_PROJECT_ID")
+    FCM_SERVICE_ACCOUNT_JSON: str = os.getenv("FCM_SERVICE_ACCOUNT_JSON")
     PUBLIC_APP_URL: str = os.getenv("PUBLIC_APP_URL", "http://localhost:3000")
     ANDROID_DOWNLOAD_URL: str = os.getenv("ANDROID_DOWNLOAD_URL", "")
     IOS_DOWNLOAD_URL: str = os.getenv("IOS_DOWNLOAD_URL", "")

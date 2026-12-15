@@ -120,8 +120,13 @@ docker compose --env-file .env.homolog \
 docker compose --env-file .env.homolog \
   -f compose.homolog.yml exec -T api alembic upgrade head
 docker compose --env-file .env.homolog \
-  -f compose.homolog.yml exec -T api python -m app.scripts.seed_mvp_data
+  -f compose.homolog.yml exec -T api python -m app.scripts.seed_homologation
 ```
+
+`seed_homologation` recria apenas o catálogo de homologação, sem reservas de
+demo. Ele é destrutivo para as tabelas da aplicação (mantém o histórico do
+Alembic), portanto faça backup antes de executar. Dados de demonstração devem
+ser carregados separadamente e nunca misturados à base dos clientes-piloto.
 
 O Caddy termina HTTPS e encaminha `/api` para a API. Verifique:
 
@@ -161,7 +166,7 @@ A conta começa em sandbox: remetente/domínio e destinatários precisam ser
 verificados, e a saída para produção é solicitada separadamente por região.
 Configure SPF, DKIM e DMARC no domínio e use o endpoint SMTP de SES da região
 escolhida. O backend já aceita `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`,
-`SMTP_PASSWORD` e `SMTP_FROM` no `.env.homolog`.
+`SMTP_PASSWORD`, `SMTP_FROM` e `EMAIL_PROVIDER=smtp` no `.env.homolog`.
 
 O sandbox e as cotas do SES são regionais; consulte a
 [documentação oficial de regiões e sandbox do SES](https://docs.aws.amazon.com/ses/latest/dg/regions.html).
@@ -182,6 +187,24 @@ Veja a [página oficial de preços do SNS](https://aws.amazon.com/sns/sms-pricin
 Neste commit, SES pode ser usado via SMTP; FCM/SNS ainda precisam da etapa de
 integração de tokens, credenciais e endpoints antes de serem considerados
 funcionais no produto.
+
+Para preparar a próxima etapa sem ativá-la na homologação, mantenha:
+
+```env
+PAYMENT_PROVIDER=mock
+EMAIL_ENABLED=false
+MFA_ENABLED=false
+PUSH_ENABLED=false
+AWS_REGION=sa-east-1
+```
+
+Quando Mercado Pago, SES e FCM forem homologados individualmente, altere as
+variáveis no servidor (nunca no Flutter), reinicie somente a API e valide o
+healthcheck. O Mercado Pago exige webhook HTTPS com validação de assinatura; o
+FCM HTTP v1 exige service account protegido no backend. Consulte as fontes
+oficiais do [SES](https://docs.aws.amazon.com/ses/latest/dg/request-production-access.html),
+[FCM HTTP v1](https://firebase.google.com/docs/cloud-messaging/send/v1-api) e
+[webhooks do Mercado Pago](https://www.mercadopago.com.br/developers/pt/docs/checkout-pro-preferences/payment-notifications).
 
 ## 8. Checklist antes de compartilhar o endereço
 

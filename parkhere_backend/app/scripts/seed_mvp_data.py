@@ -876,7 +876,7 @@ async def seed_homologation_valenca(include_demo_reservations: bool = False):
             company_name="This is Morro", cnpj=tourism_tenant.cnpj,
             document_type="cnpj", document_number=tourism_tenant.cnpj,
             registration_status="active", responsible_name=tourism_owner.name,
-            city="Valença", latitude=-13.359665, longitude=-39.066831,
+            city="Cairu", latitude=-13.3765, longitude=-38.9141,
             approval_status="approved",
         ))
         db.add(PartnerProfile(
@@ -916,10 +916,14 @@ async def seed_homologation_valenca(include_demo_reservations: bool = False):
             unit_kind="matrix",
             responsible_name=tourism_owner.name, document_type="cnpj",
             document_number=tourism_tenant.cnpj,
-            address="R. Des. Amâncio de Souza, 709 - Valença - BA, 45400-000",
-            street="R. Des. Amâncio de Souza", number="709", neighborhood="Centro",
-            postal_code="45400-000", city="Valença", latitude=-13.359665,
-            longitude=-39.066831, description="Passeios e experiências turísticas.",
+            # Homologação da agência This is Morro: Morro de São Paulo,
+            # município de Cairu/BA (CEP turístico 45420-000). O endereço de
+            # Valença continua reservado às unidades que realmente operam
+            # naquela cidade.
+            address="Morro de São Paulo, Cairu - BA, 45420-000",
+            street="Morro de São Paulo", number=None, neighborhood="Centro",
+            postal_code="45420-000", city="Cairu", latitude=-13.3765,
+            longitude=-38.9141, description="Passeios e experiências turísticas.",
             whatsapp_phone="557599990400", accepts_affiliates=True,
             affiliate_commission_type="percentage", affiliate_commission_value=10,
             operator_commission_type="percentage", operator_commission_value=5,
@@ -1695,7 +1699,8 @@ async def seed_homologation_valenca(include_demo_reservations: bool = False):
             status="active", is_default=True, is_active=True,
         ))
         for service_type, mode, fixed, percentage in [
-            ("parking", "percentage", 0, 1),
+            # Reservation charges are deliberately canonical.  A module must
+            # not add a second "parking/module" fee on top of these two rows.
             ("additional_services", "percentage", 0, 5),
             ("guide_commission", "percentage", 0, 10),
             # Todas as reservas usam as duas taxas canônicas abaixo: 1% para
@@ -1704,19 +1709,23 @@ async def seed_homologation_valenca(include_demo_reservations: bool = False):
             ("reservation_customer", "percentage", 0, 1),
             ("reservation_partner", "percentage", 0, 3),
             ("cancellation", "fixed", 5, 0),
-            ("module", "percentage", 0, 3),
         ]:
             db.add(PlatformFee(service_type=service_type, fee_mode=mode,
                                fixed_amount=fixed, percentage=percentage,
                                min_fee=0, is_active=True))
-        db.add_all([
-            PartnerPlatformFee(tenant_id=rental_tenant.id, service_type="reservation_customer", fee_mode="percentage", percentage=1, fixed_amount=0, min_fee=0, is_active=True),
-            PartnerPlatformFee(tenant_id=rental_tenant.id, service_type="reservation_partner", fee_mode="percentage", percentage=3, fixed_amount=0, min_fee=0, is_active=True),
-            PartnerPlatformFee(tenant_id=hybrid_tenant.id, service_type="reservation_customer", fee_mode="percentage", percentage=1, fixed_amount=0, min_fee=0, is_active=True),
-            PartnerPlatformFee(tenant_id=hybrid_tenant.id, service_type="reservation_partner", fee_mode="percentage", percentage=3, fixed_amount=0, min_fee=0, is_active=True),
-            PartnerPlatformFee(tenant_id=tourism_tenant.id, service_type="reservation_customer", fee_mode="percentage", percentage=1, fixed_amount=0, min_fee=0, is_active=True),
-            PartnerPlatformFee(tenant_id=tourism_tenant.id, service_type="reservation_partner", fee_mode="percentage", percentage=3, fixed_amount=0, min_fee=0, is_active=True),
-        ])
+        # Every homologation partner receives the same explicit default.  The
+        # partner panel can later override these rows without creating a new
+        # fee type or duplicating the reservation charge.
+        homolog_fee_tenants = (
+            tenant, rental_tenant, hybrid_tenant, cotia_tenant, sports_tenant,
+            tourism_tenant, tourism_demo_tenant, lolli_tenant, ituana_tenant,
+            car_wash_tenant,
+        )
+        for homolog_tenant in homolog_fee_tenants:
+            db.add_all([
+                PartnerPlatformFee(tenant_id=homolog_tenant.id, service_type="reservation_customer", fee_mode="percentage", percentage=1, fixed_amount=0, min_fee=0, is_active=True),
+                PartnerPlatformFee(tenant_id=homolog_tenant.id, service_type="reservation_partner", fee_mode="percentage", percentage=3, fixed_amount=0, min_fee=0, is_active=True),
+            ])
         for feature in ("financial_management", "dashboard", "convenience_management"):
             db.add(PartnerFeatureEntitlement(tenant_id=tenant.id, feature_key=feature,
                                               is_enabled=(feature == "financial_management"),
@@ -3581,13 +3590,6 @@ async def ensure_seed_reservations(db, commit=True):
 
 async def ensure_platform_fees(db, commit=True):
     fee_specs = {
-        "parking": {
-            "fee_mode": "hybrid",
-            "fixed_amount": 0,
-            "percentage": 1,
-            "min_fee": 0,
-            "max_fee": None,
-        },
         "car_wash": {
             "fee_mode": "hybrid",
             "fixed_amount": 2,
@@ -3662,6 +3664,7 @@ async def ensure_platform_fees(db, commit=True):
     # Remove legacy module-specific rows so rerunning the seed cannot leave
     # duplicate reservation fees visible in the administration panel.
     legacy_fee_types = (
+        "parking", "module",
         "vehicle_rental_customer", "vehicle_rental_partner",
         "tourism_customer", "tourism_partner",
     )
