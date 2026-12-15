@@ -14,7 +14,11 @@ import '../../account/providers/account_provider.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../checkin_checkout/models/pre_checkin_model.dart';
 import '../../checkin_checkout/pages/route_preview_page.dart';
-import 'partner_services_page.dart';
+import '../../rental/pages/rental_company_page.dart';
+import '../../sports/pages/sports_field_booking_page.dart';
+import '../../tourism/pages/tourism_services_page.dart';
+import '../../car_wash/car_wash_services_page.dart';
+import 'guide_partner_page.dart';
 import '../../reservation/providers/pre_reservation_provider.dart';
 import '../models/map_service_model.dart';
 import '../models/parking_model.dart';
@@ -401,16 +405,6 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
   }
 
   void _openMapService(MapServiceModel service, {ParkingModel? parking}) {
-    final indexedServices =
-        ref.read(mapServicesProvider).value ?? const <MapServiceModel>[];
-    final partnerServices = <MapServiceModel>{
-      ...indexedServices.where(
-        (item) => service.partnerId != null
-            ? item.partnerId == service.partnerId
-            : item.name == service.name && item.city == service.city,
-      ),
-      service,
-    }.toList();
     final label = _serviceTypeLabel(service.serviceType);
     showModalBottomSheet<void>(
       context: context,
@@ -502,22 +496,20 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
                 child: FilledButton.icon(
                   onPressed: () {
                     Navigator.pop(sheetContext);
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => PartnerServicesPage(
-                          service: service,
-                          parking: parking,
-                          partnerServices: partnerServices,
-                          onOpenParking: parking == null
-                              ? null
-                              : () => openParkingDetails(
-                                  context,
-                                  parking,
-                                  LatLng(parking.lat, parking.lng),
-                                ),
-                        ),
-                      ),
-                    );
+                    if (service.serviceType == 'parking' && parking != null) {
+                      openParkingDetails(
+                        context,
+                        parking,
+                        LatLng(parking.lat, parking.lng),
+                      );
+                      return;
+                    }
+                    final page = _publicModulePage(service);
+                    if (page != null) {
+                      Navigator.of(
+                        context,
+                      ).push(MaterialPageRoute(builder: (_) => page));
+                    }
                   },
                   icon: const Icon(Icons.grid_view_rounded),
                   label: const Text('Acessar página do parceiro'),
@@ -528,6 +520,26 @@ class _HomeMapPageState extends ConsumerState<HomeMapPage> {
         ),
       ),
     );
+  }
+
+  Widget? _publicModulePage(MapServiceModel service) {
+    return switch (service.serviceType) {
+      'vehicle_rental' => RentalCompanyPage(
+        company: {
+          'id': service.id,
+          'name': service.name,
+          'address': service.city,
+        },
+      ),
+      'sports_field' => SportsFieldBookingPage(
+        unitId: service.id,
+        unitName: service.name,
+      ),
+      'tourism_company' => TourismServicesPage(initialUnitId: service.id),
+      'car_wash' => CarWashServicesPage(initialUnitId: service.id),
+      'tour_guide' => GuidePartnerPage(service: service),
+      _ => null,
+    };
   }
 
   Future<void> openParkingDetails(

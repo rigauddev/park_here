@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 
+import '../../../core/i18n/app_localizations.dart';
 import '../../../core/theme/app_theme.dart';
 
 /// Detalhes seguros da reserva para o cliente.
@@ -27,6 +30,65 @@ class CustomerServiceReservationDetailsPage extends StatelessWidget {
     _ => 'Serviço reservado',
   };
 
+  String _statusLabel(BuildContext context, String value) {
+    return context.strings.reservationStatus(value);
+  }
+
+  Future<void> _printReceipt(BuildContext context) async {
+    final number = _text('reservation_number', _text('code', 'Reserva'));
+    final service = _serviceLabel();
+    final partner = _text('partner_name', 'Parceiro');
+    final amount = _money(reservation['amount'] ?? reservation['total_amount']);
+    final status = _statusLabel(
+      context,
+      _text('payment_status', _text('status')),
+    );
+    await Printing.layoutPdf(
+      onLayout: (_) async {
+        final document = pw.Document();
+        document.addPage(
+          pw.Page(
+            build: (_) => pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(
+                  'ServiceHub',
+                  style: pw.TextStyle(
+                    fontSize: 22,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+                pw.SizedBox(height: 16),
+                pw.Text(
+                  'Comprovante de reserva',
+                  style: pw.TextStyle(
+                    fontSize: 16,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+                pw.Divider(),
+                pw.Text('Número: $number'),
+                pw.Text('Serviço: $service'),
+                pw.Text('Parceiro: $partner'),
+                pw.Text('Início: ${_text('starts_at')}'),
+                pw.Text('Fim: ${_text('ends_at')}'),
+                pw.SizedBox(height: 12),
+                pw.Text('Pagamento: $status'),
+                pw.Text(
+                  'Total: $amount',
+                  style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+                ),
+                pw.SizedBox(height: 20),
+                pw.Text('Emitido pelo ServiceHub'),
+              ],
+            ),
+          ),
+        );
+        return document.save();
+      },
+    );
+  }
+
   String _money(dynamic value) {
     final amount = value is num ? value.toDouble() : double.tryParse('$value');
     if (amount == null) return '—';
@@ -35,7 +97,7 @@ class CustomerServiceReservationDetailsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final status = _text('status', 'Em análise');
+    final status = _statusLabel(context, _text('status', 'pending'));
     final amount = reservation['amount'] ?? reservation['total_amount'];
     final number = _text('reservation_number', _text('code', 'Reserva'));
     final service = _serviceLabel();
@@ -99,7 +161,12 @@ class CustomerServiceReservationDetailsPage extends StatelessWidget {
                   title: 'Pagamento',
                   icon: Icons.payments_outlined,
                   children: [
-                    _DetailRow('Status', _text('payment_status', status)),
+                    _DetailRow(
+                      'Status',
+                      context.strings.paymentStatus(
+                        _text('payment_status', _text('status')),
+                      ),
+                    ),
                     _DetailRow('Forma', _text('payment_method', 'A definir')),
                     _DetailRow('Total', _money(amount)),
                     if (reservation['customer_fee_amount'] != null)
@@ -107,8 +174,30 @@ class CustomerServiceReservationDetailsPage extends StatelessWidget {
                         'Taxa administrativa',
                         _money(reservation['customer_fee_amount']),
                       ),
+                    OutlinedButton.icon(
+                      onPressed: () => _printReceipt(context),
+                      icon: const Icon(Icons.receipt_long_outlined),
+                      label: const Text('Gerar comprovante'),
+                    ),
                   ],
                 ),
+                if ((reservation['participants'] as List?)?.isNotEmpty ==
+                    true) ...[
+                  const SizedBox(height: 12),
+                  _SectionCard(
+                    title: 'Usuários da reserva',
+                    icon: Icons.group_outlined,
+                    children: [
+                      for (final participant
+                          in (reservation['participants'] as List)
+                              .whereType<Map>())
+                        _ParticipantRow(
+                          participant: Map<String, dynamic>.from(participant),
+                          statusLabel: (value) => _statusLabel(context, value),
+                        ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 20),
                 if (reservation['can_pay'] == true ||
                     _text('payment_status').toLowerCase().contains('pend'))
@@ -189,4 +278,29 @@ class _DetailRow extends StatelessWidget {
       ],
     ),
   );
+}
+
+class _ParticipantRow extends StatelessWidget {
+  final Map<String, dynamic> participant;
+  final String Function(String) statusLabel;
+
+  const _ParticipantRow({required this.participant, required this.statusLabel});
+
+  @override
+  Widget build(BuildContext context) {
+    final name = participant['name']?.toString().trim();
+    final payment = participant['payment_status']?.toString();
+    final contact = participant['phone']?.toString().trim();
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+      title: Text(name == null || name.isEmpty ? 'Participante' : name),
+      subtitle: Text(
+        [
+          if (contact != null && contact.isNotEmpty) contact,
+          if (payment != null && payment.isNotEmpty) statusLabel(payment),
+        ].join(' · '),
+      ),
+    );
+  }
 }

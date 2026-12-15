@@ -43,6 +43,12 @@ async def central_reservations(
     if current_user.role.value != "customer":
         raise HTTPException(status_code=403, detail="A central de reservas é exclusiva do cliente")
     rows: list[dict] = []
+    customer_summary = {
+        "name": current_user.name,
+        "email": current_user.email,
+        "phone": current_user.phone,
+        "cpf": current_user.cpf,
+    }
     if service_type in (None, "parking"):
         result = await db.execute(
             select(Reservation, Parking.name).join(Parking, Parking.id == Reservation.parking_id)
@@ -50,7 +56,8 @@ async def central_reservations(
         )
         rows.extend({"id": r.id, "reservation_number": f"EST-{r.id[:8].upper()}", "service_type": "parking", "partner_name": name,
                      "status": r.status, "payment_status": r.payment_status,
-                     "starts_at": r.created_at.isoformat(), "amount": float(r.final_total or r.estimated_total or 0)}
+                     "starts_at": r.created_at.isoformat(), "amount": float(r.final_total or r.estimated_total or 0),
+                     "customer": customer_summary, "participants": [customer_summary]}
                     for r, name in result.all())
     if service_type in (None, "vehicle_rental"):
         result = await db.execute(
@@ -62,7 +69,8 @@ async def central_reservations(
         rows.extend({"id": r.id, "reservation_number": f"LOC-{r.id[:8].upper()}", "company_id": r.company_id, "service_type": "vehicle_rental", "partner_name": c.name,
                      "service_name": f"{v.brand} {v.model}", "status": r.status,
                      "payment_status": r.payment_status, "starts_at": r.start_date.isoformat(),
-                     "ends_at": r.end_date.isoformat(), "amount": float(r.final_total or r.total_price or 0)}
+                     "ends_at": r.end_date.isoformat(), "amount": float(r.final_total or r.total_price or 0),
+                     "customer": customer_summary, "participants": [customer_summary]}
                     for r, v, c in result.all())
     if service_type in (None, "sports_field"):
         result = await db.execute(
@@ -77,7 +85,11 @@ async def central_reservations(
         rows.extend({"id": r.id, "reservation_number": f"ESP-{r.id[:8].upper()}", "service_type": "sports_field", "partner_name": "Serviço esportivo",
                      "service_name": name, "status": r.status, "payment_status": r.payment_status,
                      "starts_at": r.starts_at.isoformat(), "ends_at": r.ends_at.isoformat(),
-                     "amount": float(r.total_amount or 0)} for r, name in result.all())
+                     "amount": float(r.total_amount or 0), "customer": customer_summary,
+                     "participants": [{"name": p.name, "cpf": p.cpf, "email": p.email, "phone": p.phone,
+                                       "status": p.status, "payment_status": p.payment_status}
+                                      for p in await db.scalars(select(SportsReservationParticipant).where(SportsReservationParticipant.reservation_id == r.id))]}
+                    for r, name in result.all())
     if service_type in (None, "tourism"):
         result = await db.execute(
             select(TourismReservation, TourismOffer, TourismUnit)
@@ -94,7 +106,11 @@ async def central_reservations(
                      "service_type": "tourism", "partner_name": u.name, "service_name": o.name,
                      "status": r.status, "payment_status": r.payment_status,
                      "starts_at": r.scheduled_date.isoformat(), "amount": float(r.agreed_amount or o.price or 0),
-                     "party_size": r.party_size} for r, o, u in result.all())
+                     "party_size": r.party_size, "customer": customer_summary,
+                     "participants": [{"name": p.name, "cpf": p.cpf, "email": p.email, "phone": p.phone,
+                                       "payment_status": p.payment_status}
+                                      for p in await db.scalars(select(TourismReservationParticipant).where(TourismReservationParticipant.reservation_id == r.id))]}
+                    for r, o, u in result.all())
     rows.sort(key=lambda item: item.get("starts_at") or "", reverse=True)
     start = (page - 1) * page_size
     return {"items": rows[start:start + page_size], "page": page, "page_size": page_size, "total": len(rows)}

@@ -2154,7 +2154,11 @@ outros módulos não dependem da tabela legada de estacionamentos.
 `GET /reservations/central?page=1&page_size=5|15|30&service_type=...` agrega
 reservas de estacionamento, locação, campos/quadras e turismo, ordenadas pelas
 mais recentes. O retorno contém `items`, `page`, `page_size` e `total`, sempre
-limitado ao cliente autenticado.
+limitado ao cliente autenticado. Cada item pode conter `customer` (titular) e
+`participants` (participantes vinculados), além de `payment_status`,
+`payment_method`, `amount`, `starts_at` e `ends_at`. Esses dados alimentam a
+visão segura do cliente; informações operacionais, comissões, manutenção e
+anotações internas nunca são retornadas pela central.
 
 ### Frota e inventário de turismo
 

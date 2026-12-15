@@ -4,6 +4,7 @@ import '../../sports/pages/sports_reservation_details_page.dart';
 import 'customer_service_reservation_details_page.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/i18n/app_localizations.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
 import '../../../core/widgets/api_feedback.dart';
@@ -960,11 +961,18 @@ class _CentralReservationCard extends StatelessWidget {
     _ => 'Serviço',
   };
 
+  String _statusLabel(BuildContext context, String value) {
+    return context.strings.reservationStatus(value);
+  }
+
   @override
   Widget build(BuildContext context) {
     final service = _serviceLabel(item['service_type']?.toString());
     final name = item['service_name']?.toString();
-    final status = item['status']?.toString() ?? '—';
+    final status = _statusLabel(
+      context,
+      item['status']?.toString() ?? 'pending',
+    );
     final partner = item['partner_name']?.toString() ?? 'Parceiro';
     final date = item['starts_at']?.toString() ?? '—';
     final amount = (item['amount'] as num?)?.toDouble() ?? 0;
