@@ -2376,6 +2376,16 @@ No modo QR, a leitura usa `POST /tourism/departures/{departure_id}/scan`; no
 modo geolocalização, o check-in individual recebe `latitude` e `longitude` e
 exige proximidade de até 200 metros da unidade. O modo manual não exige código.
 
+### Tokens de notificação
+
+`POST /notifications/devices` registra ou atualiza o token do dispositivo do
+usuário autenticado. O corpo contém `token`, `platform` (`android`, `ios`,
+`web` ou `unknown`), `app_version` e `device_label` opcionais. O mesmo token
+pode ser associado novamente ao usuário após reinstalação; o registro anterior
+é reativado. `DELETE /notifications/devices/{token}` desativa o dispositivo.
+O cadastro é provider-neutral e não envia mensagens enquanto `PUSH_ENABLED` for
+`false`.
+
 ### Taxa de reserva da locação veicular
 
 `POST /rentals/plans` e `GET /rentals/companies/{company_id}/plans` incluem:

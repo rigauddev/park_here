@@ -1,0 +1,70 @@
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import get_db
+from app.core.dependencies import get_current_user
+from app.modules.users.models.user_model import User
+
+from .models import PushDeviceToken
+
+router = APIRouter(prefix="/notifications", tags=["Notifications"])
+
+
+class DeviceTokenInput(BaseModel):
+    token: str = Field(min_length=20, max_length=512)
+    platform: str = Field(default="unknown", pattern=r"^(android|ios|web|unknown)$")
+    app_version: str | None = Field(default=None, max_length=40)
+    device_label: str | None = Field(default=None, max_length=120)
+
+
+@router.post("/devices", status_code=200)
+async def register_device_token(
+    data: DeviceTokenInput,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Register or refresh the current user's FCM/APNs token.
+
+    Registration is provider-neutral. Delivery remains disabled while
+    PUSH_ENABLED=false and will be added by the provider adapter later.
+    """
+    row = await db.scalar(select(PushDeviceToken).where(PushDeviceToken.token == data.token))
+    if row is None:
+        row = PushDeviceToken(
+            user_id=current_user.id,
+            tenant_id=current_user.tenant_id,
+            token=data.token,
+        )
+        db.add(row)
+    elif row.user_id != current_user.id:
+        row.user_id = current_user.id
+        row.tenant_id = current_user.tenant_id
+    row.platform = data.platform
+    row.app_version = data.app_version
+    row.device_label = data.device_label
+    row.is_active = True
+    row.last_error = None
+    await db.commit()
+    await db.refresh(row)
+    return {"id": row.id, "platform": row.platform, "active": row.is_active}
+
+
+@router.delete("/devices/{token}", status_code=204)
+async def deactivate_device_token(
+    token: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    row = await db.scalar(select(PushDeviceToken).where(
+        PushDeviceToken.token == token,
+        PushDeviceToken.user_id == current_user.id,
+    ))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Dispositivo não encontrado")
+    row.is_active = False
+    row.deleted_at = datetime.now(timezone.utc)
+    await db.commit()

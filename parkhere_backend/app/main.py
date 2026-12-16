@@ -20,6 +20,7 @@ from app.modules.rentals.router import router as rentals_router
 from app.modules.sports_fields.router import router as sports_fields_router
 from app.modules.tourism.router import router as tourism_router
 from app.modules.car_wash.router import router as car_wash_router
+from app.modules.notifications.router import router as notifications_router
 
 app = FastAPI(
     title="ServiceHub SaaS API",
@@ -71,6 +72,7 @@ app.include_router(rentals_router)
 app.include_router(sports_fields_router)
 app.include_router(tourism_router)
 app.include_router(car_wash_router)
+app.include_router(notifications_router)
 
 
 @app.get("/health")
