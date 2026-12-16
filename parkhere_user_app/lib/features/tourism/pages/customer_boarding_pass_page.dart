@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:pdf/pdf.dart' as pdf;
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -78,15 +79,15 @@ class _CustomerBoardingPassPageState extends State<CustomerBoardingPassPage> {
     );
     await Printing.layoutPdf(
       onLayout: (_) async {
-        final pdf = pw.Document();
+        final document = pw.Document();
         final logo = pw.MemoryImage(logoBytes.buffer.asUint8List());
-        pdf.addPage(
+        document.addPage(
           pw.Page(
-            pageFormat: const pw.PdfPageFormat(419, 595),
+            pageFormat: const pdf.PdfPageFormat(419, 595),
             build: (_) => pw.Container(
               padding: const pw.EdgeInsets.all(22),
               decoration: pw.BoxDecoration(
-                border: pw.Border.all(color: pw.PdfColors.blue900, width: 2),
+                border: pw.Border.all(color: pdf.PdfColors.blue900, width: 2),
                 borderRadius: pw.BorderRadius.circular(14),
               ),
               child: pw.Column(
@@ -101,7 +102,7 @@ class _CustomerBoardingPassPageState extends State<CustomerBoardingPassPage> {
                         style: pw.TextStyle(
                           fontSize: 24,
                           fontWeight: pw.FontWeight.bold,
-                          color: pw.PdfColors.blue900,
+                          color: pdf.PdfColors.blue900,
                         ),
                       ),
                     ],
@@ -110,7 +111,7 @@ class _CustomerBoardingPassPageState extends State<CustomerBoardingPassPage> {
                     partner,
                     style: const pw.TextStyle(
                       fontSize: 11,
-                      color: pw.PdfColors.grey700,
+                      color: pdf.PdfColors.grey700,
                     ),
                   ),
                   pw.SizedBox(height: 18),
@@ -143,7 +144,7 @@ class _CustomerBoardingPassPageState extends State<CustomerBoardingPassPage> {
             ),
           ),
         );
-        return Uint8List.fromList(await pdf.save());
+        return Uint8List.fromList(await document.save());
       },
     );
   }
