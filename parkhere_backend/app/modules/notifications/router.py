@@ -7,7 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
+from app.core.config import settings
+from app.core.push_service import PushService
 from app.modules.users.models.user_model import User
+from app.modules.users.models.user_model_role_enum import UserRoleEnum
 
 from .models import PushDeviceToken
 
@@ -19,6 +22,12 @@ class DeviceTokenInput(BaseModel):
     platform: str = Field(default="unknown", pattern=r"^(android|ios|web|unknown)$")
     app_version: str | None = Field(default=None, max_length=40)
     device_label: str | None = Field(default=None, max_length=120)
+
+
+class TestNotificationInput(BaseModel):
+    user_id: str
+    title: str = Field(min_length=1, max_length=120)
+    body: str = Field(min_length=1, max_length=500)
 
 
 @router.post("/devices", status_code=200)
@@ -68,3 +77,15 @@ async def deactivate_device_token(
     row.is_active = False
     row.deleted_at = datetime.now(timezone.utc)
     await db.commit()
+
+
+@router.post("/test", status_code=200)
+async def send_test_notification(
+    data: TestNotificationInput,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role != UserRoleEnum.SUPER_ADMIN:
+        raise HTTPException(status_code=403, detail="Somente o administrador pode testar notificações")
+    delivered = await PushService.send_to_user(db, data.user_id, data.title, data.body, {"type": "test"})
+    return {"delivered": delivered, "push_enabled": settings.PUSH_ENABLED}

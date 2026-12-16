@@ -2385,6 +2385,10 @@ pode ser associado novamente ao usuário após reinstalação; o registro anteri
 é reativado. `DELETE /notifications/devices/{token}` desativa o dispositivo.
 O cadastro é provider-neutral e não envia mensagens enquanto `PUSH_ENABLED` for
 `false`.
+`POST /notifications/test` é restrito ao superadministrador e envia uma
+notificação de teste para os tokens ativos de um usuário. O retorno informa a
+quantidade entregue; tokens rejeitados permanentemente pelo FCM são
+desativados automaticamente.
 
 ### Taxa de reserva da locação veicular
 

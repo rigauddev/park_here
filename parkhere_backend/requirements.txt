@@ -13,5 +13,6 @@ cryptography
 python-jose[cryptography]
 pydantic[email]
 python-multipart
+google-auth
 bcrypt==4.0.1
 passlib[bcrypt]==1.7.4
