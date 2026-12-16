@@ -217,6 +217,29 @@ O envio pode ser direcionado a token de dispositivo, tópico ou condição. A
 [documentação HTTP v1 do FCM](https://firebase.google.com/docs/cloud-messaging/send/v1-api?hl=pt-br)
 detalha os destinos e as credenciais. Nunca use a chave privada no cliente.
 
+### Configuração do aplicativo Flutter
+
+Depois de autenticar no Firebase CLI, execute na pasta `parkhere_user_app`:
+
+```bash
+firebase login
+dart pub global activate flutterfire_cli
+flutterfire configure --project=servicehubstore
+flutter pub get
+```
+
+Selecione Android, iOS e Web somente quando cada plataforma estiver pronta. O
+comando gera `lib/firebase_options.dart` e os arquivos nativos. Para Android,
+confirme `android/app/google-services.json`; para iOS, confirme
+`ios/Runner/GoogleService-Info.plist` e configure a chave APNs no Firebase/Xcode.
+Esses arquivos identificam o aplicativo, mas devem ser gerados para o projeto
+correto e não compartilhados entre clientes.
+
+Após o login, o Flutter solicita permissão, registra a instalação no FCM e
+envia o token para `POST /notifications/devices`. O backend não bloqueia o
+login quando o Firebase ainda não foi configurado. Para o primeiro teste, use
+um aparelho Android com Google Play Services ou um dispositivo iOS físico.
+
 Para preparar a próxima etapa sem ativá-la na homologação, mantenha:
 
 ```env

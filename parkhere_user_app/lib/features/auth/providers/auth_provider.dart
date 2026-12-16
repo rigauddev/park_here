@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/legacy.dart';
 
 import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
+import '../../../core/services/push_notification_service.dart';
 import '../../../core/widgets/api_feedback.dart';
 import '../models/auth_state.dart';
 
@@ -69,6 +71,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
         role: role,
         tenantId: tenantId,
         clearMfaToken: true,
+      );
+      unawaited(
+        PushNotificationService.instance.registerForUser(tokens["access"]!),
       );
     } else if (state.status == AuthStatus.initial ||
         state.status == AuthStatus.loading) {
@@ -144,6 +149,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
         } catch (_) {
           // Keep the in-memory session authenticated if storage is unavailable.
         }
+        unawaited(
+          PushNotificationService.instance.registerForUser(accessToken),
+        );
         return;
       }
 
