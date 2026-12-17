@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -30,15 +31,22 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
   String _status = 'Todos';
   String _type = 'Todos';
   bool _loading = true;
+  Timer? _refreshTimer;
 
   @override
   void initState() {
     super.initState();
     _load();
+    // MVP realtime: refresh the operational board without interrupting the
+    // operator. This can later be replaced by WebSocket/SSE events.
+    _refreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) _load(showLoading: false);
+    });
   }
 
   @override
   void dispose() {
+    _refreshTimer?.cancel();
     _search.dispose();
     super.dispose();
   }
@@ -73,8 +81,8 @@ class _SportsFieldOperationsPageState extends State<SportsFieldOperationsPage> {
     _message('URL pública copiada: $url');
   }
 
-  Future<void> _load() async {
-    setState(() => _loading = true);
+  Future<void> _load({bool showLoading = true}) async {
+    if (showLoading) setState(() => _loading = true);
     try {
       final token = await _token();
       final fields = await _api.getAuthorized(

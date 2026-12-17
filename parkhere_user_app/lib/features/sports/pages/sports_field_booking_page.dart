@@ -850,12 +850,13 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
   Future<void> _saveParticipants(String reservationId, String token) async {
     final seen = <String>{};
     final drafts = <({String cpf, String name, String email, String phone})>[
-      (
-        cpf: _holderCpf.text.trim(),
-        name: _holderName.text.trim(),
-        email: _holderEmail.text.trim(),
-        phone: _holderPhone.text.trim(),
-      ),
+      if (widget.operatorMode)
+        (
+          cpf: _holderCpf.text.trim(),
+          name: _holderName.text.trim(),
+          email: _holderEmail.text.trim(),
+          phone: _holderPhone.text.trim(),
+        ),
       ..._participants.map(
         (participant) => (
           cpf: participant.cpf.text.trim(),
@@ -956,6 +957,24 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
     } finally {
       if (mounted) setState(() => _lookingUpParticipants.remove(draft));
     }
+  }
+
+  Future<void> _preRegisterDraft({
+    required String cpf,
+    required String name,
+    required String email,
+    String? phone,
+  }) async {
+    final token = (await LocalStorageService().getTokens())['access'];
+    if (token == null) throw Exception('Sessão expirada.');
+    final result = await _api.postAuthorized('/sports/customers/pre-register', {
+      'cpf': cpf,
+      'name': name,
+      'email': email,
+      if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
+    }, token);
+    final customer = (result['customer'] as Map?)?.cast<String, dynamic>();
+    if (customer == null) throw Exception('Não foi possível validar o cliente.');
   }
 
   void _message(String message) {
@@ -1165,7 +1184,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
                 ),
                 const SizedBox(height: 10),
                 FilledButton(
-                  onPressed: () {
+                  onPressed: () async {
                     if (_holderCpf.text.replaceAll(RegExp(r'\D'), '').length !=
                         11) {
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -1237,7 +1256,39 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
                         return;
                       }
                     }
-                    Navigator.pop(sheetContext, true);
+                    // Do this before creating the reservation. A duplicate
+                    // phone/e-mail or an invalid pre-registration must never
+                    // leave an orphan reservation behind.
+                    try {
+                      setSheetState(() => _saving = true);
+                      if (widget.operatorMode) {
+                        await _preRegisterDraft(
+                          cpf: _holderCpf.text.trim(),
+                          name: _holderName.text.trim(),
+                          email: _holderEmail.text.trim(),
+                          phone: _holderPhone.text.trim(),
+                        );
+                      }
+                      for (final participant in _participants) {
+                        await _preRegisterDraft(
+                          cpf: participant.cpf.text.trim(),
+                          name: participant.name.text.trim(),
+                          email: participant.email.text.trim(),
+                          phone: participant.phone.text.trim(),
+                        );
+                      }
+                      if (sheetContext.mounted) {
+                        Navigator.pop(sheetContext, true);
+                      }
+                    } catch (error) {
+                      if (sheetContext.mounted) {
+                        ScaffoldMessenger.of(sheetContext).showSnackBar(
+                          SnackBar(content: Text('$error')),
+                        );
+                      }
+                    } finally {
+                      if (sheetContext.mounted) setSheetState(() => _saving = false);
+                    }
                   },
                   child: const Text('Continuar para pagamento'),
                 ),

@@ -25,6 +25,11 @@ from app.modules.users.models.user_model_role_enum import UserRoleEnum
 
 class CustomerOnboardingService:
     @staticmethod
+    def activation_url(customer: User) -> str:
+        activation_token = create_first_access_token(customer.id)
+        return f"{settings.PUBLIC_APP_URL.rstrip('/')}?activate_token={quote(activation_token, safe='')}"
+
+    @staticmethod
     async def find_by_cpf(db: AsyncSession, cpf: str) -> User | None:
         digits = re.sub(r"\D", "", cpf)
         return await db.scalar(select(User).where(
@@ -46,8 +51,7 @@ class CustomerOnboardingService:
 
     @staticmethod
     def _activation_message(customer: User, source: str) -> tuple[str | None, bool]:
-        activation_token = create_first_access_token(customer.id)
-        activation_url = f"{settings.PUBLIC_APP_URL.rstrip('/')}?activate_token={quote(activation_token, safe='')}"
+        activation_url = CustomerOnboardingService.activation_url(customer)
         delivered = EmailService.send_email(
             customer.email,
             "Ative seu acesso ao ServiceHub",
@@ -87,6 +91,10 @@ class CustomerOnboardingService:
         customer = await CustomerOnboardingService.find_by_cpf(db, normalized_cpf) if normalized_cpf else None
         if customer is None and normalized_email:
             customer = await CustomerOnboardingService.find_by_email(db, normalized_email)
+        if normalized_phone:
+            phone_owner = await db.scalar(select(User).where(User.phone == normalized_phone))
+            if phone_owner is not None and (customer is None or phone_owner.id != customer.id):
+                raise HTTPException(status_code=409, detail="Telefone já pertence a outro cadastro")
         if customer is not None:
             # A pre-cadastro may have been created with only an e-mail. Once
             # the participant supplies the CPF, complete that record. Never

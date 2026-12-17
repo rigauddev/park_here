@@ -7,6 +7,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.config import settings
 from app.core.dependencies import get_current_user
 from app.modules.parkings.models import Parking
 from app.modules.users.models.user_model import User
@@ -96,6 +97,10 @@ class SportsParticipantInput(BaseModel):
     phone: str | None = Field(default=None, max_length=20)
 
 
+class SportsParticipantPreRegistrationInput(SportsParticipantInput):
+    pass
+
+
 class SportsSkillRatingInput(BaseModel):
     participant_id: str
     skill_key: str = Field(min_length=2, max_length=60)
@@ -131,22 +136,29 @@ def _payload(field: SportsField) -> dict:
 
 
 def _reservation_payload(row: SportsFieldReservation, review: SportsFieldReview | None = None) -> dict:
+    def iso(value):
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.isoformat()
+
     return {
         "id": row.id,
         "reservation_number": f"ESP-{row.id[:8].upper()}",
         "field_id": row.field_id,
-        "starts_at": row.starts_at.isoformat(),
-        "ends_at": row.ends_at.isoformat(),
+        "starts_at": iso(row.starts_at),
+        "ends_at": iso(row.ends_at),
         "status": row.status,
         "payment_status": row.payment_status,
         "payment_method": row.payment_method,
         "total_amount": row.total_amount,
         "extra_amount": row.extra_amount,
         "extras": json.loads(row.extras or "[]"),
-        "checked_in_at": row.checked_in_at.isoformat() if row.checked_in_at else None,
-        "checked_out_at": row.checked_out_at.isoformat() if row.checked_out_at else None,
+        "checked_in_at": iso(row.checked_in_at),
+        "checked_out_at": iso(row.checked_out_at),
         "recurrence_group_id": row.recurrence_group_id,
-        "recurrence_until": row.recurrence_until.isoformat() if row.recurrence_until else None,
+        "recurrence_until": iso(row.recurrence_until),
         "review": {
             "service_rating": review.service_rating,
             "space_rating": review.space_rating,
@@ -203,7 +215,16 @@ async def public_fields(unit_id: str, db: AsyncSession = Depends(get_db)):
         SportsField.parking_id == unit.id,
         SportsField.is_active.is_(True),
     ).order_by(SportsField.name))
-    return {"unit": {"id": unit.id, "name": unit.name, "city": unit.city}, "fields": [_payload(row) for row in rows.all()]}
+    fields = rows.all()
+    available_by_type = {}
+    for row in fields:
+        if row.is_active and not row.is_blocked:
+            available_by_type[row.field_type] = available_by_type.get(row.field_type, 0) + 1
+    return {
+        "unit": {"id": unit.id, "name": unit.name, "city": unit.city},
+        "fields": [_payload(row) for row in fields],
+        "available_by_type": available_by_type,
+    }
 
 
 @router.get("/customers/me")
@@ -253,6 +274,48 @@ async def lookup_customer(
         "email": customer.email,
         "phone": customer.phone,
     }}
+
+
+@router.post("/customers/pre-register")
+async def pre_register_customer(
+    data: SportsParticipantPreRegistrationInput,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Validate/create a customer before a reservation is persisted."""
+    if current_user.role not in {
+        UserRoleEnum.CUSTOMER,
+        UserRoleEnum.OPERATOR,
+        UserRoleEnum.PARTNER_MANAGER,
+        UserRoleEnum.PARKING_ADMIN,
+        UserRoleEnum.SUPER_ADMIN,
+    }:
+        raise HTTPException(status_code=403, detail="Perfil não pode criar pré-cadastro")
+    cpf = "".join(char for char in data.cpf if char.isdigit())
+    if len(cpf) != 11:
+        raise HTTPException(status_code=422, detail="CPF inválido")
+    user, created, delivery = await CustomerOnboardingService.get_or_create(
+        db,
+        name=data.name or "Participante",
+        cpf=cpf,
+        email=data.email,
+        phone=data.phone,
+        source="Campos e quadras",
+    )
+    if user is None:
+        raise HTTPException(status_code=422, detail="Informe nome e e-mail para criar o pré-cadastro")
+    await db.commit()
+    return {
+        "created": created,
+        "delivery": delivery,
+        "customer": {
+            "id": user.id,
+            "name": user.name or user.firt_name,
+            "cpf": user.cpf,
+            "email": user.email,
+            "phone": user.phone,
+        },
+    }
 
 
 @router.get("/units/{unit_id}/fields")
@@ -348,10 +411,14 @@ async def public_calendar(unit_id: str, day: date = Query(...), db: AsyncSession
         SportsFieldReservation.ends_at > start,
         SportsFieldReservation.status.in_(["pending", "confirmed", "checked_in"]),
     ).order_by(SportsFieldReservation.starts_at))
+    def iso(value):
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.isoformat()
     return [{
         "field_id": row.field_id,
-        "starts_at": row.starts_at.isoformat(),
-        "ends_at": row.ends_at.isoformat(),
+        "starts_at": iso(row.starts_at),
+        "ends_at": iso(row.ends_at),
         "status": row.status,
     } for row in rows.all()]
 
@@ -421,7 +488,20 @@ async def calendar(unit_id: str, day: date = Query(...), db: AsyncSession = Depe
     user_ids = {row.customer_user_id for row in rows if row.customer_user_id}
     users = (await db.scalars(select(User).where(User.id.in_(user_ids)))).all() if user_ids else []
     names = {user.id: user.name or user.firt_name for user in users}
-    return [{"id": row.id, "field_id": row.field_id, "customer_user_id": row.customer_user_id, "customer_name": names.get(row.customer_user_id), "starts_at": row.starts_at.isoformat(), "ends_at": row.ends_at.isoformat(), "status": row.status, "payment_status": row.payment_status, "payment_method": row.payment_method, "total_amount": row.total_amount, "checked_in_at": row.checked_in_at.isoformat() if row.checked_in_at else None, "checked_out_at": row.checked_out_at.isoformat() if row.checked_out_at else None, "recurrence_group_id": row.recurrence_group_id, "recurrence_until": row.recurrence_until.isoformat() if row.recurrence_until else None} for row in rows]
+    reservation_ids = [row.id for row in rows]
+    participant_rows = (await db.scalars(select(SportsReservationParticipant).where(
+        SportsReservationParticipant.reservation_id.in_(reservation_ids),
+    ).order_by(SportsReservationParticipant.created_at))).all() if reservation_ids else []
+    participant_names = {}
+    for participant in participant_rows:
+        participant_names.setdefault(participant.reservation_id, participant.name)
+
+    def iso(value):
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.isoformat()
+
+    return [{"id": row.id, "field_id": row.field_id, "customer_user_id": row.customer_user_id, "customer_name": names.get(row.customer_user_id) or participant_names.get(row.id), "starts_at": iso(row.starts_at), "ends_at": iso(row.ends_at), "status": row.status, "payment_status": row.payment_status, "payment_method": row.payment_method, "total_amount": row.total_amount, "checked_in_at": iso(row.checked_in_at) if row.checked_in_at else None, "checked_out_at": iso(row.checked_out_at) if row.checked_out_at else None, "recurrence_group_id": row.recurrence_group_id, "recurrence_until": iso(row.recurrence_until) if row.recurrence_until else None} for row in rows]
 
 
 @router.post("/reservations", status_code=201)
@@ -482,7 +562,7 @@ async def create_reservation(data: SportsReservationInput, db: AsyncSession = De
             payment_amount=row.total_amount,
         ))
         await db.commit()
-    return {"id": row.id, "reservation_number": f"ESP-{row.id[:8].upper()}", "field_id": row.field_id, "starts_at": row.starts_at.isoformat(), "ends_at": row.ends_at.isoformat(), "status": row.status, "payment_status": row.payment_status, "payment_method": row.payment_method, "total_amount": row.total_amount, "extra_amount": row.extra_amount, "extras": json.loads(row.extras or "[]")}
+    return _reservation_payload(row)
 
 
 @router.get("/reservations/{reservation_id}/participants")
@@ -532,7 +612,15 @@ async def add_participant(reservation_id: str, data: SportsParticipantInput, db:
     if user is None and not data.email:
         raise HTTPException(status_code=422, detail="Informe o e-mail do participante para criar o pré-cadastro")
     name = user.name if user else (data.name or "Participante")
-    message = f"Parabéns! {name}, você foi escalado para a reserva em {row.starts_at.strftime('%d/%m/%Y às %H:%M')} no ServiceHub."
+    activation_url = CustomerOnboardingService.activation_url(user) if user and user.must_change_password else settings.PUBLIC_APP_URL
+    message = (
+        f"Olá, {name}! Parabéns, você foi convocado para esta reserva no ServiceHub.\n\n"
+        f"Data e horário: {row.starts_at.strftime('%d/%m/%Y às %H:%M')}\n"
+        f"Acesse seu pré-cadastro: {activation_url}\n"
+        f"Acesso Web: {settings.PUBLIC_APP_URL}\n"
+        f"Android: {settings.ANDROID_DOWNLOAD_URL or 'disponível em breve'}\n"
+        f"Apple: {settings.IOS_DOWNLOAD_URL or 'disponível em breve'}"
+    )
     participant = SportsReservationParticipant(tenant_id=row.tenant_id, reservation_id=row.id, user_id=user.id if user else None, name=name, cpf=cpf, email=user.email if user else data.email, phone=user.phone if user else data.phone, status="pending_registration" if created else "invite_sent", payment_status="pending", payment_amount=round(row.total_amount, 2), notification_message=message, invited_at=datetime.now(timezone.utc))
     db.add(participant)
     existing_participants = (await db.scalars(select(SportsReservationParticipant).where(SportsReservationParticipant.reservation_id == reservation_id))).all()
@@ -542,7 +630,7 @@ async def add_participant(reservation_id: str, data: SportsParticipantInput, db:
     participant.payment_amount = share
     await db.commit()
     await db.refresh(participant)
-    return {"id": participant.id, "user_id": participant.user_id, "name": participant.name, "cpf": participant.cpf, "email": participant.email, "phone": participant.phone, "status": participant.status, "payment_status": participant.payment_status, "payment_amount": participant.payment_amount, "created_customer": created, "notification": "push_pending", "message": message}
+    return {"id": participant.id, "user_id": participant.user_id, "name": participant.name, "cpf": participant.cpf, "email": participant.email, "phone": participant.phone, "status": participant.status, "payment_status": participant.payment_status, "payment_amount": participant.payment_amount, "created_customer": created, "notification": "push_pending", "message": message, "activation_url": activation_url}
 
 
 @router.post("/reservations/{reservation_id}/participants/{participant_id}/resend-activation")
@@ -573,7 +661,14 @@ async def resend_participant_activation(
     user.temporary_password_expires_at = datetime.now(timezone.utc) + timedelta(hours=48)
     participant.status = "invite_sent"
     await db.commit()
-    return {"participant_id": participant.id, "email_sent": delivered, "activation_url": activation_url}
+    message = (
+        f"Olá, {participant.name}! Parabéns, você foi convocado para esta reserva no ServiceHub.\n\n"
+        f"Acesse seu pré-cadastro: {activation_url}\n"
+        f"Acesso Web: {settings.PUBLIC_APP_URL}\n"
+        f"Android: {settings.ANDROID_DOWNLOAD_URL or 'disponível em breve'}\n"
+        f"Apple: {settings.IOS_DOWNLOAD_URL or 'disponível em breve'}"
+    )
+    return {"participant_id": participant.id, "email_sent": delivered, "activation_url": activation_url, "message": message}
 
 
 @router.get("/reservations/{reservation_id}/teams")

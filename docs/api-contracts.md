@@ -1142,6 +1142,19 @@ devem preencher `service_unit_id`.
 
 ## Campos e quadras: disponibilidade e recorrência
 
+Antes de persistir uma reserva, a tela deve validar todos os participantes:
+
+- `POST /sports/customers/pre-register` recebe `{cpf, name, email, phone?}` e
+  consulta/cria um usuário `customer`. O endpoint deve ser chamado ao avançar
+  da etapa de participantes, antes de `POST /sports/reservations`; conflitos de
+  e-mail/telefone impedem a criação da reserva e retornam mensagem clara.
+  A resposta contém `{created, delivery, customer:{id,name,cpf,email,phone}}`.
+  Assim não ficam reservas órfãs quando um pré-cadastro é inválido.
+- Para cliente autenticado, o titular é criado automaticamente pela API; o app
+  não deve reenviar o titular como participante.
+- Datas retornadas pela API incluem offset UTC (`Z`); o cliente converte para o
+  fuso local apenas na apresentação.
+
 - `GET /sports/units/{unit_id}/calendar/public?day=YYYY-MM-DD` retorna os
   horários já ocupados sem exigir login, para a tela de reserva filtrar somente
   horários disponíveis antes do pagamento.
