@@ -645,30 +645,41 @@ class _AdminManagementPageState extends ConsumerState<AdminManagementPage> {
                     '${customer['email'] ?? ''}\n${customer['phone'] ?? 'Sem telefone'}',
                   ),
                   isThreeLine: true,
-                  trailing: PopupMenuButton<String>(
-                    tooltip: 'Gerenciar cliente',
-                    onSelected: (value) =>
-                        _setUserActive(customer, value == 'activate'),
-                    itemBuilder: (_) => [
-                      PopupMenuItem(
-                        value: customer['is_active'] == true
-                            ? 'deactivate'
-                            : 'activate',
-                        child: Text(
+                  trailing: Wrap(
+                    spacing: 4,
+                    children: [
+                      if (customer['must_change_password'] == true)
+                        IconButton(
+                          tooltip: 'Reenviar e-mail de pré-cadastro',
+                          icon: const Icon(Icons.mark_email_unread_outlined),
+                          onPressed: () => _resendActivationLink(customer),
+                        ),
+                      PopupMenuButton<String>(
+                        tooltip: 'Gerenciar cliente',
+                        onSelected: (value) =>
+                            _setUserActive(customer, value == 'activate'),
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            value: customer['is_active'] == true
+                                ? 'deactivate'
+                                : 'activate',
+                            child: Text(
+                              customer['is_active'] == true
+                                  ? 'Desativar acesso'
+                                  : 'Reativar acesso',
+                            ),
+                          ),
+                        ],
+                        child: Icon(
                           customer['is_active'] == true
-                              ? 'Desativar acesso'
-                              : 'Reativar acesso',
+                              ? Icons.check_circle
+                              : Icons.pause_circle,
+                          color: customer['is_active'] == true
+                              ? Colors.green
+                              : Colors.orange,
                         ),
                       ),
                     ],
-                    child: Icon(
-                      customer['is_active'] == true
-                          ? Icons.check_circle
-                          : Icons.pause_circle,
-                      color: customer['is_active'] == true
-                          ? Colors.green
-                          : Colors.orange,
-                    ),
                   ),
                 ),
               ),

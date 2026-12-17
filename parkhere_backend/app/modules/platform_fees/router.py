@@ -1068,7 +1068,10 @@ async def list_admin_customers(query: str | None = None, db: AsyncSession = Depe
         needle = f"%{query.strip()}%"
         statement = statement.where((User.name.ilike(needle)) | (User.email.ilike(needle)) | (User.phone.ilike(needle)))
     users = (await db.scalars(statement.order_by(User.created_at.desc()).limit(500))).all()
-    return [{'id': user.id, 'name': user.name, 'email': user.email, 'phone': user.phone, 'is_active': user.is_active, 'created_at': user.created_at.isoformat() + 'Z'} for user in users]
+    return [{'id': user.id, 'name': user.name, 'email': user.email, 'phone': user.phone,
+             'is_active': user.is_active, 'must_change_password': user.must_change_password,
+             'temporary_password_expires_at': user.temporary_password_expires_at.isoformat() + 'Z' if user.temporary_password_expires_at else None,
+             'created_at': user.created_at.isoformat() + 'Z'} for user in users]
 
 
 @router.patch('/users/{user_id}/status')
