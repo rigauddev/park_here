@@ -27,6 +27,8 @@ async def get_current_user(
 
         if not email:
             raise HTTPException(status_code=401, detail="Invalid token")
+        if not role:
+            raise HTTPException(status_code=401, detail="Token antigo ou incompleto. Faça login novamente.")
 
     except JWTError:
         raise HTTPException(status_code=401, detail="Invalid token")
