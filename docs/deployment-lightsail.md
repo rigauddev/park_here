@@ -250,6 +250,20 @@ PUSH_ENABLED=false
 AWS_REGION=sa-east-1
 ```
 
+Para o Flutter Web, informe a chave VAPID pública somente na compilação do
+frontend (ela não é uma credencial do backend):
+
+```bash
+flutter build web --release \
+  --dart-define=FCM_WEB_VAPID_KEY="CHAVE_PUBLICA_VAPID" \
+  --output=../deploy/web
+```
+
+O `firebase-messaging-sw.js` fica na raiz de `web/`. O navegador precisa estar
+em HTTPS (ou `localhost`) e o usuário precisa aceitar as notificações no
+Chrome. A conta de serviço do FCM HTTP v1 continua exclusiva do backend em
+`FCM_SERVICE_ACCOUNT_JSON`.
+
 Quando Mercado Pago, SES e FCM forem homologados individualmente, altere as
 variáveis no servidor (nunca no Flutter), reinicie somente a API e valide o
 healthcheck. O Mercado Pago exige webhook HTTPS com validação de assinatura; o

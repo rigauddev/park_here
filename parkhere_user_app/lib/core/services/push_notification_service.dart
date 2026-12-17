@@ -5,6 +5,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 
 import 'api_service.dart';
+import '../../firebase_options.dart';
 
 /// Registers the current installation with ServiceHub.
 ///
@@ -18,13 +19,16 @@ class PushNotificationService {
   final ApiService _api = ApiService();
   StreamSubscription<String>? _tokenSubscription;
   bool _initializing = false;
+  static const _webVapidKey = String.fromEnvironment('FCM_WEB_VAPID_KEY');
 
   Future<void> registerForUser(String accessToken) async {
-    if (kIsWeb || _initializing) return;
+    if (_initializing) return;
     _initializing = true;
     try {
       try {
-        await Firebase.initializeApp();
+        await Firebase.initializeApp(
+          options: DefaultFirebaseOptions.currentPlatform,
+        );
       } on FirebaseException catch (error) {
         // Firebase reports already-initialized when another plugin initialized
         // the default app first. That is a valid state for registration.
@@ -44,7 +48,11 @@ class PushNotificationService {
       _tokenSubscription = FirebaseMessaging.instance.onRegistered.listen(
         (nextToken) => _register(nextToken, accessToken),
       );
-      await messaging.register();
+      if (kIsWeb && _webVapidKey.isEmpty) return;
+      await messaging.register(
+        vapidKey: kIsWeb ? _webVapidKey : null,
+        serviceWorkerScriptPath: kIsWeb ? 'firebase-messaging-sw.js' : null,
+      );
     } catch (_) {
       // Push must never block login or reservation flows. Configuration and
       // delivery errors are observable in Firebase/backend logs later.
@@ -57,9 +65,9 @@ class PushNotificationService {
     try {
       await _api.postAuthorized('/notifications/devices', {
         'token': token,
-        'platform': defaultTargetPlatform == TargetPlatform.iOS
-            ? 'ios'
-            : 'android',
+        'platform': kIsWeb
+            ? 'web'
+            : (defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android'),
         'app_version': '1.1.0',
       }, accessToken);
     } catch (_) {
