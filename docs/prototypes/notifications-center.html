@@ -1,0 +1,23 @@
+<!-- Referência visual Flutter: Central de notificações do usuário -->
+<style>
+  #sh-notifications{font-family:Inter,system-ui,sans-serif;background:#f5f8fc;color:#0b1b3a;padding:24px;min-height:100vh}
+  #sh-notifications *{box-sizing:border-box} .shn-shell{max-width:1080px;margin:auto}
+  .shn-head{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:18px}
+  .shn-title{font-size:clamp(26px,4vw,38px);margin:0}.shn-muted{color:#60718c;margin:6px 0 0}
+  .shn-filter{display:flex;gap:10px;background:#fff;border:1px solid #dce5f2;border-radius:14px;padding:10px;margin-bottom:16px}
+  .shn-filter button{border:0;background:#eef4ff;color:#1259d4;border-radius:10px;padding:9px 13px;font-weight:700}.shn-filter button.active{background:#1264ee;color:#fff}
+  .shn-list{display:grid;gap:10px}.shn-item{display:flex;gap:14px;align-items:flex-start;background:#fff;border:1px solid #dce5f2;border-radius:16px;padding:16px;box-shadow:0 5px 16px #17355b0d}
+  .shn-icon{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;background:#dff5ff;color:#087fb4;font-size:21px;flex:none}.shn-item.unread{border-left:4px solid #1264ee}.shn-body{flex:1}.shn-body h3{margin:0 0 5px;font-size:16px}.shn-body p{margin:0;color:#52637d;line-height:1.4}.shn-time{font-size:12px;color:#7b8ba2;white-space:nowrap}.shn-empty{padding:30px;text-align:center;color:#60718c;background:#fff;border-radius:16px}
+  @media(max-width:600px){#sh-notifications{padding:14px}.shn-head{align-items:flex-start}.shn-time{display:none}.shn-filter{overflow:auto}.shn-filter button{white-space:nowrap}}
+</style>
+<section id="sh-notifications" aria-label="Central de notificações">
+  <div class="shn-shell">
+    <header class="shn-head"><div><h1 class="shn-title">Notificações</h1><p class="shn-muted">Acompanhe reservas, pagamentos e avisos dos seus parceiros.</p></div><button aria-label="Marcar todas como lidas">Marcar como lidas</button></header>
+    <nav class="shn-filter" aria-label="Filtros"><button class="active">Todas <b>3</b></button><button>Reservas</button><button>Pagamentos</button><button>Avisos</button></nav>
+    <div class="shn-list">
+      <article class="shn-item unread"><div class="shn-icon">✓</div><div class="shn-body"><h3>Reserva confirmada</h3><p>Sua reserva em Campos Arena foi confirmada para 18/12 às 19:00.</p></div><time class="shn-time">Agora</time></article>
+      <article class="shn-item unread"><div class="shn-icon">$</div><div class="shn-body"><h3>Pagamento pendente</h3><p>Existe uma parcela pendente na reserva ESP-1024. Toque para consultar.</p></div><time class="shn-time">Há 2 h</time></article>
+      <article class="shn-item"><div class="shn-icon">i</div><div class="shn-body"><h3>Aviso do parceiro</h3><p>Chegue 10 minutos antes do horário reservado para realizar o check-in.</p></div><time class="shn-time">Ontem</time></article>
+    </div>
+  </div>
+</section>

@@ -56,3 +56,16 @@ o calendário e a lista de passeios ficam na primeira aba; a segunda aba é
 **Gestão de reservas**. Ao selecionar um passeio e pressionar **Criar nova
 reserva**, a reserva assistida é aberta em sequência, sem exigir aprovação
 adicional do operador.
+
+## Notificações
+
+- [Central de notificações do usuário](notifications-center.html): lista única
+  de avisos de reservas, pagamentos e mensagens, com filtros e estado não lido;
+  em telas estreitas os filtros rolam horizontalmente.
+- [Configurações de notificações do parceiro](partner-notification-settings.html):
+  ativa/desativa eventos por módulo e edita push, assunto, corpo do e-mail e
+  contato de suporte. Sem personalização, o sistema usa o template padrão e o
+  contato cadastrado do parceiro.
+
+Esses arquivos são referências visuais para as telas Flutter; não são rotas
+HTML do aplicativo.
