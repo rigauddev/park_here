@@ -3,6 +3,9 @@
 > Modelo de conta, módulos/unidades e separação entre configuração, gestão e
 > operação: [servicehub-model.md](architecture/servicehub-model.md).
 
+O inventário atual de tabelas, relações e o plano seguro para substituir nomes
+legados estão em [servicehub-data-model.md](architecture/servicehub-data-model.md).
+
 ## Estrutura Atual
 
 ```text
