@@ -2827,3 +2827,11 @@ administrador. `service_type` pode ser `parking`, `vehicle_rental`, `tourism`,
 mantém inventário e operação específicos de cada módulo. A tela não altera
 tarifas, veículos, passeios ou reservas: isso continua nas telas de gestão e
 operação do respectivo módulo.
+
+### Autenticação no Swagger
+
+O login continua sendo `POST /auth/login` com JSON `{email, password}`. A
+resposta contém `access_token`. Para testar as rotas protegidas no Swagger,
+clique em **Authorize** e cole somente esse token no esquema **Bearer** (sem
+repetir `Bearer`). Não são necessários `client_id` ou `client_secret`.
+
