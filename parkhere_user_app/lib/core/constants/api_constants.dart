@@ -12,7 +12,7 @@ class ApiConstants {
 
   static String get baseUrl {
     const defineUrl = String.fromEnvironment('API_URL');
-    if (defineUrl.isNotEmpty) return defineUrl;
+    if (defineUrl.isNotEmpty) return _normalizeDefineUrl(defineUrl);
 
     if (kIsWeb) {
       final host = Uri.base.host;
@@ -36,6 +36,19 @@ class ApiConstants {
     }
 
     return 'http://localhost:8000';
+  }
+
+  // Local FastAPI is exposed directly on :8000, while homologation exposes
+  // the same API behind Caddy at /api. Accept both values so a copied test
+  // command cannot silently turn every request into a 404 locally.
+  static String _normalizeDefineUrl(String value) {
+    final uri = Uri.tryParse(value.trim());
+    if (uri == null) return value.trim().replaceFirst(RegExp(r'/$'), '');
+    final isLocal = uri.host == 'localhost' || uri.host == '127.0.0.1';
+    if (isLocal && uri.path == '/api') {
+      return uri.replace(path: '').toString().replaceFirst(RegExp(r'/$'), '');
+    }
+    return value.trim().replaceFirst(RegExp(r'/$'), '');
   }
 
   static bool _isLoopbackUrl(String value) {
