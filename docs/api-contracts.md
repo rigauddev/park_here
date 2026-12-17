@@ -2835,3 +2835,7 @@ resposta contém `access_token`. Para testar as rotas protegidas no Swagger,
 clique em **Authorize** e cole somente esse token no esquema **Bearer** (sem
 repetir `Bearer`). Não são necessários `client_id` ou `client_secret`.
 
+O cadastro de dispositivo em `POST /notifications/devices` grava o token FCM
+associado ao usuário autenticado. O usuário precisa conceder a permissão no
+Chrome/Android antes do teste administrativo.
+
