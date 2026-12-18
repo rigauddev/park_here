@@ -45,6 +45,7 @@ import '../../features/partner_management/models/partner_profile_model.dart';
 import '../../features/partner_management/pages/partner_feature_access_page.dart';
 import '../../features/partner_management/widgets/cash_session_dialog.dart';
 import '../../features/partner_management/providers/partner_operations_provider.dart';
+import '../services/api_service.dart';
 
 enum _MainArea {
   menu,
@@ -155,6 +156,51 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
         }
       });
     }
+  }
+
+  Widget _notificationAction() {
+    final token = ref.watch(authProvider).accessToken;
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: token == null
+          ? Future.value(const <Map<String, dynamic>>[])
+          : ApiService()
+                .getAuthorized('/notifications?unread_only=true', token)
+                .then(
+                  (items) => items.whereType<Map<String, dynamic>>().toList(),
+                ),
+      builder: (context, snapshot) {
+        final hasUnread = (snapshot.data?.isNotEmpty ?? false);
+        return Stack(
+          alignment: Alignment.center,
+          children: [
+            IconButton(
+              tooltip: 'Notificações',
+              onPressed: () => _selectArea(_MainArea.notifications),
+              icon: const Icon(Icons.notifications_none_outlined),
+            ),
+            if (hasUnread)
+              Positioned(
+                right: 9,
+                top: 9,
+                child: Container(
+                  width: 9,
+                  height: 9,
+                  decoration: BoxDecoration(
+                    color: Colors.redAccent,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color:
+                          Theme.of(context).appBarTheme.backgroundColor ??
+                          Colors.white,
+                      width: 1.5,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
   }
 
   Future<List<Map<String, String>>> _cashParkingOptions(
@@ -393,11 +439,7 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       title: Text(_appBarTitle(isPartner, isGuide, isAffiliate, isAdmin)),
       automaticallyImplyLeading: false,
       actions: [
-        IconButton(
-          tooltip: 'Notificações',
-          onPressed: () => _selectArea(_MainArea.notifications),
-          icon: const Icon(Icons.notifications_none_outlined),
-        ),
+        _notificationAction(),
         if (isOperator) ...[
           if (_operatorHasShiftToday)
             IconButton(
