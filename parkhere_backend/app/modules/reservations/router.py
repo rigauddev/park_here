@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
+from app.core.push_service import PushService
 from app.modules.reservations.schemas import (
     CancelReservationRequest,
     ArrivalApprovalRequest,
@@ -159,7 +160,19 @@ async def create_pre_checkin_reservation(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return await ReservationService.create_pre_checkin(db, data, current_user)
+    response = await ReservationService.create_pre_checkin(db, data, current_user)
+    parking = await db.scalar(select(Parking).where(Parking.id == data.parking_id))
+    if parking is not None:
+        await PushService.notify_tenant_staff(
+            db,
+            parking.tenant_id,
+            "Nova reserva recebida",
+            f"Uma nova reserva foi criada em {parking.name}.",
+            data={"reservation_id": response.id, "service_type": "parking"},
+            exclude_user_id=current_user.id,
+        )
+        await db.commit()
+    return response
 
 
 @router.post("/{reservation_id}/checkin", response_model=ReservationResponse, response_model_exclude=_PRIVATE_GUIDE_FIELDS)
