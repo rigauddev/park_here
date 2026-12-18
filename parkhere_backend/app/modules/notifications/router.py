@@ -12,7 +12,7 @@ from app.core.push_service import PushService
 from app.modules.users.models.user_model import User
 from app.modules.users.models.user_model_role_enum import UserRoleEnum
 
-from .models import PushDeviceToken
+from .models import Notification, PushDeviceToken
 
 router = APIRouter(prefix="/notifications", tags=["Notifications"])
 
@@ -28,6 +28,48 @@ class TestNotificationInput(BaseModel):
     user_id: str
     title: str = Field(min_length=1, max_length=120)
     body: str = Field(min_length=1, max_length=500)
+
+
+@router.get("", status_code=200)
+async def list_notifications(
+    unread_only: bool = False,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    query = select(Notification).where(
+        Notification.user_id == current_user.id,
+        Notification.deleted_at.is_(None),
+    ).order_by(Notification.created_at.desc()).limit(100)
+    if unread_only:
+        query = query.where(Notification.read_at.is_(None))
+    rows = (await db.scalars(query)).all()
+    return [{
+        "id": row.id,
+        "title": row.title,
+        "body": row.body,
+        "type": row.notification_type,
+        "data": row.data,
+        "read": row.read_at is not None,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    } for row in rows]
+
+
+@router.post("/{notification_id}/read", status_code=200)
+async def mark_notification_read(
+    notification_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    row = await db.scalar(select(Notification).where(
+        Notification.id == notification_id,
+        Notification.user_id == current_user.id,
+        Notification.deleted_at.is_(None),
+    ))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Notificação não encontrada")
+    row.read_at = datetime.now(timezone.utc)
+    await db.commit()
+    return {"id": row.id, "read": True}
 
 
 @router.post("/devices", status_code=200)

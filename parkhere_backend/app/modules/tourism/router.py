@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
+from app.core.push_service import PushService
 from app.core.email_service import EmailService
 from app.core.simple_pdf import write_text_pdf
 from app.modules.users.models.user_model import User
@@ -999,6 +1000,15 @@ async def register_fuel(fleet_id: str, data: FuelLogCreate, db: AsyncSession = D
     if inventory is not None:
         inventory.quantity = max(0, inventory.quantity - data.liters)
     await db.commit(); await db.refresh(row)
+    await PushService.notify_tenant_staff(
+        db,
+        row.tenant_id,
+        "Nova reserva recebida",
+        f"O passeio {offer.name} recebeu uma nova reserva.",
+        data={"reservation_id": row.id, "service_type": "tourism_company"},
+        exclude_user_id=current_user.id,
+    )
+    await db.commit()
     return {"id": row.id, "fleet_id": row.fleet_id, "liters": row.liters,
             "cost": row.cost, "inventory_remaining": inventory.quantity if inventory else None}
 

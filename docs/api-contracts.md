@@ -2839,3 +2839,14 @@ O cadastro de dispositivo em `POST /notifications/devices` grava o token FCM
 associado ao usuário autenticado. O usuário precisa conceder a permissão no
 Chrome/Android antes do teste administrativo.
 
+### Central de notificações
+
+- `GET /notifications?unread_only=true|false` lista as notificações persistidas
+  do usuário autenticado, incluindo `title`, `body`, `type`, `read` e
+  `created_at`.
+- `POST /notifications/{notification_id}/read` marca uma notificação como lida.
+- Ao criar uma reserva turística ou esportiva, o backend grava a notificação
+  para gestores e operadores da unidade e tenta entregá-la por FCM quando
+  `PUSH_ENABLED=true`. A central continua funcionando mesmo quando o aparelho
+  estiver offline e receberá os eventos ao sincronizar.
+

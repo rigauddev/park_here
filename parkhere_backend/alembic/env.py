@@ -41,6 +41,7 @@ from app.modules.platform_fees.models import (
 )
 from app.modules.rentals.models import RentalCompany, RentalVehicle, RentalReservation, RentalCheckin, RentalCheckout, RentalPlan, RentalMaintenance, RentalItem, RentalContract, RentalFine, RentalVehicleGroup, RentalCustomerProfile
 from app.modules.tourism.models import TourismUnit, TourismOffer, TourismReservation
+from app.modules.notifications.models import PushDeviceToken, Notification
 
 
 config = context.config

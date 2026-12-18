@@ -8,10 +8,65 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.modules.notifications.models import PushDeviceToken
+from app.modules.notifications.models import Notification, PushDeviceToken
 
 
 class PushService:
+    @classmethod
+    async def notify_tenant_staff(
+        cls,
+        db: AsyncSession,
+        tenant_id: str | None,
+        title: str,
+        body: str,
+        notification_type: str = "reservation",
+        data: dict[str, str] | None = None,
+        exclude_user_id: str | None = None,
+    ) -> int:
+        """Notify partner managers/operators and persist it in their inbox."""
+        from app.modules.users.models.user_model import User
+        from app.modules.users.models.user_model_role_enum import UserRoleEnum
+
+        if not tenant_id:
+            return 0
+        users = (await db.scalars(select(User).where(
+            User.tenant_id == tenant_id,
+            User.role.in_((UserRoleEnum.PARTNER_MANAGER, UserRoleEnum.OPERATOR)),
+            User.is_active.is_(True),
+        ))).all()
+        delivered = 0
+        for user in users:
+            if user.id == exclude_user_id:
+                continue
+            delivered += await cls.notify_user(
+                db, user.id, tenant_id, title, body, notification_type, data
+            )
+        return delivered
+
+    @classmethod
+    async def notify_user(
+        cls,
+        db: AsyncSession,
+        user_id: str,
+        tenant_id: str | None,
+        title: str,
+        body: str,
+        notification_type: str = "general",
+        data: dict[str, str] | None = None,
+    ) -> int:
+        """Persist an in-app notification and deliver it when FCM is enabled."""
+        row = Notification(
+            user_id=user_id,
+            tenant_id=tenant_id,
+            title=title,
+            body=body,
+            notification_type=notification_type,
+            data=json.dumps(data or {}, ensure_ascii=False),
+        )
+        db.add(row)
+        await db.flush()
+        return await cls.send_to_user(db, user_id, title, body, data)
+
     @staticmethod
     def _access_token() -> str | None:
         if not settings.PUSH_ENABLED or not settings.FCM_PROJECT_ID or not settings.FCM_SERVICE_ACCOUNT_JSON:

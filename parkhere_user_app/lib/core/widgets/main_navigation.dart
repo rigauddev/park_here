@@ -34,6 +34,7 @@ import '../../features/partner_management/providers/partner_operators_provider.d
 import '../../features/partner_management/pages/convenience_pos_page.dart';
 import '../../features/partner_management/pages/parking_convenience_page.dart';
 import '../../features/convenience/pages/customer_orders_page.dart';
+import '../../features/notifications/pages/notifications_page.dart';
 import '../../features/partner_management/providers/partner_parking_provider.dart';
 import '../../features/partner_management/providers/partner_profile_provider.dart';
 import '../../features/sports/pages/sports_field_operations_page.dart';
@@ -60,6 +61,7 @@ enum _MainArea {
   dashboard,
   profile,
   help,
+  notifications,
   conveniencePos,
   convenienceProducts,
   rentalManagement,
@@ -390,21 +392,26 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
     final topBar = AppBar(
       title: Text(_appBarTitle(isPartner, isGuide, isAffiliate, isAdmin)),
       automaticallyImplyLeading: false,
-      actions: isOperator
-          ? [
-              if (_operatorHasShiftToday)
-                IconButton(
-                  tooltip: 'Abrir ou fechar caixas',
-                  onPressed: _toggleCashSession,
-                  icon: const Icon(Icons.point_of_sale_outlined),
-                ),
-              IconButton(
-                tooltip: 'Atualizar acesso do turno',
-                onPressed: _loadOperatorShiftAccess,
-                icon: const Icon(Icons.sync),
-              ),
-            ]
-          : const [],
+      actions: [
+        IconButton(
+          tooltip: 'Notificações',
+          onPressed: () => _selectArea(_MainArea.notifications),
+          icon: const Icon(Icons.notifications_none_outlined),
+        ),
+        if (isOperator) ...[
+          if (_operatorHasShiftToday)
+            IconButton(
+              tooltip: 'Abrir ou fechar caixas',
+              onPressed: _toggleCashSession,
+              icon: const Icon(Icons.point_of_sale_outlined),
+            ),
+          IconButton(
+            tooltip: 'Atualizar acesso do turno',
+            onPressed: _loadOperatorShiftAccess,
+            icon: const Icon(Icons.sync),
+          ),
+        ],
+      ],
       leading: isWebLayout
           ? IconButton(
               tooltip: _menuExpanded ? 'Ocultar menu' : 'Mostrar menu',
@@ -648,6 +655,7 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
     int adminSection,
   ) {
     if (area == _MainArea.help) return const HelpCenterPage();
+    if (area == _MainArea.notifications) return const NotificationsPage();
     if (isAdmin) return AdminManagementPage(initialSection: adminSection);
     final partnerProfile = ref
         .read(partnerProfileProvider)
@@ -764,6 +772,8 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
         return const ProfilePage();
       case _MainArea.help:
         return const HelpCenterPage();
+      case _MainArea.notifications:
+        return const NotificationsPage();
       case _MainArea.conveniencePos:
         return const _ConvenienceEntryPage(pos: true);
       case _MainArea.convenienceProducts:
@@ -890,6 +900,8 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       case _MainArea.profile:
         return isPartner ? 4 : 3;
       case _MainArea.help:
+        return isPartner ? 4 : 3;
+      case _MainArea.notifications:
         return isPartner ? 4 : 3;
       case _MainArea.reservations:
         return isPartner ? 2 : 2;

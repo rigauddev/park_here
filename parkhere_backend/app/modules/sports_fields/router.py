@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.config import settings
 from app.core.dependencies import get_current_user
+from app.core.push_service import PushService
 from app.modules.parkings.models import Parking
 from app.modules.users.models.user_model import User
 from app.modules.users.models.user_model_role_enum import UserRoleEnum
@@ -554,6 +555,15 @@ async def create_reservation(data: SportsReservationInput, db: AsyncSession = De
     db.add(row)
     await db.commit()
     await db.refresh(row)
+    await PushService.notify_tenant_staff(
+        db,
+        row.tenant_id,
+        "Nova reserva recebida",
+        f"Uma reserva foi criada para {field.name}.",
+        data={"reservation_id": row.id, "service_type": "sports_field"},
+        exclude_user_id=current_user.id,
+    )
+    await db.commit()
     if current_user.role == UserRoleEnum.CUSTOMER:
         db.add(SportsReservationParticipant(
             tenant_id=row.tenant_id, reservation_id=row.id, user_id=current_user.id,
