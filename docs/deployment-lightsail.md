@@ -219,6 +219,22 @@ detalha os destinos e as credenciais. Nunca use a chave privada no cliente.
 
 ### Configuração do aplicativo Flutter
 
+#### Teste em aparelho Android na rede local
+
+O servidor FastAPI local é publicado diretamente na porta `8000`; ele não usa
+o prefixo `/api` (esse prefixo é adicionado pelo Caddy apenas em homologação).
+Use o IP da máquina que executa os containers e mantenha o aparelho na mesma
+rede Wi-Fi:
+
+```bash
+flutter run -d ID_DO_APARELHO \
+  --dart-define=API_URL=http://192.168.1.8:8000
+```
+
+Não use `http://192.168.1.8:8000/api` no teste local. Para homologação, use
+`https://servicehub.servehttp.com/api`. A chave VAPID é necessária somente no
+Flutter Web; o Android usa a configuração nativa do Firebase.
+
 Depois de autenticar no Firebase CLI, execute na pasta `parkhere_user_app`:
 
 ```bash
