@@ -44,11 +44,26 @@ class ApiConstants {
   static String _normalizeDefineUrl(String value) {
     final uri = Uri.tryParse(value.trim());
     if (uri == null) return value.trim().replaceFirst(RegExp(r'/$'), '');
-    final isLocal = uri.host == 'localhost' || uri.host == '127.0.0.1';
-    if (isLocal && uri.path == '/api') {
+    final isLocal =
+        uri.host == 'localhost' ||
+        uri.host == '127.0.0.1' ||
+        _isPrivateDevelopmentHost(uri.host);
+    // The local FastAPI container is exposed directly on :8000. Only the
+    // reverse proxy used by homologation/production owns the /api prefix.
+    if (isLocal && uri.port == 8000 && uri.path == '/api') {
       return uri.replace(path: '').toString().replaceFirst(RegExp(r'/$'), '');
     }
     return value.trim().replaceFirst(RegExp(r'/$'), '');
+  }
+
+  static bool _isPrivateDevelopmentHost(String host) {
+    final ipv4 = RegExp(r'^(\d+)\.(\d+)\.(\d+)\.(\d+)$').firstMatch(host);
+    if (ipv4 == null) return false;
+    final first = int.parse(ipv4.group(1)!);
+    final second = int.parse(ipv4.group(2)!);
+    return first == 10 ||
+        (first == 172 && second >= 16 && second <= 31) ||
+        (first == 192 && second == 168);
   }
 
   static bool _isLoopbackUrl(String value) {
