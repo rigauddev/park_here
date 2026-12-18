@@ -4,6 +4,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
+from app.core.push_service import PushService
 from app.modules.users.models.user_model import User
 from .schemas.rental import *
 from .services.rental_service import RentalService
@@ -251,7 +252,17 @@ async def read_vehicle_photo(vehicle_id: str, name: str, db: AsyncSession = Depe
 
 @router.post("/reservations", response_model=ReservationOut, status_code=201)
 async def create_reservation(data: ReservationCreate, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
-    return await RentalService.create_reservation(db, data, current_user)
+    reservation = await RentalService.create_reservation(db, data, current_user)
+    await PushService.notify_tenant_staff(
+        db,
+        reservation.tenant_id,
+        "Nova reserva de veículo",
+        f"Uma reserva foi criada para o veículo {reservation.vehicle.name if reservation.vehicle else 'selecionado'}.",
+        data={"reservation_id": reservation.id, "service_type": "vehicle_rental"},
+        exclude_user_id=current_user.id,
+    )
+    await db.commit()
+    return reservation
 
 @router.get("/reservations", response_model=list[ReservationOut])
 async def list_reservations(db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
