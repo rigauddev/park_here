@@ -162,7 +162,7 @@ class _FinancialDashboardViewState
   int? _periodDays;
   String _selectedFilter =
       'month'; // 'month', 'today', '7d', '30d', 'all', 'custom'
-  String _parkingSubFilter = 'paid'; // 'all', 'paid', 'refunded', 'cancelled'
+  String _parkingSubFilter = 'all'; // 'all', 'paid', 'refunded', 'cancelled'
   String? _selectedParkingId;
   String? _selectedServiceUnitId;
   String? _selectedServiceType;
@@ -795,6 +795,12 @@ class _FinancialDashboardViewState
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               const SizedBox(width: 12),
+              FilterChip(
+                label: const Text('Todas'),
+                selected: _parkingSubFilter == 'all',
+                onSelected: (v) => setState(() => _parkingSubFilter = 'all'),
+              ),
+              const SizedBox(width: 6),
               FilterChip(
                 label: Text('Pagas ($paidCount)'),
                 selected: _parkingSubFilter == 'paid',
