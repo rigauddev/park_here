@@ -47,7 +47,7 @@ from app.modules.partners.permission_profile_models import PartnerPermissionProf
 from app.modules.partners.work_schedule_models import OperatorWorkProfile, OperatorScheduleHistory
 from app.modules.partners.hr_models import AttendanceRecord, VacationPlan
 from app.modules.partners.operator_package_models import OperatorPackageRequest
-from app.modules.platform_fees.models import PartnerFeatureEntitlement, PartnerFeatureRequest
+from app.modules.platform_fees.models import PartnerFeatureEntitlement, PartnerFeatureRequest, PlatformFee
 from app.modules.platform_fees.models import AdminAuditLog
 from app.modules.platform_fees.feature_catalog import feature_by_key, features_for_service_type
 from app.modules.tenants.models.tenant_models import Tenant
@@ -2219,6 +2219,17 @@ async def get_partner_financial_report(
     # units; it must not be restricted to the legacy parking profile.
     await _ensure_partner_manager(db, current_user)
     await _ensure_partner_feature(db, current_user, 'financial_management')
+
+    # Keep the two reservation fee sides explicit in every tourism ledger
+    # row. Older homologation databases may not have fee records yet, so the
+    # values safely fall back to zero until the administrator configures them.
+    fee_rows = (await db.scalars(select(PlatformFee).where(
+        PlatformFee.service_type.in_(('reservation_customer', 'reservation_partner')),
+        PlatformFee.is_active.is_(True),
+    ))).all()
+    reservation_fee_rates = {
+        row.service_type: float(row.percentage or 0) for row in fee_rows
+    }
     # O relatório legado de reservas é específico do estacionamento. Parceiros
     # turísticos/locadoras usam o resumo consolidado e não devem receber o
     # erro "Parking partner required" ao abrir o Financeiro.
@@ -2375,6 +2386,14 @@ async def list_financial_reservations(
         for reservation, unit_name, offer_name in (await db.execute(query)).all():
             amount = float(reservation.agreed_amount or 0)
             received = float(reservation.amount_paid or 0)
+            customer_fee = round(
+                amount * reservation_fee_rates.get('reservation_customer', 0) / 100,
+                2,
+            )
+            partner_fee = round(
+                amount * reservation_fee_rates.get('reservation_partner', 0) / 100,
+                2,
+            )
             items.append({
                 'id': reservation.id,
                 'reference': reservation.reservation_number or f'TUR-{reservation.id[:8].upper()}',
@@ -2385,6 +2404,16 @@ async def list_financial_reservations(
                 'payment_status': reservation.payment_status,
                 'amount': round(amount, 2),
                 'received_amount': round(received, 2),
+                'offer_name': offer_name,
+                'gross_amount': round(amount, 2),
+                'provider_payout_amount': round(float(reservation.provider_payout_amount or 0), 2),
+                'agency_revenue': round(float(reservation.agency_commission_amount or 0), 2),
+                'affiliate_commission_amount': round(float(reservation.affiliate_commission_amount or 0), 2),
+                'operator_commission_amount': round(float(reservation.operator_commission_amount or 0), 2),
+                'customer_fee_amount': customer_fee,
+                'partner_fee_amount': partner_fee,
+                'platform_fee_amount': round(customer_fee + partner_fee, 2),
+                'payment_method': reservation.payment_mode,
                 'created_at': _utc_iso(reservation.created_at),
             })
 

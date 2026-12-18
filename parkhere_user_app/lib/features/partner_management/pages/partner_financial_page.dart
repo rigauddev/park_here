@@ -56,7 +56,13 @@ class PartnerFinancialPage extends ConsumerWidget {
             return _LockedFeature(partner: partner, isEnglish: isEnglish);
           }
           return _FinancialDashboardView(
-            serviceTypes: partner.serviceTypes,
+            // A unidade is the source of truth for enabled modules. Keep the
+            // legacy profile list too, but do not hide a tourism/rental unit
+            // when an older profile payload omitted its service type.
+            serviceTypes: {
+              ...partner.serviceTypes,
+              ...partner.serviceUnits.map((unit) => unit.serviceType),
+            }.toList(),
             serviceUnits: partner.serviceUnits,
           );
         },
@@ -2842,10 +2848,11 @@ class _FinancialReservationRow extends StatelessWidget {
         ? 'Data não informada'
         : '${createdAt.day.toString().padLeft(2, '0')}/${createdAt.month.toString().padLeft(2, '0')} ${createdAt.hour.toString().padLeft(2, '0')}:${createdAt.minute.toString().padLeft(2, '0')}';
 
+    final isTourism = item['service_type'] == 'tourism_company';
     return Card(
       elevation: 0.5,
       margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
+      child: ExpansionTile(
         leading: CircleAvatar(
           backgroundColor: color.withValues(alpha: 0.12),
           foregroundColor: color,
@@ -2877,9 +2884,53 @@ class _FinancialReservationRow extends StatelessWidget {
             ),
           ],
         ),
+        children: [
+          if (isTourism)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Wrap(
+                spacing: 18,
+                runSpacing: 8,
+                children: [
+                  _detail('Passeio', item['offer_name']),
+                  _detail(
+                    'Repasse',
+                    _moneyValue(item['provider_payout_amount']),
+                  ),
+                  _detail(
+                    'Receita da agência',
+                    _moneyValue(item['agency_revenue']),
+                  ),
+                  _detail(
+                    'Taxa do app',
+                    _moneyValue(item['platform_fee_amount']),
+                  ),
+                  _detail(
+                    'Afiliado',
+                    _moneyValue(item['affiliate_commission_amount']),
+                  ),
+                  _detail(
+                    'Operador',
+                    _moneyValue(item['operator_commission_amount']),
+                  ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }
+
+  static Widget _detail(String label, dynamic value) => SizedBox(
+    width: 155,
+    child: Text(
+      '$label: ${value ?? '—'}',
+      style: const TextStyle(fontSize: 12),
+    ),
+  );
+
+  static String _moneyValue(dynamic value) =>
+      'R\$ ${(value as num? ?? 0).toDouble().toStringAsFixed(2)}';
 
   String _paymentLabel(String status) => switch (status) {
     'paid' => 'Pago',
