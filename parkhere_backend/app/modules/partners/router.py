@@ -2953,6 +2953,7 @@ async def list_financial_entries(
     entry_type: str | None = None,
     cost_center_id: str | None = None,
     service_unit_id: str | None = None,
+    service_type: str | None = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -2997,7 +2998,7 @@ async def list_financial_entries(
         query = query.where(FinancialEntry.service_unit_id == service_unit_id)
 
     rows = (await db.execute(query)).all()
-    return [
+    entries = [
         {
             "id": entry.id,
             "entry_type": entry.entry_type,
@@ -3023,6 +3024,146 @@ async def list_financial_entries(
         }
         for entry, cc_name, cc_code, account_name, account_type in rows
     ]
+
+    # Reservation and POS movements are part of the same cash-book view as
+    # manual entries. They remain explicitly tagged so the UI can distinguish
+    # an operational movement from a manually entered expense/income.
+    def in_range(value):
+        return value is not None and start_time <= value <= end_time
+
+    def add_operational(**item):
+        if entry_type and item['entry_type'] != entry_type:
+            return
+        if service_type and item.get('service_type') != service_type:
+            return
+        if service_unit_id and item.get('service_unit_id') != service_unit_id:
+            return
+        entries.append(item)
+
+    parking_rows = (await db.execute(
+        select(Reservation, Parking.name)
+        .join(Parking, Parking.id == Reservation.parking_id)
+        .where(Parking.tenant_id == current_user.tenant_id)
+    )).all()
+    for reservation, unit_name in parking_rows:
+        if not in_range(reservation.created_at):
+            continue
+        add_operational(
+            id=f'reservation:{reservation.id}', entry_type='income',
+            category='Reserva', description=f'Estacionamento · {unit_name}',
+            amount=float(reservation.final_total or reservation.estimated_total or 0),
+            payment_method=getattr(reservation, 'payment_method', None),
+            service_type='parking', service_unit_id=reservation.parking_id,
+            entry_date=reservation.created_at.isoformat() if reservation.created_at else None,
+            status=reservation.payment_status, source='reservation',
+            reservation_id=reservation.id,
+        )
+
+    rental_rows = (await db.execute(
+        select(RentalReservation, RentalCompany.name)
+        .join(RentalCompany, RentalCompany.id == RentalReservation.company_id)
+        .where(RentalCompany.tenant_id == current_user.tenant_id)
+    )).all()
+    for reservation, unit_name in rental_rows:
+        if not in_range(reservation.created_at):
+            continue
+        add_operational(
+            id=f'rental:{reservation.id}', entry_type='income',
+            category='Reserva', description=f'Locação · {unit_name}',
+            amount=float(reservation.payment_total_amount or reservation.final_total or reservation.total_price or 0),
+            payment_method=getattr(reservation, 'payment_method', None),
+            service_type='vehicle_rental', service_unit_id=reservation.company_id,
+            entry_date=reservation.created_at.isoformat() if reservation.created_at else None,
+            status=reservation.payment_status, source='reservation',
+            reservation_id=reservation.id,
+        )
+
+    sports_rows = (await db.execute(
+        select(SportsFieldReservation, SportsField.name)
+        .join(SportsField, SportsField.id == SportsFieldReservation.field_id)
+        .where(SportsFieldReservation.tenant_id == current_user.tenant_id)
+    )).all()
+    for reservation, field_name in sports_rows:
+        if not in_range(reservation.created_at):
+            continue
+        add_operational(
+            id=f'sports:{reservation.id}', entry_type='income',
+            category='Reserva', description=f'Campo/quadra · {field_name}',
+            amount=float(reservation.total_amount or 0),
+            payment_method=getattr(reservation, 'payment_method', None),
+            service_type='sports_field', service_unit_id=reservation.parking_id,
+            entry_date=reservation.created_at.isoformat() if reservation.created_at else None,
+            status=reservation.payment_status, source='reservation',
+            reservation_id=reservation.id,
+        )
+
+    tourism_rows = (await db.execute(
+        select(TourismReservation, TourismUnit.name, TourismOffer.name)
+        .join(TourismUnit, TourismUnit.id == TourismReservation.unit_id)
+        .join(TourismOffer, TourismOffer.id == TourismReservation.offer_id)
+        .where(TourismReservation.tenant_id == current_user.tenant_id)
+    )).all()
+    for reservation, unit_name, offer_name in tourism_rows:
+        if not in_range(reservation.created_at):
+            continue
+        gross_amount = float(reservation.agreed_amount or 0)
+        provider_payout = float(reservation.provider_payout_amount or 0)
+        affiliate_commission = float(reservation.affiliate_commission_amount or 0)
+        operator_commission = float(reservation.operator_commission_amount or 0)
+        add_operational(
+            id=f'tourism:{reservation.id}', entry_type='income',
+            category='Reserva turística', description=f'{offer_name} · {unit_name}',
+            amount=gross_amount,
+            payment_method=reservation.payment_mode,
+            service_type='tourism_company', service_unit_id=reservation.unit_id,
+            entry_date=reservation.created_at.isoformat() if reservation.created_at else None,
+            status=reservation.payment_status, source='reservation',
+            reservation_id=reservation.id, provider_payout_amount=float(reservation.provider_payout_amount or 0),
+            agency_revenue=float(reservation.agency_commission_amount or 0),
+            affiliate_commission_amount=float(reservation.affiliate_commission_amount or 0),
+            operator_commission_amount=float(reservation.operator_commission_amount or 0),
+        )
+        if provider_payout > 0:
+            add_operational(
+                id=f'tourism:{reservation.id}:provider-payout', entry_type='expense',
+                category='Repasse ao executor', description=f'{offer_name} · {unit_name}',
+                amount=provider_payout, payment_method=reservation.payment_mode,
+                service_type='tourism_company', service_unit_id=reservation.unit_id,
+                entry_date=reservation.created_at.isoformat() if reservation.created_at else None,
+                status='paid' if reservation.payment_status == 'paid' else 'pending',
+                source='reservation', reservation_id=reservation.id,
+            )
+        commission_total = affiliate_commission + operator_commission
+        if commission_total > 0:
+            add_operational(
+                id=f'tourism:{reservation.id}:commissions', entry_type='expense',
+                category='Comissões da reserva', description=f'{offer_name} · afiliado/operador',
+                amount=commission_total, payment_method=reservation.payment_mode,
+                service_type='tourism_company', service_unit_id=reservation.unit_id,
+                entry_date=reservation.created_at.isoformat() if reservation.created_at else None,
+                status='paid' if reservation.payment_status == 'paid' else 'pending',
+                source='reservation', reservation_id=reservation.id,
+                affiliate_commission_amount=affiliate_commission,
+                operator_commission_amount=operator_commission,
+            )
+
+    sales = (await db.scalars(select(ParkingConvenienceSale).where(
+        ParkingConvenienceSale.tenant_id == current_user.tenant_id,
+    ))).all()
+    for sale in sales:
+        if not in_range(sale.created_at):
+            continue
+        add_operational(
+            id=f'convenience:{sale.id}', entry_type='income',
+            category='Venda PDV', description='Venda de conveniência',
+            amount=float(sale.total_amount or 0), payment_method=getattr(sale, 'payment_method', None),
+            service_type='convenience', service_unit_id=getattr(sale, 'service_unit_id', None) or getattr(sale, 'parking_id', None),
+            entry_date=sale.created_at.isoformat() if sale.created_at else None,
+            status=sale.status, source='convenience_sale', sale_id=sale.id,
+        )
+
+    entries.sort(key=lambda item: item.get('entry_date') or '', reverse=True)
+    return entries
 
 
 @router.post('/financial/entries', status_code=201)

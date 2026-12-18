@@ -461,7 +461,7 @@ class _FinancialDashboardViewState
                 children: [
                   _buildConsolidatedTab(summary),
                   _buildServiceReservationsTab(summary, reservationsAsync),
-                  _buildConvenienceTab(summary),
+                  _buildConvenienceTab(summary, entriesAsync),
                   _buildEntriesTab(
                     entriesAsync,
                     params,
@@ -878,7 +878,10 @@ class _FinancialDashboardViewState
   }
 
   // --- TAB 3: CONVENIÊNCIA ---
-  Widget _buildConvenienceTab(Map<String, dynamic> summary) {
+  Widget _buildConvenienceTab(
+    Map<String, dynamic> summary,
+    AsyncValue<List<Map<String, dynamic>>> entriesAsync,
+  ) {
     final convenience = summary['convenience'] as Map<String, dynamic>? ?? {};
     final gross = (convenience['gross_revenue'] as num? ?? 0).toDouble();
     final discounts = (convenience['discounts_given'] as num? ?? 0).toDouble();
@@ -985,6 +988,54 @@ class _FinancialDashboardViewState
                     ),
                   ),
                 ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: entriesAsync.when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (error, _) => Text('Erro ao carregar vendas: $error'),
+                data: (entries) {
+                  final sales = entries
+                      .where((entry) => entry['source'] == 'convenience_sale')
+                      .toList();
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Vendas da conveniência',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      if (sales.isEmpty)
+                        const Text('Nenhuma venda no período selecionado.')
+                      else
+                        for (final sale in sales.take(50))
+                          ListTile(
+                            dense: true,
+                            leading: const Icon(Icons.receipt_long_outlined),
+                            title: Text(
+                              sale['description']?.toString() ?? 'Venda PDV',
+                            ),
+                            subtitle: Text(
+                              '${sale['entry_date'] ?? ''} · ${sale['status'] ?? ''}',
+                            ),
+                            trailing: Text(
+                              _money((sale['amount'] as num? ?? 0).toDouble()),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                    ],
+                  );
+                },
               ),
             ),
           ),
@@ -1868,6 +1919,8 @@ class _FinancialDashboardViewState
     final ccName = entry['cost_center_name'] as String? ?? 'Geral';
     final ccCode = entry['cost_center_code'] as String?;
     final method = entry['payment_method'] as String? ?? 'outros';
+    final serviceType = entry['service_type'] as String?;
+    final source = entry['source'] as String?;
     final createdBy = entry['created_by_name'] as String? ?? 'Gestor';
     final dateStr = entry['entry_date'] != null
         ? DateTime.tryParse(entry['entry_date'] as String)?.toLocal()
@@ -1916,6 +1969,15 @@ class _FinancialDashboardViewState
           children: [
             if (desc.isNotEmpty)
               Text(desc, style: const TextStyle(fontSize: 13)),
+            if (serviceType != null || source != null)
+              Text(
+                '${serviceType == null ? '' : _serviceLabel(serviceType)}${source == 'reservation'
+                    ? ' · Reserva'
+                    : source == 'convenience_sale'
+                    ? ' · Venda PDV'
+                    : ''}',
+                style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+              ),
             Text(
               '$formattedDate · ${_paymentText(method)} · Por: $createdBy',
               style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),

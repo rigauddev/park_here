@@ -1271,7 +1271,9 @@ class _DownloadLinks extends StatelessWidget {
   const _DownloadLinks({required this.isPortuguese});
 
   Future<void> _openAndroidDownload() async {
-    final uri = Uri.base.resolve('downloads/servicehub-homolog.apk');
+    // Keep the version in the filename so downloaded installers can be
+    // identified without opening the package metadata.
+    final uri = Uri.base.resolve('downloads/servicehub-1.1.0+2.apk');
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 

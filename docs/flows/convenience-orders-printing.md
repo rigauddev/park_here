@@ -30,4 +30,19 @@ flowchart TD
 
 Regras: a transmissão fiscal só aparece após pagamento concluído; o cliente
 não informado usa o cliente padrão; pedidos permanecem associados à comanda e,
-quando houver, à reserva do cliente.
+quando houver, à reserva do cliente. A operação deve permitir abrir/fechar
+turno, desconto antes do pagamento, atalhos de teclado e resumo de vendas
+(cancelamento, devolução e reimpressão).
+
+## Subtelas aprovadas do fluxo
+
+- `docs/prototypes/convenience-pos-main.html`: frente de caixa, produtos com
+  foto, carrinho, desconto, turno e abertura de comanda.
+- `docs/prototypes/convenience-pos-customer-dialog.html`: busca por CPF,
+  preenchimento de cliente existente ou pré-cadastro opcional.
+- `docs/prototypes/convenience-pos-receipt.html`: pagamento concluído,
+  cupom não fiscal, impressão, envio por e-mail e transmissão posterior.
+- `docs/prototypes/convenience-pos-sales-summary.html`: resumo de vendas com
+  cancelar, devolver e reimprimir.
+- `docs/prototypes/convenience-kitchen-bar-queues.html`: filas separadas de
+  cozinha e bar, com impressão por setor.

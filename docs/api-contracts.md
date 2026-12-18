@@ -1412,8 +1412,8 @@ e credenciais apenas no backend.
 - Desativação lógica do centro de custo (`is_active = false`). Status 204.
 
 ### 5. `GET /partners/financial/entries`
-- Filtros opcionais: `start_date`, `end_date`, `entry_type` (`income` | `expense`), `cost_center_id`, `service_unit_id`. Padrão: mês atual.
-- Response: Lista ordenada por data decrescente com centro de custo vinculado, responsável, valor e forma de pagamento.
+- Filtros opcionais: `start_date`, `end_date`, `entry_type` (`income` | `expense`), `cost_center_id`, `service_unit_id` e `service_type` (por exemplo `tourism_company`, `sports_field`, `vehicle_rental` ou `convenience`). Padrão: mês atual.
+- Response: Lista ordenada por data decrescente com centro de custo vinculado, responsável, valor e forma de pagamento. O livro também inclui movimentos operacionais de reservas e vendas do PDV, identificados por `source` (`reservation` ou `convenience_sale`) e, quando aplicável, `reservation_id`/`sale_id`. Reservas turísticas podem trazer `provider_payout_amount`, `agency_revenue`, `affiliate_commission_amount` e `operator_commission_amount`.
 
 ### 6. `POST /partners/financial/entries`
 - Request:

@@ -143,8 +143,10 @@ final partnerFilteredFinancialSummaryProvider =
       if (params.serviceUnitId != null) {
         queryParams.add('service_unit_id=${params.serviceUnitId}');
       }
-      if (params.serviceType != null) {
-        queryParams.add('service_type=${params.serviceType}');
+      if (params.serviceType != null && params.serviceType!.isNotEmpty) {
+        queryParams.add(
+          'service_type=${Uri.encodeQueryComponent(params.serviceType!)}',
+        );
       }
 
       final qs = queryParams.isNotEmpty ? '?${queryParams.join('&')}' : '';
@@ -214,6 +216,11 @@ final partnerFinancialEntriesProvider =
       }
       if (params.serviceUnitId != null) {
         queryParams.add('service_unit_id=${params.serviceUnitId}');
+      }
+      if (params.serviceType != null && params.serviceType!.isNotEmpty) {
+        queryParams.add(
+          'service_type=${Uri.encodeQueryComponent(params.serviceType!)}',
+        );
       }
 
       final qs = queryParams.isNotEmpty ? '?${queryParams.join('&')}' : '';
