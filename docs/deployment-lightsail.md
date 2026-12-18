@@ -104,6 +104,28 @@ pronto. Não coloque tokens, senhas ou chaves no Flutter nem no Git.
 
 ## 5. Publicar API, banco e web
 
+### Acesso seguro ao banco pelo MySQL Workbench
+
+O MySQL da homologação fica acessível somente no próprio servidor em
+`127.0.0.1:3307`. Não abra a porta 3306 no firewall público. Crie um túnel
+SSH a partir do computador de administração:
+
+```bash
+ssh -N \
+  -L 3307:127.0.0.1:3307 \
+  -i ~/Downloads/LightsailDefaultKey-us-east-1.pem \
+  ubuntu@3.213.5.221
+```
+
+No Workbench, use `127.0.0.1`, porta `3307`, usuário `parkhere`, banco
+`parkhere` e a senha `DB_PASSWORD` definida somente no `.env.homolog` do
+servidor. Para consultar usuários sem abrir o Workbench:
+
+```bash
+docker compose --env-file .env.homolog -f compose.homolog.yml \
+  exec -T mysql sh -c "mysql -u\"\$MYSQL_USER\" -p\"\$MYSQL_PASSWORD\" \"\$MYSQL_DATABASE\" -e 'SELECT id,name,email,role,is_active FROM users ORDER BY created_at DESC LIMIT 50;'"
+```
+
 Compile o Flutter fora do servidor quando a instância tiver 2 GB:
 
 ```bash
