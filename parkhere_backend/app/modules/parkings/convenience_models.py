@@ -113,6 +113,8 @@ class ParkingConvenienceOrder(BaseModel):
     customer_name = Column(String(160), nullable=True)
     customer_cpf = Column(String(14), nullable=True, index=True)
     customer_phone = Column(String(30), nullable=True)
+    table_name = Column(String(80), nullable=True)
+    reservation_id = Column(String(36), nullable=True, index=True)
     status = Column(String(20), nullable=False, default="open")
     payment_method = Column(String(20), nullable=True)
     payment_location = Column(String(20), nullable=True, default="cashier")

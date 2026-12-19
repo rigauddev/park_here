@@ -404,6 +404,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   /// 🚪 LOGOUT
   Future<void> logout() async {
     _authFlowGeneration++;
+    await PushNotificationService.instance.dispose();
     await _storage.clear();
     state = const AuthState(status: AuthStatus.unauthenticated);
   }

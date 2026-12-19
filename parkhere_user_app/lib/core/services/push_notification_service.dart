@@ -36,12 +36,18 @@ class PushNotificationService {
       }
 
       final messaging = FirebaseMessaging.instance;
-      final permission = await messaging.requestPermission(
-        alert: true,
-        badge: true,
-        sound: true,
-        provisional: false,
-      );
+      // Permission is a one-time device decision. Asking on every login made
+      // Android/Chrome show the prompt repeatedly and was especially painful
+      // when switching accounts. Only request it while undecided.
+      var permission = await messaging.getNotificationSettings();
+      if (permission.authorizationStatus == AuthorizationStatus.notDetermined) {
+        permission = await messaging.requestPermission(
+          alert: true,
+          badge: true,
+          sound: true,
+          provisional: false,
+        );
+      }
       if (permission.authorizationStatus == AuthorizationStatus.denied) return;
 
       await _tokenSubscription?.cancel();

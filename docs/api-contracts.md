@@ -2850,3 +2850,18 @@ Chrome/Android antes do teste administrativo.
   `PUSH_ENABLED=true`. A central continua funcionando mesmo quando o aparelho
   estiver offline e receberá os eventos ao sincronizar.
 
+### Comandas e cardápio da conveniência
+
+`POST /partners/{parking_id}/convenience-orders` e o contrato genérico
+`POST /partners/service-convenience/{service_type}/{unit_id}/convenience-orders`
+aceitam `customer_user_id`, `customer_name`, `customer_cpf`, `customer_phone`,
+`table_name` (opcional) e `reservation_id` (opcional). Uma comanda pode ser
+criada sem mesa e sem reserva, mas sempre retorna esses campos para que o caixa
+consiga identificar o contexto.
+
+Fechar uma comanda muda seu status para `closed`/aguardando pagamento; apenas o
+endpoint de pagamento a transforma em `paid` e registra a venda. O frente de
+caixa lista comandas fechadas para pagamento. O protótipo do fluxo está em
+`docs/prototypes/convenience/convenience-menu-day.html` e
+`docs/flows/convenience-menu-day.md`.
+

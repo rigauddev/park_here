@@ -67,6 +67,8 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
       }
     });
     _loadProducts();
+    _loadSalesHistory();
+    _loadOrders();
   }
 
   @override
@@ -572,9 +574,16 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
           ],
         ),
       ),
-      body: TabBarView(
-        controller: _tabController,
-        children: [_buildPosTab(), _buildSalesHistoryTab(), _buildOrdersTab()],
+      body: SafeArea(
+        bottom: true,
+        child: TabBarView(
+          controller: _tabController,
+          children: [
+            _buildPosTab(),
+            _buildSalesHistoryTab(),
+            _buildOrdersTab(),
+          ],
+        ),
       ),
     );
   }
@@ -599,7 +608,7 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
             : Column(
                 children: [
                   Expanded(child: catalog),
-                  SizedBox(height: 340, child: cart),
+                  Flexible(child: cart),
                 ],
               );
       },
@@ -1257,8 +1266,7 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '${product['barcode'] ?? 'Sem código'} · R\$ ${price.toStringAsFixed(2)}'
-            '${product['stock_quantity'] != null ? ' · Est: ${product['stock_quantity']}' : ''}',
+            '${product['barcode'] ?? 'Sem código'} · R\$ ${price.toStringAsFixed(2)}',
           ),
           if (quantity > 0 && discount > 0)
             Text(
@@ -1309,138 +1317,171 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
     margin: const EdgeInsets.all(12),
     child: Padding(
       padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              const Text(
-                'Venda atual',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              const Spacer(),
-              if (_cart.isNotEmpty)
-                TextButton(
-                  onPressed: () => setState(() {
-                    _cart.clear();
-                    _discounts.clear();
-                  }),
-                  child: const Text(
-                    'Limpar',
-                    style: TextStyle(color: Colors.red),
-                  ),
+      child: SingleChildScrollView(
+        padding: EdgeInsets.zero,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Text(
+                  'Venda atual',
+                  style: TextStyle(fontWeight: FontWeight.bold),
                 ),
-            ],
-          ),
-          Text(
-            'Total: R\$ ${_total.toStringAsFixed(2)}',
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.bold,
-              color: Colors.blue.shade900,
+                const Spacer(),
+                if (_cart.isNotEmpty)
+                  TextButton(
+                    onPressed: () => setState(() {
+                      _cart.clear();
+                      _discounts.clear();
+                    }),
+                    child: const Text(
+                      'Limpar',
+                      style: TextStyle(color: Colors.red),
+                    ),
+                  ),
+              ],
             ),
-          ),
-          if (_totalDiscount > 0)
             Text(
-              'Desconto: - R\$ ${_totalDiscount.toStringAsFixed(2)}',
-              style: const TextStyle(
-                color: Colors.green,
-                fontWeight: FontWeight.w600,
+              'Total: R\$ ${_total.toStringAsFixed(2)}',
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.bold,
+                color: Colors.blue.shade900,
               ),
             ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _cpfController,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'CPF do Cliente (opcional)',
-              prefixIcon: Icon(Icons.badge_outlined),
-              isDense: true,
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _customerName,
-            decoration: const InputDecoration(
-              labelText: 'Nome do cliente (comanda opcional)',
-              isDense: true,
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 8),
-          CountryPhoneField(
-            controller: _customerPhone,
-            labelText: 'Telefone do cliente (opcional)',
-            isDense: true,
-          ),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<String>(
-            initialValue: _paymentMethod,
-            decoration: const InputDecoration(
-              labelText: 'Pagamento',
-              isDense: true,
-              border: OutlineInputBorder(),
-            ),
-            items: const [
-              DropdownMenuItem(value: 'cash', child: Text('Dinheiro')),
-              DropdownMenuItem(value: 'pix', child: Text('Pix')),
-              DropdownMenuItem(
-                value: 'credit_card',
-                child: Text('Cartão de crédito'),
+            if (_totalDiscount > 0)
+              Text(
+                'Desconto: - R\$ ${_totalDiscount.toStringAsFixed(2)}',
+                style: const TextStyle(
+                  color: Colors.green,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-              DropdownMenuItem(
-                value: 'debit_card',
-                child: Text('Cartão de débito'),
-              ),
-            ],
-            onChanged: (value) =>
-                setState(() => _paymentMethod = value ?? 'cash'),
-          ),
-          if (_paymentMethod == 'cash') ...[
             const SizedBox(height: 8),
             TextField(
-              controller: _received,
+              controller: _cpfController,
               keyboardType: TextInputType.number,
               decoration: const InputDecoration(
-                labelText: 'Valor recebido',
+                labelText: 'CPF do Cliente (opcional)',
+                prefixIcon: Icon(Icons.badge_outlined),
                 isDense: true,
                 border: OutlineInputBorder(),
               ),
-              onChanged: (_) => setState(() {}),
             ),
-            if (double.tryParse(_received.text.replaceAll(',', '.')) != null &&
-                double.tryParse(_received.text.replaceAll(',', '.'))! >= _total)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'Troco: R\$ ${(double.parse(_received.text.replaceAll(',', '.')) - _total).toStringAsFixed(2)}',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: Colors.green,
+            const SizedBox(height: 8),
+            TextField(
+              controller: _customerName,
+              decoration: const InputDecoration(
+                labelText: 'Nome do cliente (comanda opcional)',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 8),
+            CountryPhoneField(
+              controller: _customerPhone,
+              labelText: 'Telefone do cliente (opcional)',
+              isDense: true,
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              initialValue: _paymentMethod,
+              decoration: const InputDecoration(
+                labelText: 'Pagamento',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+              items: const [
+                DropdownMenuItem(value: 'cash', child: Text('Dinheiro')),
+                DropdownMenuItem(value: 'pix', child: Text('Pix')),
+                DropdownMenuItem(
+                  value: 'credit_card',
+                  child: Text('Cartão de crédito'),
+                ),
+                DropdownMenuItem(
+                  value: 'debit_card',
+                  child: Text('Cartão de débito'),
+                ),
+              ],
+              onChanged: (value) =>
+                  setState(() => _paymentMethod = value ?? 'cash'),
+            ),
+            if (_paymentMethod == 'cash') ...[
+              const SizedBox(height: 8),
+              TextField(
+                controller: _received,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Valor recebido',
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+              if (double.tryParse(_received.text.replaceAll(',', '.')) !=
+                      null &&
+                  double.tryParse(_received.text.replaceAll(',', '.'))! >=
+                      _total)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Troco: R\$ ${(double.parse(_received.text.replaceAll(',', '.')) - _total).toStringAsFixed(2)}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: Colors.green,
+                      ),
                     ),
                   ),
                 ),
-              ),
-          ],
-          const Spacer(),
-          OutlinedButton.icon(
-            onPressed: (_saving || _cart.isEmpty) ? null : _createOrder,
-            icon: const Icon(Icons.table_restaurant),
-            label: const Text('Abrir comanda'),
-          ),
-          const SizedBox(height: 8),
-          FilledButton.icon(
-            onPressed: (_saving || _cart.isEmpty) ? null : _finishSale,
-            icon: const Icon(Icons.point_of_sale),
-            label: Text(
-              _saving
-                  ? 'Registrando...'
-                  : 'Finalizar venda (R\$ ${_total.toStringAsFixed(2)})',
+            ],
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: (_saving || _cart.isEmpty) ? null : _createOrder,
+              icon: const Icon(Icons.table_restaurant),
+              label: const Text('Abrir comanda'),
             ),
-          ),
-        ],
+            const SizedBox(height: 8),
+            FilledButton.icon(
+              onPressed: (_saving || _cart.isEmpty) ? null : _finishSale,
+              icon: const Icon(Icons.point_of_sale),
+              label: Text(
+                _saving
+                    ? 'Registrando...'
+                    : 'Finalizar venda (R\$ ${_total.toStringAsFixed(2)})',
+              ),
+            ),
+            if (_orders.any((order) => order['status'] == 'closed')) ...[
+              const SizedBox(height: 16),
+              const Divider(),
+              const Text(
+                'Comandas fechadas · aguardando pagamento',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              for (final order in _orders.where(
+                (order) => order['status'] == 'closed',
+              ))
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: Text(
+                    (order['customer_name'] as String?)?.trim().isNotEmpty ==
+                            true
+                        ? order['customer_name'] as String
+                        : 'Comanda sem cliente',
+                  ),
+                  subtitle: Text(
+                    'R\$ ${(order['total_amount'] as num? ?? 0).toStringAsFixed(2)}',
+                  ),
+                  trailing: TextButton(
+                    onPressed: () => _payOrder(order),
+                    child: const Text('Pagar'),
+                  ),
+                ),
+            ],
+          ],
+        ),
       ),
     ),
   );

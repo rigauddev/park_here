@@ -102,6 +102,8 @@ class ConvenienceOrderInput(BaseModel):
     customer_name: str | None = Field(default=None, max_length=160)
     customer_cpf: str | None = Field(default=None, max_length=14)
     customer_phone: str | None = Field(default=None, max_length=30)
+    table_name: str | None = Field(default=None, max_length=80)
+    reservation_id: str | None = None
 
 
 class ConvenienceOrderPaymentInput(BaseModel):
@@ -484,6 +486,8 @@ async def create_convenience_order(
         customer_name=data.customer_name.strip() if data.customer_name else None,
         customer_cpf=data.customer_cpf.strip() if data.customer_cpf else None,
         customer_phone=data.customer_phone.strip() if data.customer_phone else None,
+        table_name=data.table_name.strip() if data.table_name else None,
+        reservation_id=data.reservation_id,
         subtotal=round(subtotal, 2),
         cover_amount=round(cover, 2),
         waiter_service_amount=round(waiter, 2),
@@ -678,6 +682,8 @@ async def _order_payload(db: AsyncSession, order: ParkingConvenienceOrder) -> di
         "customer_name": order.customer_name,
         "customer_cpf": order.customer_cpf,
         "customer_phone": order.customer_phone,
+        "table_name": order.table_name,
+        "reservation_id": order.reservation_id,
         "status": order.status,
         "payment_method": order.payment_method,
         "subtotal": order.subtotal,

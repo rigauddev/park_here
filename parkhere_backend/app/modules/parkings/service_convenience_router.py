@@ -360,6 +360,8 @@ async def create_order(service_type: str, unit_id: str, data: ConvenienceOrderIn
         customer_name=data.customer_name.strip() if data.customer_name else None,
         customer_cpf=data.customer_cpf.strip() if data.customer_cpf else None,
         customer_phone=data.customer_phone.strip() if data.customer_phone else None,
+        table_name=data.table_name.strip() if data.table_name else None,
+        reservation_id=data.reservation_id,
         subtotal=round(subtotal, 2), total_amount=round(subtotal, 2), status="open",
     )
     db.add(order)
@@ -482,6 +484,7 @@ def _order_payload(order: ParkingConvenienceOrder, items) -> dict:
         "customer_user_id": order.customer_user_id,
         "customer_name": order.customer_name, "customer_cpf": order.customer_cpf,
         "customer_phone": order.customer_phone, "status": order.status,
+        "table_name": order.table_name, "reservation_id": order.reservation_id,
         "payment_method": order.payment_method,
         "payment_location": order.payment_location,
         "subtotal": order.subtotal,

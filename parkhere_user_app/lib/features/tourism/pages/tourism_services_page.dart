@@ -2587,28 +2587,34 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
         );
         children.add(const SizedBox(height: 8));
       }
-      children.add(
-        DropdownButtonFormField<String>(
-          initialValue: _selected?['id']?.toString(),
-          decoration: const InputDecoration(labelText: 'Serviço'),
-          items: _units
-              .map(
-                (u) => DropdownMenuItem(
-                  value: u['id'].toString(),
-                  child: Text(
-                    u['name'].toString(),
-                    overflow: TextOverflow.ellipsis,
+      // A map marker already identifies the unit. Public customers must not
+      // be asked to choose the partner/module a second time.
+      if (widget.managementMode || widget.initialUnitId == null) {
+        children.add(
+          DropdownButtonFormField<String>(
+            initialValue: _selected?['id']?.toString(),
+            decoration: const InputDecoration(labelText: 'Serviço'),
+            items: _units
+                .map(
+                  (u) => DropdownMenuItem(
+                    value: u['id'].toString(),
+                    child: Text(
+                      u['name'].toString(),
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                ),
-              )
-              .toList(),
-          onChanged: (id) {
-            if (id == null) return;
-            setState(() => _selected = _units.firstWhere((u) => u['id'] == id));
-            _load();
-          },
-        ),
-      );
+                )
+                .toList(),
+            onChanged: (id) {
+              if (id == null) return;
+              setState(
+                () => _selected = _units.firstWhere((u) => u['id'] == id),
+              );
+              _load();
+            },
+          ),
+        );
+      }
     }
     if (widget.managementMode && !widget.salesMode && _selected != null) {
       children.add(
@@ -2923,7 +2929,7 @@ class _TourismServicesPageState extends State<TourismServicesPage> {
               ? 'Reservas de passeios'
               : widget.managementMode
               ? 'Gestão de serviços turísticos'
-              : 'Passeios e experiências',
+              : (_selected?['name']?.toString() ?? 'Serviços do parceiro'),
         ),
         actions: [
           if (widget.managementMode && _isManager)
