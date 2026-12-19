@@ -19,6 +19,30 @@ flowchart TD
   N --> O[Venda e comprovante]
 ```
 
+## Estados dos itens e responsabilidades
+
+1. `new`: pedido recebido; garçom ou caixa aceita ou recusa. A recusa exige
+   motivo e retorna uma mensagem para o cliente.
+2. `accepted`: o sistema separa os itens por setor e imprime na fila correta.
+3. `preparing`: cozinha/bar iniciou o preparo.
+4. `ready`: todos os itens daquele setor estão prontos para servir.
+5. `served`: garçom retirou/entregou o item.
+6. `partially_served`: o garçom escolheu itens entregues; os demais continuam
+   em `preparing` ou `ready`.
+
+O cartão da fila tem número da comanda, usuário, mesa opcional, reserva
+opcional, tempo decorrido e setor. A transição aparece com animação curta e
+atualiza a fila sem perder o pedido.
+
+### Referências de UX
+
+O menu usa fotografia grande, categorias horizontais e busca para reduzir a
+quantidade de telas; esse padrão é recomendado em referências de cardápio
+digital como [Toast](https://pos.toasttab.com/blog/on-the-line/digital-menu) e
+[Qrispy](https://getqrispy.com/en/features/menu-templates). A fila segue o
+modelo `new → preparing → ready → completed` de um KDS, documentado pelo
+[OXOCO](https://app.oxoco.com/docs/kds/workflow).
+
 O modo local funciona na rede interna: o servidor local mantém catálogo,
 comandas e fila quando a internet cai; sincronização, notificações externas e
 transmissão fiscal ficam pendentes até a conexão voltar.
