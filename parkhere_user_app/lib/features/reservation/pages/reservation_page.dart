@@ -35,6 +35,7 @@ class _ReservationPageState extends ConsumerState<ReservationPage>
   int _centralPage = 1;
   int _centralTotal = 0;
   List<Map<String, dynamic>> _centralReservations = [];
+  String? _centralError;
 
   @override
   void initState() {
@@ -52,14 +53,18 @@ class _ReservationPageState extends ConsumerState<ReservationPage>
       );
       if (!mounted) return;
       setState(() {
+        _centralError = null;
         _centralReservations = (response['items'] as List? ?? const [])
             .whereType<Map>()
             .map((item) => Map<String, dynamic>.from(item))
             .toList();
         _centralTotal = (response['total'] as num?)?.toInt() ?? 0;
       });
-    } catch (_) {
-      // The legacy parking feed remains usable while an older API is running.
+    } catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _centralError = 'Não foi possível atualizar a central: $error',
+      );
     }
   }
 
@@ -191,6 +196,19 @@ class _ReservationPageState extends ConsumerState<ReservationPage>
                     padding: const EdgeInsets.all(16),
                     children: [
                       _centralHeader(context),
+                      if (_centralError != null)
+                        Card(
+                          color: Colors.orange.shade50,
+                          child: ListTile(
+                            leading: const Icon(Icons.sync_problem_outlined),
+                            title: Text(_centralError!),
+                            trailing: IconButton(
+                              tooltip: 'Tentar novamente',
+                              onPressed: _loadCentralReservations,
+                              icon: const Icon(Icons.refresh),
+                            ),
+                          ),
+                        ),
                       if (_centralReservations.isNotEmpty)
                         ..._centralReservations.map(
                           (item) => _CentralReservationCard(item: item),
