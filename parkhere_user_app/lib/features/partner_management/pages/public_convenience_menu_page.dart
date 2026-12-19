@@ -77,6 +77,19 @@ class _PublicConvenienceMenuPageState extends State<PublicConvenienceMenuPage> {
                   if ((parking['city'] as String?)?.isNotEmpty == true)
                     Text(parking['city'] as String),
                   const SizedBox(height: 20),
+                  Card(
+                    child: ListTile(
+                      leading: const CircleAvatar(
+                        child: Icon(Icons.receipt_long_outlined),
+                      ),
+                      title: const Text('Resumo da comanda'),
+                      subtitle: const Text(
+                        'Consulte os itens já registrados nesta reserva ou mesa.',
+                      ),
+                      trailing: const Text('Somente consulta'),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   if (grouped.isEmpty)
                     const Card(
                       child: Padding(
@@ -97,6 +110,23 @@ class _PublicConvenienceMenuPageState extends State<PublicConvenienceMenuPage> {
                     for (final product in entry.value)
                       Card(
                         child: ListTile(
+                          leading:
+                              (product['image_url'] as String?)?.isNotEmpty ==
+                                  true
+                              ? ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Image.network(
+                                    product['image_url'] as String,
+                                    width: 64,
+                                    height: 64,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) =>
+                                        const Icon(Icons.restaurant_menu),
+                                  ),
+                                )
+                              : const CircleAvatar(
+                                  child: Icon(Icons.restaurant_menu),
+                                ),
                           title: Text(product['name'] as String? ?? ''),
                           subtitle: product['description'] == null
                               ? null

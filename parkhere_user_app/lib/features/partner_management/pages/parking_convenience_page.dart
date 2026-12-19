@@ -393,6 +393,24 @@ class _ParkingConveniencePageState extends State<ParkingConveniencePage> {
     }
   }
 
+  Widget _productImage(Map<String, dynamic> item) {
+    final url = item['image_url']?.toString().trim() ?? '';
+    if (url.isEmpty) {
+      return const CircleAvatar(child: Icon(Icons.shopping_bag_outlined));
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: Image.network(
+        url,
+        width: 58,
+        height: 58,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) =>
+            const CircleAvatar(child: Icon(Icons.image_not_supported_outlined)),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -460,9 +478,7 @@ class _ParkingConveniencePageState extends State<ParkingConveniencePage> {
                 for (final item in _items)
                   Card(
                     child: ListTile(
-                      leading: const CircleAvatar(
-                        child: Icon(Icons.shopping_bag_outlined),
-                      ),
+                      leading: _productImage(item),
                       title: Text(item['name'] as String? ?? ''),
                       subtitle: Text(
                         '${item['category'] ?? ''}${item['subcategory'] == null ? '' : ' · ${item['subcategory']}'}\n'
@@ -519,6 +535,7 @@ class _ConvenienceDialogState extends State<_ConvenienceDialog> {
   final price = TextEditingController(text: '0');
   final barcode = TextEditingController();
   final stock = TextEditingController();
+  final imageUrl = TextEditingController();
   String? categoryId;
 
   @override
@@ -534,6 +551,7 @@ class _ConvenienceDialogState extends State<_ConvenienceDialog> {
       price.text = ((initial['price'] as num?) ?? 0).toStringAsFixed(2);
       barcode.text = initial['barcode'] as String? ?? '';
       stock.text = initial['stock_quantity']?.toString() ?? '';
+      imageUrl.text = initial['image_url'] as String? ?? '';
     }
   }
 
@@ -547,6 +565,7 @@ class _ConvenienceDialogState extends State<_ConvenienceDialog> {
       price,
       barcode,
       stock,
+      imageUrl,
     ]) {
       controller.dispose();
     }
@@ -594,6 +613,7 @@ class _ConvenienceDialogState extends State<_ConvenienceDialog> {
             _field(subcategory, 'Subcategoria (opcional)'),
             _field(name, 'Nome do produto'),
             _field(description, 'Descrição (opcional)'),
+            _field(imageUrl, 'URL da foto do produto (opcional)'),
             _field(price, 'Preço', keyboard: TextInputType.number),
             _field(
               barcode,
@@ -640,6 +660,9 @@ class _ConvenienceDialogState extends State<_ConvenienceDialog> {
               'description': description.text.trim().isEmpty
                   ? null
                   : description.text.trim(),
+              'image_url': imageUrl.text.trim().isEmpty
+                  ? null
+                  : imageUrl.text.trim(),
               'price': value,
               'barcode': barcode.text.trim().isEmpty
                   ? null

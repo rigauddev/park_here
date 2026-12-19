@@ -46,3 +46,20 @@ modelo `new → preparing → ready → completed` de um KDS, documentado pelo
 O modo local funciona na rede interna: o servidor local mantém catálogo,
 comandas e fila quando a internet cai; sincronização, notificações externas e
 transmissão fiscal ficam pendentes até a conexão voltar.
+
+## Abordagem offline homologável
+
+- Um computador da unidade executa o ServiceHub Local na rede Wi-Fi/Ethernet.
+- Tablets do caixa, garçom e cozinha apontam para o endereço local do servidor;
+  o cardápio público também pode abrir por QR Code nessa rede.
+- Produtos, cardápio, comandas, estados dos itens e vendas são gravados localmente
+  com identificador e horário de operação.
+- Cada operação recebe `pending_sync` quando não há internet. O sincronizador
+  envia eventos em ordem quando a nuvem volta, usando idempotência para não
+  duplicar venda ou item.
+- Sem conexão não se confirma split, pagamento online, push externo ou emissão
+  fiscal. O operador pode registrar pagamento presencial e o sistema marca a
+  transmissão para depois.
+- A tela mostra “Servidor local”/“Sincronização pendente” e oferece retry;
+  nenhuma ação operacional depende do botão de geolocalização ou de uma página
+  externa.

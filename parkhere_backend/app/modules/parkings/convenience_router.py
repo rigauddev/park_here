@@ -35,6 +35,7 @@ class ConvenienceProductInput(BaseModel):
     subcategory: str | None = Field(default=None, max_length=80)
     name: str = Field(min_length=1, max_length=160)
     description: str | None = Field(default=None, max_length=500)
+    image_url: str | None = Field(default=None, max_length=500)
     price: float = Field(ge=0, allow_inf_nan=False)
     barcode: str | None = Field(default=None, max_length=80)
     stock_quantity: int | None = Field(default=None, ge=0, le=2_000_000)
@@ -57,6 +58,7 @@ def _payload(item: ParkingConvenienceProduct) -> dict:
         "subcategory": item.subcategory,
         "name": item.name,
         "description": item.description,
+        "image_url": item.image_url,
         "price": item.price,
         "barcode": item.barcode,
         "stock_quantity": item.stock_quantity,

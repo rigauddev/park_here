@@ -117,6 +117,7 @@ def _product_payload(item: ParkingConvenienceProduct) -> dict:
         "subcategory": item.subcategory,
         "name": item.name,
         "description": item.description,
+        "image_url": item.image_url,
         "price": item.price,
         "barcode": item.barcode,
         "stock_quantity": item.stock_quantity,

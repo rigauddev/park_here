@@ -20,6 +20,7 @@ class ParkingConvenienceProduct(BaseModel):
     subcategory = Column(String(80), nullable=True)
     name = Column(String(160), nullable=False)
     description = Column(Text, nullable=True)
+    image_url = Column(String(500), nullable=True)
     price = Column(Float, nullable=False, default=0)
     barcode = Column(String(80), nullable=True, index=True)
     # Null keeps legacy products usable without stock control.
