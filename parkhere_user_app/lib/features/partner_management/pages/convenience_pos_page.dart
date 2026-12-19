@@ -49,6 +49,7 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
   bool _loading = true;
   bool _saving = false;
   int _offlinePending = 0;
+  String? _activeOrderId;
 
   String get _basePath => widget.serviceType == 'parking'
       ? '/partners/parking-management/${widget.parkingId}'
@@ -177,7 +178,7 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
     if (_cart.isEmpty) return;
     setState(() => _saving = true);
     try {
-      await _api.postAuthorized('$_basePath/convenience-orders', {
+      final payload = {
         'items': _cart.entries
             .map((entry) => {'product_id': entry.key, 'quantity': entry.value})
             .toList(),
@@ -187,7 +188,14 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
           'customer_phone': _customerPhone.text.trim(),
         if (_cpfController.text.trim().isNotEmpty)
           'customer_cpf': _cpfController.text.trim(),
-      }, await _token());
+      };
+      await _api.postAuthorized(
+        _activeOrderId == null
+            ? '$_basePath/convenience-orders'
+            : '$_basePath/convenience-orders/$_activeOrderId/items',
+        payload,
+        await _token(),
+      );
       if (!mounted) return;
       setState(() {
         _cart.clear();
@@ -290,7 +298,7 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
                 decimal: true,
               ),
               autofocus: true,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Desconto (%)',
                 suffixText: '%',
                 border: OutlineInputBorder(),
@@ -548,12 +556,50 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
       );
       _loadSalesHistory();
       _loadProducts(); // recarrega estoque atualizado
+      _activeOrderId = null;
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('Erro ao cancelar venda: $e')));
       }
+    }
+  }
+
+  Future<void> _findOpenOrderByCpf() async {
+    final cpf = _cpfController.text.trim();
+    if (cpf.isEmpty) return;
+    try {
+      final rows = await _api.getAuthorized(
+        '$_basePath/convenience-orders?status=open&customer_cpf=${Uri.encodeQueryComponent(cpf)}',
+        await _token(),
+      );
+      if (!mounted) return;
+      final orders = rows.whereType<Map<String, dynamic>>().toList();
+      if (orders.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Nenhuma comanda aberta encontrada para este CPF.'),
+          ),
+        );
+        return;
+      }
+      setState(() {
+        _activeOrderId = orders.first['id']?.toString();
+        _customerName.text = orders.first['customer_name']?.toString() ?? '';
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Comanda encontrada. Os próximos itens serão acrescentados nela.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$error')));
     }
   }
 
@@ -1361,9 +1407,14 @@ class _ConveniencePosPageState extends State<ConveniencePosPage>
             TextField(
               controller: _cpfController,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'CPF do Cliente (opcional)',
                 prefixIcon: Icon(Icons.badge_outlined),
+                suffixIcon: IconButton(
+                  onPressed: _findOpenOrderByCpf,
+                  tooltip: 'Buscar comanda aberta',
+                  icon: Icon(Icons.search),
+                ),
                 isDense: true,
                 border: OutlineInputBorder(),
               ),
