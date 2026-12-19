@@ -14,8 +14,71 @@ from app.modules.users.models.user_model_role_enum import UserRoleEnum
 from app.modules.parkings.convenience_models import ParkingConvenienceOrder, ParkingConvenienceOrderItem
 from app.modules.parkings.convenience_models import ParkingConvenienceSettings
 from app.modules.parkings.convenience_router import ConvenienceOrderPaymentInput
+from app.modules.parkings.convenience_router import ConvenienceOrderInput
 
 router = APIRouter(prefix="/customer-assets", tags=["Customer assets"])
+
+
+@router.post("/convenience-orders/create/{parking_id}", status_code=201)
+async def create_customer_convenience_order(
+    parking_id: str,
+    data: ConvenienceOrderInput,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Create a customer's own tab from the public menu.
+
+    Guests remain read-only; after login the customer owns the comanda and the
+    staff can find it by CPF/name and append items through the POS.
+    """
+    _require_customer(current_user)
+    settings = await db.scalar(select(ParkingConvenienceSettings).where(
+        ParkingConvenienceSettings.parking_id == parking_id,
+        ParkingConvenienceSettings.menu_enabled.is_(True),
+    ))
+    if settings is None:
+        raise HTTPException(status_code=404, detail="Cardápio online indisponível")
+    from app.modules.parkings.convenience_models import ParkingConvenienceProduct
+    products = (await db.scalars(select(ParkingConvenienceProduct).where(
+        ParkingConvenienceProduct.parking_id == parking_id,
+        ParkingConvenienceProduct.id.in_([item.product_id for item in data.items]),
+        ParkingConvenienceProduct.is_active.is_(True),
+    ))).all()
+    by_id = {product.id: product for product in products}
+    if len(by_id) != len({item.product_id for item in data.items}):
+        raise HTTPException(status_code=404, detail="Produto indisponível no cardápio")
+    order = ParkingConvenienceOrder(
+        tenant_id=current_user.tenant_id,
+        parking_id=parking_id,
+        service_type="parking",
+        service_unit_id=parking_id,
+        operator_id=current_user.id,
+        customer_user_id=current_user.id,
+        customer_name=current_user.name,
+        customer_cpf=current_user.cpf,
+        customer_phone=current_user.phone,
+        table_name=data.table_name,
+        reservation_id=data.reservation_id,
+        status="open",
+    )
+    subtotal = 0.0
+    db.add(order)
+    await db.flush()
+    for requested in data.items:
+        product = by_id[requested.product_id]
+        total = round(float(product.price) * requested.quantity, 2)
+        subtotal += total
+        db.add(ParkingConvenienceOrderItem(
+            order_id=order.id,
+            product_id=product.id,
+            quantity=requested.quantity,
+            unit_price=product.price,
+            total_price=total,
+        ))
+    order.subtotal = round(subtotal, 2)
+    order.total_amount = order.subtotal
+    await db.commit()
+    return {"id": order.id, "status": order.status, "total_amount": order.total_amount}
 
 
 @router.get("/convenience-orders")

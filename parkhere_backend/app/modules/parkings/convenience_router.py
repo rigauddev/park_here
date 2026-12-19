@@ -511,6 +511,7 @@ async def create_convenience_order(
 async def list_convenience_orders(
     parking_id: str,
     status: str | None = None,
+    customer_cpf: str | None = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -522,8 +523,53 @@ async def list_convenience_orders(
     ).order_by(ParkingConvenienceOrder.created_at.desc())
     if status in {"open", "closed", "paid", "cancelled"}:
         query = query.where(ParkingConvenienceOrder.status == status)
+    if customer_cpf:
+        query = query.where(ParkingConvenienceOrder.customer_cpf == customer_cpf.strip())
     orders = await db.scalars(query.limit(100))
     return [await _order_payload(db, order) for order in orders.all()]
+
+
+@router.post("/{parking_id}/convenience-orders/{order_id}/items")
+async def append_convenience_order_items(
+    parking_id: str,
+    order_id: str,
+    data: ConvenienceOrderInput,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Let staff append items to an existing open tab found by CPF/table."""
+    await _unit(db, parking_id, current_user)
+    await _ensure_access(db, current_user)
+    _require_operator_permission(current_user, "convenience.sell")
+    order = await db.scalar(select(ParkingConvenienceOrder).where(
+        ParkingConvenienceOrder.id == order_id,
+        ParkingConvenienceOrder.parking_id == parking_id,
+    ))
+    if order is None:
+        raise HTTPException(status_code=404, detail="Comanda não encontrada")
+    if order.status != "open":
+        raise HTTPException(status_code=409, detail="Somente comandas abertas podem receber itens")
+    products = (await db.scalars(select(ParkingConvenienceProduct).where(
+        ParkingConvenienceProduct.parking_id == parking_id,
+        ParkingConvenienceProduct.id.in_([item.product_id for item in data.items]),
+        ParkingConvenienceProduct.is_active.is_(True),
+    ))).all()
+    by_id = {product.id: product for product in products}
+    if len(by_id) != len({item.product_id for item in data.items}):
+        raise HTTPException(status_code=404, detail="Produto indisponível")
+    for requested in data.items:
+        product = by_id[requested.product_id]
+        total = round(float(product.price) * requested.quantity, 2)
+        db.add(ParkingConvenienceOrderItem(
+            order_id=order.id, product_id=product.id,
+            quantity=requested.quantity, unit_price=product.price,
+            total_price=total,
+        ))
+        order.subtotal += total
+    order.total_amount = round(order.subtotal, 2)
+    await db.commit()
+    await db.refresh(order)
+    return await _order_payload(db, order)
 
 
 @router.post("/{parking_id}/convenience-orders/{order_id}/pay")

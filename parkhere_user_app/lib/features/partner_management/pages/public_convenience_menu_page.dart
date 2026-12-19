@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/services/api_service.dart';
+import '../../../core/services/local_storage_service.dart';
+import '../../auth/pages/register_page.dart';
 
 /// Public, read-only menu opened by the unit QR Code.
 class PublicConvenienceMenuPage extends StatefulWidget {
@@ -16,6 +18,10 @@ class PublicConvenienceMenuPage extends StatefulWidget {
 class _PublicConvenienceMenuPageState extends State<PublicConvenienceMenuPage> {
   final _api = ApiService();
   late Future<Map<String, dynamic>> _menu;
+  String? _accessToken;
+  final Map<String, int> _cart = {};
+  bool _sending = false;
+  Map<String, dynamic>? _lastOrder;
 
   @override
   void initState() {
@@ -23,6 +29,59 @@ class _PublicConvenienceMenuPageState extends State<PublicConvenienceMenuPage> {
     _menu = _api.getMap(
       '/partners/parking-management/public-menu/${widget.parkingId}',
     );
+    _loadSession();
+  }
+
+  Future<void> _loadSession() async {
+    final token = (await LocalStorageService().getTokens())['access'];
+    if (mounted) setState(() => _accessToken = token);
+  }
+
+  Future<void> _register() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const RegisterPage()),
+    );
+    _loadSession();
+  }
+
+  Future<void> _addToCart(String productId) async {
+    if (_accessToken == null) return;
+    setState(() => _cart[productId] = (_cart[productId] ?? 0) + 1);
+  }
+
+  Future<void> _sendOrder() async {
+    if (_accessToken == null || _cart.isEmpty || _sending) return;
+    setState(() => _sending = true);
+    try {
+      final order = await _api.postAuthorized(
+        '/customer-assets/convenience-orders/create/${widget.parkingId}',
+        {
+          'items': _cart.entries
+              .map(
+                (entry) => {'product_id': entry.key, 'quantity': entry.value},
+              )
+              .toList(),
+        },
+        _accessToken!,
+      );
+      if (!mounted) return;
+      setState(() {
+        _cart.clear();
+        _lastOrder = order;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pedido enviado para o estabelecimento.')),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível enviar o pedido: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
   }
 
   @override
@@ -76,6 +135,26 @@ class _PublicConvenienceMenuPageState extends State<PublicConvenienceMenuPage> {
                   ),
                   if ((parking['city'] as String?)?.isNotEmpty == true)
                     Text(parking['city'] as String),
+                  if (_accessToken == null) ...[
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton(
+                            onPressed: _register,
+                            child: const Text('Cadastrar-se para pedir'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () {},
+                            child: const Text('Ver cardápio'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 20),
                   Card(
                     child: ListTile(
@@ -83,10 +162,16 @@ class _PublicConvenienceMenuPageState extends State<PublicConvenienceMenuPage> {
                         child: Icon(Icons.receipt_long_outlined),
                       ),
                       title: const Text('Resumo da comanda'),
-                      subtitle: const Text(
-                        'Consulte os itens já registrados nesta reserva ou mesa.',
+                      subtitle: Text(
+                        _lastOrder == null
+                            ? 'Nenhum pedido enviado nesta sessão.'
+                            : 'Pedido ${_lastOrder!['id'].toString().substring(0, 8)} · ${_lastOrder!['status']}',
                       ),
-                      trailing: const Text('Somente consulta'),
+                      trailing: _lastOrder == null
+                          ? const Text('Consulta')
+                          : Text(
+                              'R\$ ${(_lastOrder!['total_amount'] as num? ?? 0).toStringAsFixed(2)}',
+                            ),
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -135,9 +220,31 @@ class _PublicConvenienceMenuPageState extends State<PublicConvenienceMenuPage> {
                             'R\$ ${(product['price'] as num? ?? 0).toStringAsFixed(2)}',
                             style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
+                          onTap: _accessToken == null
+                              ? null
+                              : () => _addToCart(product['id'].toString()),
                         ),
                       ),
                   ],
+                  if (_accessToken != null && _cart.isNotEmpty)
+                    Card(
+                      color: Colors.blue.shade50,
+                      child: ListTile(
+                        leading: const Icon(Icons.shopping_bag_outlined),
+                        title: Text(
+                          '${_cart.values.fold<int>(0, (a, b) => a + b)} itens na comanda',
+                        ),
+                        subtitle: const Text(
+                          'Revise e envie o pedido para o bar/cozinha.',
+                        ),
+                        trailing: FilledButton(
+                          onPressed: _sending ? null : _sendOrder,
+                          child: Text(
+                            _sending ? 'Enviando...' : 'Enviar pedido',
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),

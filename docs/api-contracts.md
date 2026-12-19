@@ -2859,6 +2859,13 @@ aceitam `customer_user_id`, `customer_name`, `customer_cpf`, `customer_phone`,
 criada sem mesa e sem reserva, mas sempre retorna esses campos para que o caixa
 consiga identificar o contexto.
 
+Clientes autenticados podem criar a própria comanda por
+`POST /customer-assets/convenience-orders/create/{parking_id}`. Visitantes sem
+conta permanecem em modo somente leitura no QR Code. A equipe pode consultar
+`GET /partners/parking-management/{parking_id}/convenience-orders?customer_cpf=`
+e acrescentar produtos à mesma comanda com
+`POST /partners/parking-management/{parking_id}/convenience-orders/{order_id}/items`.
+
 Fechar uma comanda muda seu status para `closed`/aguardando pagamento; apenas o
 endpoint de pagamento a transforma em `paid` e registra a venda. O frente de
 caixa lista comandas fechadas para pagamento. O protótipo do fluxo está em

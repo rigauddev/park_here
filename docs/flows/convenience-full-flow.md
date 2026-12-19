@@ -19,6 +19,17 @@ flowchart TD
   N --> O[Venda e comprovante]
 ```
 
+## Cliente com conta e visitante
+
+- Cliente autenticado abre o QR Code, vê o cardápio e adiciona itens à própria
+  comanda. O pedido é enviado para bar/cozinha.
+- Visitante sem conta vê somente o cardápio. A página mostra **Cadastrar-se
+  para pedir** e **Ver cardápio**; ao escolher cadastro, segue para o cadastro
+  normal de cliente do app. Se escolher apenas visualizar, o garçom registra o
+  pedido no caixa informando a mesa.
+- O garçom pesquisa a comanda por CPF (ou mesa quando não há cadastro), abre a
+  comanda existente e acrescenta itens sem criar uma segunda comanda.
+
 ## Estados dos itens e responsabilidades
 
 1. `new`: pedido recebido; garçom ou caixa aceita ou recusa. A recusa exige
