@@ -1133,6 +1133,8 @@ Endpoints genéricos:
 - `POST /partners/service-convenience/{service_type}/{service_unit_id}/convenience-orders/{order_id}/close`
 - `POST /partners/service-convenience/{service_type}/{service_unit_id}/convenience-orders/{order_id}/pay`
 - `POST /partners/service-convenience/{service_type}/{service_unit_id}/convenience-orders/{order_id}/whatsapp-link`
+- `POST /partners/service-convenience/{service_type}/{service_unit_id}/convenience-orders/{order_id}/workflow` avança a fila (`accept`, `reject`, `preparing`, `ready`, `served`) sem alterar o pagamento; `reason` é obrigatório ao recusar.
+- `POST /partners/service-convenience/{service_type}/{service_unit_id}/conveniences/{product_id}/image` recebe `multipart/form-data` (`file`) em JPG/PNG/WEBP até 8 MB e retorna `image_url` público para o cardápio.
 - `POST|GET /partners/service-convenience/{service_type}/{service_unit_id}/convenience-sales`
 - `POST /partners/service-convenience/{service_type}/{service_unit_id}/convenience-sales/{sale_id}/cancel`
 
@@ -1174,6 +1176,7 @@ dos serviços extras da reserva:
 - `POST /partners/parking-management/{parking_id}/conveniences`
 - `PUT /partners/parking-management/{parking_id}/conveniences/{product_id}`
 - `DELETE /partners/parking-management/{parking_id}/conveniences/{product_id}`
+- `POST /partners/parking-management/{parking_id}/conveniences/{product_id}/image` recebe a foto persistente do produto e retorna `image_url`.
 
 - `GET /partners/parking-management/{parking_id}/convenience-categories` lista
   categorias e subcategorias reutilizáveis do tenant.
@@ -1182,6 +1185,8 @@ dos serviços extras da reserva:
 - `POST /partners/parking-management/{parking_id}/convenience-sales` registra
   uma venda no caixa com produtos, quantidades, forma de pagamento e valor
   recebido. O retorno contém total e troco.
+- `POST /partners/parking-management/{parking_id}/convenience-orders/{order_id}/workflow`
+  avança a fila (`accept`, `reject`, `preparing`, `ready`, `served`) sem alterar o pagamento.
 
 O payload usa `category_id`, `category`, `subcategory`, `name`, `description`, `price`,
 `barcode` e

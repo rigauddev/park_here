@@ -1,7 +1,10 @@
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, File, UploadFile
+from fastapi.responses import FileResponse
+from pathlib import Path
+from uuid import uuid4
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import desc, select
+from sqlalchemy import desc, select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -106,6 +109,12 @@ class ConvenienceOrderInput(BaseModel):
     customer_phone: str | None = Field(default=None, max_length=30)
     table_name: str | None = Field(default=None, max_length=80)
     reservation_id: str | None = None
+
+
+class ConvenienceWorkflowInput(BaseModel):
+    action: str = Field(pattern=r"^(accept|reject|preparing|ready|served)$")
+    reason: str | None = Field(default=None, max_length=240)
+    item_ids: list[str] | None = None
 
 
 class ConvenienceOrderPaymentInput(BaseModel):
@@ -293,6 +302,49 @@ async def public_convenience_menu(
         "settings": _settings_payload(row),
         "products": [_payload(item) for item in products.all()],
     }
+
+
+@router.post("/{parking_id}/conveniences/{product_id}/image")
+async def upload_convenience_product_image(
+    parking_id: str,
+    product_id: str,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Store a product photo in the persistent volume and return its API URL."""
+    await _unit(db, parking_id, current_user)
+    await _ensure_access(db, current_user, mutate=True, operator_permission="convenience.edit")
+    item = await db.scalar(select(ParkingConvenienceProduct).where(
+        ParkingConvenienceProduct.id == product_id,
+        ParkingConvenienceProduct.parking_id == parking_id,
+    ))
+    if item is None:
+        raise HTTPException(status_code=404, detail="Produto não encontrado")
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in {".jpg", ".jpeg", ".png", ".webp"}:
+        raise HTTPException(status_code=415, detail="A foto deve estar em JPG, PNG ou WEBP")
+    content = await file.read()
+    if len(content) > 8 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="A foto deve ter no máximo 8 MB")
+    folder = Path("/app/storage/convenience_products") / parking_id
+    folder.mkdir(parents=True, exist_ok=True)
+    name = f"{product_id}-{uuid4().hex}{suffix}"
+    (folder / name).write_bytes(content)
+    item.image_url = f"/api/public/convenience-products/{product_id}/image/{name}"
+    await db.commit()
+    return {"image_url": item.image_url}
+
+
+@router.get("/public/convenience-products/{product_id}/image/{name}", include_in_schema=False)
+async def read_convenience_product_image(product_id: str, name: str, db: AsyncSession = Depends(get_db)):
+    item = await db.scalar(select(ParkingConvenienceProduct).where(ParkingConvenienceProduct.id == product_id))
+    if item is None:
+        raise HTTPException(status_code=404, detail="Produto não encontrado")
+    path = Path("/app/storage/convenience_products") / item.parking_id / name
+    if not path.exists() or path.name != name:
+        raise HTTPException(status_code=404, detail="Foto não encontrada")
+    return FileResponse(path)
 
 
 def _settings_payload(row: ParkingConvenienceSettings) -> dict:
@@ -524,7 +576,11 @@ async def list_convenience_orders(
     if status in {"open", "closed", "paid", "cancelled"}:
         query = query.where(ParkingConvenienceOrder.status == status)
     if customer_cpf:
-        query = query.where(ParkingConvenienceOrder.customer_cpf == customer_cpf.strip())
+        term = customer_cpf.strip()
+        query = query.where(or_(
+            ParkingConvenienceOrder.customer_cpf == term,
+            ParkingConvenienceOrder.table_name == term,
+        ))
     orders = await db.scalars(query.limit(100))
     return [await _order_payload(db, order) for order in orders.all()]
 
@@ -567,6 +623,65 @@ async def append_convenience_order_items(
         ))
         order.subtotal += total
     order.total_amount = round(order.subtotal, 2)
+    await db.commit()
+    await db.refresh(order)
+    return await _order_payload(db, order)
+
+
+@router.post("/{parking_id}/convenience-orders/{order_id}/workflow")
+async def update_convenience_order_workflow(
+    parking_id: str,
+    order_id: str,
+    data: ConvenienceWorkflowInput,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Advance the kitchen/bar queue without changing payment state."""
+    await _unit(db, parking_id, current_user)
+    await _ensure_access(db, current_user)
+    _require_operator_permission(current_user, "convenience.sell")
+    order = await db.scalar(select(ParkingConvenienceOrder).where(
+        ParkingConvenienceOrder.id == order_id,
+        ParkingConvenienceOrder.parking_id == parking_id,
+    ))
+    if order is None:
+        raise HTTPException(status_code=404, detail="Comanda não encontrada")
+    transitions = {
+        "new": {"accept": "accepted", "reject": "rejected"},
+        "accepted": {"preparing": "preparing", "reject": "rejected"},
+        "preparing": {"ready": "ready"},
+        "ready": {"served": "served"},
+        "served": {},
+        "rejected": {},
+    }
+    target = transitions.get(order.fulfillment_status, {}).get(data.action)
+    if target is None:
+        raise HTTPException(status_code=409, detail="Ação não disponível para o status atual da comanda")
+    if data.action == "reject" and not (data.reason and data.reason.strip()):
+        raise HTTPException(status_code=422, detail="Informe o motivo da recusa")
+    items = (await db.scalars(select(ParkingConvenienceOrderItem).where(
+        ParkingConvenienceOrderItem.order_id == order.id,
+    ))).all()
+    if data.action == "served" and data.item_ids:
+        selected = set(data.item_ids)
+        if not selected.issubset({item.id for item in items}):
+            raise HTTPException(status_code=422, detail="Item inválido para esta comanda")
+        for item in items:
+            if item.id in selected:
+                item.fulfillment_status = "served"
+        if any(item.fulfillment_status != "served" for item in items):
+            target = "ready"
+    elif data.action == "served":
+        for item in items:
+            item.fulfillment_status = "served"
+    elif data.action == "preparing":
+        for item in items:
+            item.fulfillment_status = "preparing"
+    elif data.action == "ready":
+        for item in items:
+            item.fulfillment_status = "ready"
+    order.fulfillment_status = target
+    order.fulfillment_rejection_reason = data.reason.strip() if data.reason else None
     await db.commit()
     await db.refresh(order)
     return await _order_payload(db, order)
@@ -733,6 +848,8 @@ async def _order_payload(db: AsyncSession, order: ParkingConvenienceOrder) -> di
         "table_name": order.table_name,
         "reservation_id": order.reservation_id,
         "status": order.status,
+        "fulfillment_status": order.fulfillment_status,
+        "fulfillment_rejection_reason": order.fulfillment_rejection_reason,
         "payment_method": order.payment_method,
         "subtotal": order.subtotal,
         "cover_amount": order.cover_amount,
@@ -758,10 +875,12 @@ async def _order_payload(db: AsyncSession, order: ParkingConvenienceOrder) -> di
         "paid_at": order.paid_at.isoformat() if order.paid_at else None,
         "items": [
             {
+                "id": item.id,
                 "product_id": item.product_id,
                 "quantity": item.quantity,
                 "unit_price": item.unit_price,
                 "total_price": item.total_price,
+                "fulfillment_status": item.fulfillment_status,
             }
             for item in items.all()
         ],

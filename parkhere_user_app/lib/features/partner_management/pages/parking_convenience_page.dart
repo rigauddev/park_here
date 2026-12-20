@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:file_picker/file_picker.dart';
 
 import '../../../core/services/api_service.dart';
 import '../../../core/services/local_storage_service.dart';
@@ -324,7 +325,17 @@ class _ParkingConveniencePageState extends State<ParkingConveniencePage> {
         );
         data['category_id'] = category['id'];
       }
-      await _api.postAuthorized('$_basePath/conveniences', data, token);
+      final bytes = data['_image_bytes'] as List<int>?;
+      final fileName = data['_image_file_name'] as String?;
+      final payload = Map<String, dynamic>.from(data)
+        ..remove('_image_bytes')
+        ..remove('_image_file_name');
+      final created = await _api.postAuthorized('$_basePath/conveniences', payload, token);
+      if (bytes != null && fileName != null && created['id'] != null) {
+        await _api.uploadAuthorizedFile(
+          '$_basePath/conveniences/${created['id']}/image', token, fileName, bytes,
+        );
+      }
       await _load();
     } catch (error) {
       if (!mounted) return;
@@ -344,11 +355,21 @@ class _ParkingConveniencePageState extends State<ParkingConveniencePage> {
     try {
       final token = (await LocalStorageService().getTokens())['access'];
       if (token == null) throw Exception('Sessão expirada.');
+      final updateData = Map<String, dynamic>.from(data)
+        ..remove('_image_bytes')
+        ..remove('_image_file_name');
       await _api.putAuthorized(
         '$_basePath/conveniences/${item['id']}',
-        data,
+        updateData,
         token,
       );
+      final bytes = data['_image_bytes'] as List<int>?;
+      final fileName = data['_image_file_name'] as String?;
+      if (bytes != null && fileName != null) {
+        await _api.uploadAuthorizedFile(
+          '$_basePath/conveniences/${item['id']}/image', token, fileName, bytes,
+        );
+      }
       await _load();
     } catch (error) {
       if (!mounted) return;
@@ -537,6 +558,8 @@ class _ConvenienceDialogState extends State<_ConvenienceDialog> {
   final stock = TextEditingController();
   final imageUrl = TextEditingController();
   String? categoryId;
+  List<int>? imageBytes;
+  String? imageFileName;
 
   @override
   void initState() {
@@ -614,6 +637,26 @@ class _ConvenienceDialogState extends State<_ConvenienceDialog> {
             _field(name, 'Nome do produto'),
             _field(description, 'Descrição (opcional)'),
             _field(imageUrl, 'URL da foto do produto (opcional)'),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: () async {
+                  final result = await FilePicker.platform.pickFiles(
+                    type: FileType.image,
+                    withData: true,
+                  );
+                  final file = result?.files.single;
+                  if (file?.bytes == null) return;
+                  setState(() {
+                    imageBytes = file!.bytes;
+                    imageFileName = file.name;
+                    imageUrl.clear();
+                  });
+                },
+                icon: const Icon(Icons.upload_file),
+                label: Text(imageFileName == null ? 'Enviar foto' : imageFileName!),
+              ),
+            ),
             _field(price, 'Preço', keyboard: TextInputType.number),
             _field(
               barcode,
@@ -663,6 +706,8 @@ class _ConvenienceDialogState extends State<_ConvenienceDialog> {
               'image_url': imageUrl.text.trim().isEmpty
                   ? null
                   : imageUrl.text.trim(),
+              if (imageBytes != null) '_image_bytes': imageBytes,
+              if (imageFileName != null) '_image_file_name': imageFileName,
               'price': value,
               'barcode': barcode.text.trim().isEmpty
                   ? null

@@ -6,7 +6,10 @@ not expose convenience/POS.
 """
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, File, UploadFile
+from fastapi.responses import FileResponse
+from pathlib import Path
+from uuid import uuid4
 from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -37,6 +40,7 @@ from app.modules.parkings.convenience_router import (
     ConvenienceSaleInput,
     CancelSaleInput,
     ConvenienceSettingsInput,
+    ConvenienceWorkflowInput,
 )
 
 router = APIRouter(prefix="/partners/service-convenience", tags=["Service conveniences"])
@@ -178,6 +182,39 @@ async def update_product(service_type: str, unit_id: str, product_id: str, data:
     await db.commit()
     await db.refresh(item)
     return _product_payload(item)
+
+
+@router.post("/{service_type}/{unit_id}/conveniences/{product_id}/image")
+async def upload_product_image(service_type: str, unit_id: str, product_id: str, file: UploadFile = File(...), db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    unit = await _unit(db, service_type, unit_id, current_user)
+    await _guard(db, current_user, service_type, mutate=True)
+    item = await db.scalar(select(ParkingConvenienceProduct).where(ParkingConvenienceProduct.id == product_id, _scope(ParkingConvenienceProduct, unit)))
+    if item is None:
+        raise HTTPException(status_code=404, detail="Produto não encontrado")
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in {".jpg", ".jpeg", ".png", ".webp"}:
+        raise HTTPException(status_code=415, detail="A foto deve estar em JPG, PNG ou WEBP")
+    content = await file.read()
+    if len(content) > 8 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="A foto deve ter no máximo 8 MB")
+    folder = Path("/app/storage/convenience_products") / unit.id
+    folder.mkdir(parents=True, exist_ok=True)
+    name = f"{product_id}-{uuid4().hex}{suffix}"
+    (folder / name).write_bytes(content)
+    item.image_url = f"/api/public/service-convenience-products/{product_id}/image/{name}"
+    await db.commit()
+    return {"image_url": item.image_url}
+
+
+@router.get("/public/service-convenience-products/{product_id}/image/{name}", include_in_schema=False)
+async def read_product_image(product_id: str, name: str, db: AsyncSession = Depends(get_db)):
+    item = await db.scalar(select(ParkingConvenienceProduct).where(ParkingConvenienceProduct.id == product_id))
+    if item is None:
+        raise HTTPException(status_code=404, detail="Produto não encontrado")
+    path = Path("/app/storage/convenience_products") / item.service_unit_id / name
+    if not path.exists() or path.name != name:
+        raise HTTPException(status_code=404, detail="Foto não encontrada")
+    return FileResponse(path)
 
 
 @router.delete("/{service_type}/{unit_id}/conveniences/{product_id}")
@@ -376,12 +413,15 @@ async def create_order(service_type: str, unit_id: str, data: ConvenienceOrderIn
 
 
 @router.get("/{service_type}/{unit_id}/convenience-orders")
-async def list_orders(service_type: str, unit_id: str, status: str | None = None, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+async def list_orders(service_type: str, unit_id: str, status: str | None = None, customer_cpf: str | None = None, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     unit = await _unit(db, service_type, unit_id, current_user)
     await _guard(db, current_user, service_type)
     query = select(ParkingConvenienceOrder).where(_scope(ParkingConvenienceOrder, unit)).order_by(ParkingConvenienceOrder.created_at.desc())
     if status in {"open", "closed", "paid", "cancelled"}:
         query = query.where(ParkingConvenienceOrder.status == status)
+    if customer_cpf:
+        term = customer_cpf.strip()
+        query = query.where(or_(ParkingConvenienceOrder.customer_cpf == term, ParkingConvenienceOrder.table_name == term))
     rows = await db.scalars(query.limit(100))
     result = []
     for order in rows.all():
@@ -459,6 +499,34 @@ async def close_order(service_type: str, unit_id: str, order_id: str, db: AsyncS
     return _order_payload(order, items)
 
 
+@router.post("/{service_type}/{unit_id}/convenience-orders/{order_id}/workflow")
+async def update_order_workflow(service_type: str, unit_id: str, order_id: str, data: ConvenienceWorkflowInput, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    unit = await _unit(db, service_type, unit_id, current_user)
+    await _guard(db, current_user, service_type, mutate=True)
+    order = await db.scalar(select(ParkingConvenienceOrder).where(ParkingConvenienceOrder.id == order_id, _scope(ParkingConvenienceOrder, unit)))
+    if order is None:
+        raise HTTPException(status_code=404, detail="Comanda não encontrada")
+    transitions = {"new": {"accept": "accepted", "reject": "rejected"}, "accepted": {"preparing": "preparing", "reject": "rejected"}, "preparing": {"ready": "ready"}, "ready": {"served": "served"}, "served": {}, "rejected": {}}
+    target = transitions.get(order.fulfillment_status, {}).get(data.action)
+    if target is None:
+        raise HTTPException(status_code=409, detail="Ação não disponível para o status atual da comanda")
+    if data.action == "reject" and not (data.reason and data.reason.strip()):
+        raise HTTPException(status_code=422, detail="Informe o motivo da recusa")
+    items = (await db.scalars(select(ParkingConvenienceOrderItem).where(ParkingConvenienceOrderItem.order_id == order.id))).all()
+    selected = set(data.item_ids or [])
+    for item in items:
+        if data.action == "preparing": item.fulfillment_status = "preparing"
+        elif data.action == "ready": item.fulfillment_status = "ready"
+        elif data.action == "served" and (not selected or item.id in selected): item.fulfillment_status = "served"
+    if data.action == "served" and selected and any(item.fulfillment_status != "served" for item in items): target = "ready"
+    order.fulfillment_status = target
+    order.fulfillment_rejection_reason = data.reason.strip() if data.reason else None
+    await db.commit()
+    await db.refresh(order)
+    items = (await db.scalars(select(ParkingConvenienceOrderItem).where(ParkingConvenienceOrderItem.order_id == order.id))).all()
+    return _order_payload(order, items)
+
+
 @router.post("/{service_type}/{unit_id}/convenience-orders/{order_id}/whatsapp-link")
 async def order_whatsapp_link(service_type: str, unit_id: str, order_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
     unit = await _unit(db, service_type, unit_id, current_user)
@@ -485,6 +553,8 @@ def _order_payload(order: ParkingConvenienceOrder, items) -> dict:
         "customer_user_id": order.customer_user_id,
         "customer_name": order.customer_name, "customer_cpf": order.customer_cpf,
         "customer_phone": order.customer_phone, "status": order.status,
+        "fulfillment_status": order.fulfillment_status,
+        "fulfillment_rejection_reason": order.fulfillment_rejection_reason,
         "table_name": order.table_name, "reservation_id": order.reservation_id,
         "payment_method": order.payment_method,
         "payment_location": order.payment_location,
@@ -502,5 +572,5 @@ def _order_payload(order: ParkingConvenienceOrder, items) -> dict:
         "closed_by_id": order.closed_by_id, "closure_source": order.closure_source,
         "whatsapp_sent_at": order.whatsapp_sent_at.isoformat() if order.whatsapp_sent_at else None,
         "paid_at": order.paid_at.isoformat() if order.paid_at else None,
-        "items": [{"product_id": item.product_id, "quantity": item.quantity, "unit_price": item.unit_price, "total_price": item.total_price} for item in items],
+        "items": [{"id": item.id, "product_id": item.product_id, "quantity": item.quantity, "unit_price": item.unit_price, "total_price": item.total_price, "fulfillment_status": item.fulfillment_status} for item in items],
     }

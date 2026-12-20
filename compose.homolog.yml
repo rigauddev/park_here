@@ -62,6 +62,7 @@ services:
       - inspection_photos:/app/storage/inspection
       - partner_documents:/app/storage/partner_documents
       - tourism_boarding_passes:/app/storage/tourism_boarding
+      - convenience_product_images:/app/storage/convenience_products
     depends_on:
       mysql:
         condition: service_healthy
@@ -93,6 +94,7 @@ services:
     logging: *logging
 
 volumes:
+  convenience_product_images:
   database:
   certificates:
   caddy_config:

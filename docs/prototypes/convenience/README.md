@@ -10,8 +10,12 @@ O fluxo foi separado por papel e por etapa:
    categoria.
 3. `convenience-customer-menu.html`: cliente acessa o menu na reserva/comanda e
    envia o pedido.
-4. `convenience-waiter.html`: garçom acompanha pedidos e setores de preparo.
-5. `../convenience-pos-main.html`, `convenience-pos-receipt.html` e
+4. `convenience-order-queue.html`: fila interativa da cozinha/bar, com estados
+   novo, aceito, preparo, pronto e servido (inclui recusa com motivo).
+5. `convenience-waiter-service.html`: atendimento do garçom para localizar uma
+   comanda por CPF/mesa e conferir itens servidos.
+6. `convenience-waiter.html`: referência visual anterior da fila.
+7. `../convenience-pos-main.html`, `convenience-pos-receipt.html` e
    `convenience-pos-sales-summary.html`: caixa fecha a comanda, recebe e gera o
    comprovante.
 

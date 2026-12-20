@@ -38,8 +38,9 @@ flowchart TD
 3. `preparing`: cozinha/bar iniciou o preparo.
 4. `ready`: todos os itens daquele setor estão prontos para servir.
 5. `served`: garçom retirou/entregou o item.
-6. `partially_served`: o garçom escolheu itens entregues; os demais continuam
-   em `preparing` ou `ready`.
+6. Serviço parcial: o garçom escolhe itens entregues; os demais continuam em
+   `preparing` ou `ready`. A comanda permanece em `ready` até todos os itens
+   ficarem `served`, evitando criar um quinto status financeiro.
 
 O cartão da fila tem número da comanda, usuário, mesa opcional, reserva
 opcional, tempo decorrido e setor. A transição aparece com animação curta e

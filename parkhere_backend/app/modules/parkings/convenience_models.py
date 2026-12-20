@@ -117,6 +117,11 @@ class ParkingConvenienceOrder(BaseModel):
     table_name = Column(String(80), nullable=True)
     reservation_id = Column(String(36), nullable=True, index=True)
     status = Column(String(20), nullable=False, default="open")
+    # Operational queue status is independent from the financial comanda
+    # status. This lets the cashier, waiter and kitchen advance an order
+    # without changing whether it is open, closed or paid.
+    fulfillment_status = Column(String(20), nullable=False, default="new", index=True)
+    fulfillment_rejection_reason = Column(String(240), nullable=True)
     payment_method = Column(String(20), nullable=True)
     payment_location = Column(String(20), nullable=True, default="cashier")
     subtotal = Column(Float, nullable=False, default=0)
@@ -152,6 +157,7 @@ class ParkingConvenienceOrderItem(BaseModel):
     quantity = Column(Integer, nullable=False, default=1)
     unit_price = Column(Float, nullable=False, default=0)
     total_price = Column(Float, nullable=False, default=0)
+    fulfillment_status = Column(String(20), nullable=False, default="new")
 
     order = relationship("ParkingConvenienceOrder", back_populates="items")
     product = relationship("ParkingConvenienceProduct")

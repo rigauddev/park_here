@@ -19,6 +19,7 @@ services:
       - tourism_boarding_passes:/app/storage/tourism_boarding
       - feature_request_receipts:/app/storage/feature_requests
       - operator_package_receipts:/app/storage/operator_packages
+      - convenience_product_images:/app/storage/convenience_products
     command: >
       uvicorn app.main:app
       --host 0.0.0.0
@@ -77,6 +78,7 @@ volumes:
   mysql_data:
   inspection_photos:
   partner_documents:
+  convenience_product_images:
   tourism_boarding_passes:
   feature_request_receipts:
   operator_package_receipts:

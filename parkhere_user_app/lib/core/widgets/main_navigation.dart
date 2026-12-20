@@ -33,6 +33,8 @@ import '../../features/partner_management/pages/partner_hr_page.dart';
 import '../../features/partner_management/providers/partner_operators_provider.dart';
 import '../../features/partner_management/pages/convenience_pos_page.dart';
 import '../../features/partner_management/pages/parking_convenience_page.dart';
+import '../../features/partner_management/pages/convenience_order_queue_page.dart';
+import '../../features/partner_management/pages/convenience_waiter_page.dart';
 import '../../features/convenience/pages/customer_orders_page.dart';
 import '../../features/notifications/pages/notifications_page.dart';
 import '../../features/partner_management/providers/partner_parking_provider.dart';
@@ -65,6 +67,8 @@ enum _MainArea {
   notifications,
   conveniencePos,
   convenienceProducts,
+  convenienceQueue,
+  convenienceWaiter,
   rentalManagement,
   rentalReservations,
   customerOrders,
@@ -820,6 +824,10 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
         return const _ConvenienceEntryPage(pos: true);
       case _MainArea.convenienceProducts:
         return const _ConvenienceEntryPage(pos: false);
+      case _MainArea.convenienceQueue:
+        return const _ConvenienceEntryPage(queue: true);
+      case _MainArea.convenienceWaiter:
+        return const _ConvenienceEntryPage(waiter: true);
       case _MainArea.rentalManagement:
         return isOperator
             ? const RentalOperationsPage()
@@ -949,6 +957,8 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
         return isPartner ? 2 : 2;
       case _MainArea.conveniencePos:
       case _MainArea.convenienceProducts:
+      case _MainArea.convenienceQueue:
+      case _MainArea.convenienceWaiter:
         return isPartner ? 0 : 0;
       case _MainArea.rentalManagement:
         return 0;
@@ -1293,6 +1303,16 @@ class _WebMenu extends ConsumerWidget {
                         'Produtos',
                         _MainArea.convenienceProducts,
                       ),
+                    _MenuItem(
+                      Icons.view_list_outlined,
+                      'Fila de pedidos',
+                      _MainArea.convenienceQueue,
+                    ),
+                    _MenuItem(
+                      Icons.room_service_outlined,
+                      'Atendimento do garçom',
+                      _MainArea.convenienceWaiter,
+                    ),
                   ],
                   selectedArea: selectedArea,
                   onSelected: onSelected,
@@ -1754,6 +1774,16 @@ class _MobileDrawer extends StatelessWidget {
                             onTap: () =>
                                 onSelected(_MainArea.convenienceProducts),
                           ),
+                        _MobileMenuItem(
+                          icon: Icons.view_list_outlined,
+                          title: 'Fila de pedidos',
+                          onTap: () => onSelected(_MainArea.convenienceQueue),
+                        ),
+                        _MobileMenuItem(
+                          icon: Icons.room_service_outlined,
+                          title: 'Atendimento do garçom',
+                          onTap: () => onSelected(_MainArea.convenienceWaiter),
+                        ),
                       ],
                     ),
                 ] else if (isGuide || isAffiliate) ...[
@@ -2261,8 +2291,14 @@ class _MenuHubPage extends StatelessWidget {
 
 class _ConvenienceEntryPage extends ConsumerWidget {
   final bool pos;
+  final bool queue;
+  final bool waiter;
 
-  const _ConvenienceEntryPage({required this.pos});
+  const _ConvenienceEntryPage({
+    this.pos = false,
+    this.queue = false,
+    this.waiter = false,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -2274,6 +2310,20 @@ class _ConvenienceEntryPage extends ConsumerWidget {
         .where((unit) => unit.serviceType != 'parking')
         .firstOrNull;
     if (partner != null && nonParkingUnit != null) {
+      if (queue) {
+        return ConvenienceOrderQueuePage(
+          parkingId: nonParkingUnit.id,
+          parkingName: nonParkingUnit.name,
+          serviceType: nonParkingUnit.serviceType,
+        );
+      }
+      if (waiter) {
+        return ConvenienceWaiterPage(
+          parkingId: nonParkingUnit.id,
+          parkingName: nonParkingUnit.name,
+          serviceType: nonParkingUnit.serviceType,
+        );
+      }
       if (pos) {
         return ConveniencePosPage(
           parkingId: nonParkingUnit.id,
@@ -2329,6 +2379,30 @@ class _ConvenienceEntryPage extends ConsumerWidget {
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () {
                     final id = parking.id!;
+                    if (queue) {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ConvenienceOrderQueuePage(
+                            parkingId: id,
+                            parkingName: parking.name,
+                          ),
+                        ),
+                      );
+                      return;
+                    }
+                    if (waiter) {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ConvenienceWaiterPage(
+                            parkingId: id,
+                            parkingName: parking.name,
+                          ),
+                        ),
+                      );
+                      return;
+                    }
                     final page = pos
                         ? ConveniencePosPage(
                             parkingId: id,
