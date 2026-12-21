@@ -28,6 +28,7 @@ class _SportsPartnerReservationsPageState
   final _api = ApiService();
   DateTime _day = DateTime.now();
   bool _loading = true;
+  String? _error;
   List<Map<String, dynamic>> _fields = const [];
   List<Map<String, dynamic>> _reservations = const [];
   final Map<String, List<Map<String, dynamic>>> _reservationsByDay = {};
@@ -73,13 +74,14 @@ class _SportsPartnerReservationsPageState
             !_fields.any((field) => field['id'] == _fieldFilter)) {
           _fieldFilter = null;
         }
+        _error = null;
       });
     } catch (error) {
       if (!mounted) return;
-      setState(() => _loading = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('$error')));
+      setState(() {
+        _loading = false;
+        _error = '$error';
+      });
     }
   }
 
@@ -177,6 +179,28 @@ class _SportsPartnerReservationsPageState
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
+          : _error != null
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.error_outline, size: 42),
+                    const SizedBox(height: 12),
+                    const Text('Não foi possível carregar as reservas.'),
+                    const SizedBox(height: 8),
+                    Text(_error!, textAlign: TextAlign.center),
+                    const SizedBox(height: 16),
+                    FilledButton.icon(
+                      onPressed: _load,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Tentar novamente'),
+                    ),
+                  ],
+                ),
+              ),
+            )
           : RefreshIndicator(
               onRefresh: _load,
               child: ListView(
