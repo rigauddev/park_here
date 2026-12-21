@@ -1,8 +1,11 @@
 import 'dart:math' as math;
+import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/auth_state.dart';
@@ -69,6 +72,7 @@ const _showAdminEntry = bool.fromEnvironment(
   'PARKHERE_ADMIN_ENTRY',
   defaultValue: false,
 );
+const _currentAppVersion = '1.1.1';
 
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
@@ -88,6 +92,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
   LoginLanguage language = LoginLanguage.ptBr;
   LoginMode loginMode = LoginMode.customer;
   String? loginError;
+  String? _newWebVersion;
   late final AnimationController _backgroundAnimation = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 560),
@@ -99,6 +104,20 @@ class _LoginPageState extends ConsumerState<LoginPage>
   void initState() {
     super.initState();
     _backgroundAnimation.value = 1;
+    if (kIsWeb) _checkWebVersion();
+  }
+
+  Future<void> _checkWebVersion() async {
+    try {
+      final response = await http.get(Uri.base.resolve('version.json'));
+      if (response.statusCode != 200) return;
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final version = data['version']?.toString();
+      if (!mounted || version == null || version == _currentAppVersion) return;
+      setState(() => _newWebVersion = version);
+    } catch (_) {
+      // Version checking is advisory and must never block login.
+    }
   }
 
   @override
@@ -496,9 +515,38 @@ class _LoginPageState extends ConsumerState<LoginPage>
                                         isPortuguese: isPortuguese,
                                       ),
                                       const SizedBox(height: 6),
-                                      _DownloadLinks(
-                                        isPortuguese: isPortuguese,
-                                      ),
+                                      if (kIsWeb) ...[
+                                        _DownloadLinks(
+                                          isPortuguese: isPortuguese,
+                                        ),
+                                        if (_newWebVersion != null)
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 8,
+                                            ),
+                                            child: Text(
+                                              isPortuguese
+                                                  ? 'Nova versão $_newWebVersion disponível.'
+                                                  : 'New version $_newWebVersion available.',
+                                              textAlign: TextAlign.center,
+                                              style: const TextStyle(
+                                                color: Color(0xFF0864F7),
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 12,
+                                              ),
+                                            ),
+                                          ),
+                                      ] else
+                                        Text(
+                                          isPortuguese
+                                              ? 'Versão $_currentAppVersion'
+                                              : 'Version $_currentAppVersion',
+                                          textAlign: TextAlign.center,
+                                          style: const TextStyle(
+                                            color: Color(0xFF526477),
+                                            fontSize: 11,
+                                          ),
+                                        ),
                                       const SizedBox(height: 3),
                                       _RigaudTechFooter(
                                         isPortuguese: isPortuguese,

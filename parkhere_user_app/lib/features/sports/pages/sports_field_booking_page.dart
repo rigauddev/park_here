@@ -304,7 +304,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
                     initialValue: _slotSelected
                         ? _start.hour * 60 + _start.minute
                         : null,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Hora de início',
                       prefixIcon: Icon(Icons.login),
                       helperText:
@@ -356,7 +356,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
                     width: 260,
                     child: DropdownButtonFormField<int>(
                       initialValue: _end.hour * 60 + _end.minute,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'Horário de término',
                         prefixIcon: Icon(Icons.logout),
                         helperText:
@@ -834,27 +834,14 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
                 : 'O horário foi reservado e aguarda confirmação do pagamento.',
           ),
           actions: [
-            if (!widget.operatorMode)
-              TextButton(
-                onPressed: () {
-                  Navigator.pop(context);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const SportsFieldReservationsPage(),
-                    ),
-                  );
-                },
-                child: const Text('Minhas reservas'),
-              )
-            else
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Voltar às reservas'),
-              ),
             TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('OK'),
+              onPressed: () {
+                Navigator.of(context).pop();
+                if (Navigator.of(context).canPop()) {
+                  Navigator.of(context).pop(true);
+                }
+              },
+              child: const Text('Voltar ao serviço'),
             ),
           ],
         ),
