@@ -93,6 +93,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
   LoginMode loginMode = LoginMode.customer;
   String? loginError;
   String? _newWebVersion;
+  bool _versionDialogShown = false;
   late final AnimationController _backgroundAnimation = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 560),
@@ -104,20 +105,59 @@ class _LoginPageState extends ConsumerState<LoginPage>
   void initState() {
     super.initState();
     _backgroundAnimation.value = 1;
-    if (kIsWeb) _checkWebVersion();
+    _checkWebVersion();
   }
 
   Future<void> _checkWebVersion() async {
     try {
-      final response = await http.get(Uri.base.resolve('version.json'));
+      final versionUrl = kIsWeb
+          ? Uri.base.resolve('version.json')
+          : Uri.parse('https://servicehub.servehttp.com/version.json');
+      final response = await http.get(versionUrl);
       if (response.statusCode != 200) return;
       final data = jsonDecode(response.body) as Map<String, dynamic>;
       final version = data['version']?.toString();
       if (!mounted || version == null || version == _currentAppVersion) return;
       setState(() => _newWebVersion = version);
+      if (!_versionDialogShown) {
+        _versionDialogShown = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _showVersionDialog(version);
+        });
+      }
     } catch (_) {
       // Version checking is advisory and must never block login.
     }
+  }
+
+  Future<void> _showVersionDialog(String version) async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Atualização disponível'),
+        content: Text(
+          'A versão $version está disponível. Sua versão atual é $_currentAppVersion.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Agora não'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final uri = kIsWeb
+                  ? Uri.base.resolve('downloads/servicehub-1.1.1+3.apk')
+                  : Uri.parse(
+                      'https://servicehub.servehttp.com/downloads/servicehub-1.1.1+3.apk',
+                    );
+              await launchUrl(uri, mode: LaunchMode.externalApplication);
+              if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+            },
+            child: const Text('Baixar atualização'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override

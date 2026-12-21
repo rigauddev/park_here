@@ -65,6 +65,8 @@ class Parking(BaseModel):
     sports_checkin_mode = Column(String(20), nullable=False, default="checkin_checkout")
     sports_min_duration_minutes = Column(Integer, nullable=False, default=60)
     sports_time_increment_minutes = Column(Integer, nullable=False, default=10)
+    sports_payment_methods = Column(Text, nullable=False, default='["pix","credit_card","debit_card","cash"]')
+    sports_online_payment_enabled = Column(Boolean, nullable=False, default=True)
 
     services = relationship("ParkingService", back_populates="parking")
 

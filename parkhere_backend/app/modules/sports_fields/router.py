@@ -123,6 +123,8 @@ class SportsModuleSettingsInput(BaseModel):
     checkin_mode: str = Field(default="checkin_checkout", pattern="^(none|checkin|checkin_checkout)$")
     min_duration_minutes: int = Field(default=60, ge=60, le=1440)
     time_increment_minutes: int = Field(default=10, ge=5, le=60)
+    payment_methods: list[str] = Field(default_factory=lambda: ["pix", "credit_card", "debit_card", "cash"], max_length=4)
+    online_payment_enabled: bool = True
 
 
 def _payload(field: SportsField) -> dict:
@@ -231,6 +233,8 @@ async def public_fields(unit_id: str, db: AsyncSession = Depends(get_db)):
         "available_by_type": available_by_type,
         "min_duration_minutes": unit.sports_min_duration_minutes or 60,
         "time_increment_minutes": unit.sports_time_increment_minutes or 10,
+        "payment_methods": json.loads(unit.sports_payment_methods or "[]"),
+        "online_payment_enabled": bool(unit.sports_online_payment_enabled),
     }
 
 
@@ -389,6 +393,8 @@ async def module_settings(unit_id: str, db: AsyncSession = Depends(get_db), curr
         "checkin_mode": unit.sports_checkin_mode or "checkin_checkout",
         "min_duration_minutes": unit.sports_min_duration_minutes or 60,
         "time_increment_minutes": unit.sports_time_increment_minutes or 10,
+        "payment_methods": json.loads(unit.sports_payment_methods or "[]"),
+        "online_payment_enabled": bool(unit.sports_online_payment_enabled),
         "operating_hours": unit.operating_hours,
         "address": unit.address,
         "name": unit.name,
@@ -406,8 +412,10 @@ async def update_module_settings(unit_id: str, data: SportsModuleSettingsInput, 
     unit.sports_checkin_mode = data.checkin_mode
     unit.sports_min_duration_minutes = data.min_duration_minutes
     unit.sports_time_increment_minutes = data.time_increment_minutes
+    unit.sports_payment_methods = json.dumps(data.payment_methods)
+    unit.sports_online_payment_enabled = data.online_payment_enabled
     await db.commit()
-    return {"unit_id": unit.id, "approval_mode": unit.sports_approval_mode, "allow_split_payment": unit.sports_allow_split_payment, "checkin_mode": unit.sports_checkin_mode, "min_duration_minutes": unit.sports_min_duration_minutes, "time_increment_minutes": unit.sports_time_increment_minutes}
+    return {"unit_id": unit.id, "approval_mode": unit.sports_approval_mode, "allow_split_payment": unit.sports_allow_split_payment, "checkin_mode": unit.sports_checkin_mode, "min_duration_minutes": unit.sports_min_duration_minutes, "time_increment_minutes": unit.sports_time_increment_minutes, "payment_methods": data.payment_methods, "online_payment_enabled": data.online_payment_enabled}
 
 
 @router.get("/units/{unit_id}/calendar/public")

@@ -27,6 +27,15 @@ class _SportsFieldServiceManagementPageState
   bool _loading = true;
   bool _allowSplit = true;
   String _approval = 'recurring';
+  int _minDurationMinutes = 60;
+  int _timeIncrementMinutes = 10;
+  bool _onlinePayment = true;
+  final Set<String> _paymentMethods = {
+    'pix',
+    'credit_card',
+    'debit_card',
+    'cash',
+  };
 
   Future<String> _token() async {
     final token = (await LocalStorageService().getTokens())['access'];
@@ -65,6 +74,18 @@ class _SportsFieldServiceManagementPageState
         _extras = extras.whereType<Map<String, dynamic>>().toList();
         _approval = '${settings?['approval_mode'] ?? _approval}';
         _allowSplit = settings?['allow_split_payment'] as bool? ?? _allowSplit;
+        _minDurationMinutes =
+            (settings?['min_duration_minutes'] as num?)?.toInt() ?? 60;
+        _timeIncrementMinutes =
+            (settings?['time_increment_minutes'] as num?)?.toInt() ?? 10;
+        _onlinePayment = settings?['online_payment_enabled'] as bool? ?? true;
+        _paymentMethods
+          ..clear()
+          ..addAll(
+            (settings?['payment_methods'] as List? ?? const []).map(
+              (item) => '$item',
+            ),
+          );
         _loading = false;
       });
     } catch (error) {
@@ -190,6 +211,10 @@ class _SportsFieldServiceManagementPageState
         'approval_mode': _approval,
         'allow_split_payment': _allowSplit,
         'checkin_mode': 'checkin_checkout',
+        'min_duration_minutes': _minDurationMinutes,
+        'time_increment_minutes': _timeIncrementMinutes,
+        'payment_methods': _paymentMethods.toList(),
+        'online_payment_enabled': _onlinePayment,
       }, await _token());
       if (mounted) {
         ScaffoldMessenger.of(
@@ -214,6 +239,9 @@ class _SportsFieldServiceManagementPageState
     );
     final price = TextEditingController(
       text: '${current?['price_per_hour'] ?? 0}',
+    );
+    final quantity = TextEditingController(
+      text: '${current?['quantity'] ?? 1}',
     );
     var type = '${current?['field_type'] ?? 'society'}';
     var blocked = current?['is_blocked'] == true;
@@ -270,6 +298,13 @@ class _SportsFieldServiceManagementPageState
                     labelText: 'Preço por hora',
                   ),
                 ),
+                TextField(
+                  controller: quantity,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Quantidade de campos/quadras',
+                  ),
+                ),
                 SwitchListTile(
                   value: blocked,
                   onChanged: (value) => setDialog(() => blocked = value),
@@ -296,6 +331,7 @@ class _SportsFieldServiceManagementPageState
                   'capacity': int.tryParse(capacity.text) ?? 10,
                   'price_per_hour':
                       double.tryParse(price.text.replaceAll(',', '.')) ?? 0,
+                  'quantity': int.tryParse(quantity.text) ?? 1,
                   'is_active': true,
                   'is_blocked': blocked,
                 };
@@ -334,6 +370,7 @@ class _SportsFieldServiceManagementPageState
     description.dispose();
     capacity.dispose();
     price.dispose();
+    quantity.dispose();
     if (saved == true) _load();
   }
 
@@ -389,6 +426,81 @@ class _SportsFieldServiceManagementPageState
                             'Permitir divisão do pagamento entre participantes',
                           ),
                           contentPadding: EdgeInsets.zero,
+                        ),
+                        const Divider(),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            'Duração da reserva',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                        DropdownButtonFormField<int>(
+                          initialValue: _minDurationMinutes,
+                          decoration: const InputDecoration(
+                            labelText: 'Tempo mínimo',
+                          ),
+                          items: const [60, 90, 120, 180]
+                              .map(
+                                (value) => DropdownMenuItem(
+                                  value: value,
+                                  child: Text('$value minutos'),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (value) =>
+                              setState(() => _minDurationMinutes = value ?? 60),
+                        ),
+                        DropdownButtonFormField<int>(
+                          initialValue: _timeIncrementMinutes,
+                          decoration: const InputDecoration(
+                            labelText: 'Incremento permitido',
+                          ),
+                          items: const [5, 10, 15, 30, 60]
+                              .map(
+                                (value) => DropdownMenuItem(
+                                  value: value,
+                                  child: Text('A cada $value minutos'),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (value) => setState(
+                            () => _timeIncrementMinutes = value ?? 10,
+                          ),
+                        ),
+                        const Divider(),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            'Configurações de pagamento',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                        SwitchListTile(
+                          value: _onlinePayment,
+                          onChanged: (value) =>
+                              setState(() => _onlinePayment = value),
+                          title: const Text('Permitir pagamento online'),
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                        ...const <String, String>{
+                          'pix': 'PIX',
+                          'credit_card': 'Cartão de crédito',
+                          'debit_card': 'Cartão de débito',
+                          'cash': 'Presencial / dinheiro',
+                        }.entries.map(
+                          (entry) => CheckboxListTile(
+                            value: _paymentMethods.contains(entry.key),
+                            onChanged: (value) => setState(() {
+                              if (value == true) {
+                                _paymentMethods.add(entry.key);
+                              } else if (_paymentMethods.length > 1) {
+                                _paymentMethods.remove(entry.key);
+                              }
+                            }),
+                            title: Text(entry.value),
+                            contentPadding: EdgeInsets.zero,
+                          ),
                         ),
                         Align(
                           alignment: Alignment.centerRight,
