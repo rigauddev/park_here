@@ -60,3 +60,47 @@ docker run --rm -v park_here_convenience_product_images:/data -v "$PWD":/backup 
 ```
 
 Antes de liberar a unidade: testar `health`, login de operador, reserva, abertura/fechamento de caixa, comanda por QR, fila cozinha/bar, impressão e restauração. Não abrir a porta 3306 para a internet.
+
+## Cliente desktop e alternância online/local
+
+Windows e macOS podem usar o ServiceHub pelo navegador ou por um aplicativo
+desktop Flutter. O aplicativo desktop é apenas um cliente: ele continua usando
+o servidor em nuvem quando há internet e usa o servidor local quando este está
+disponível na rede. A troca não acontece sozinha ainda; nesta primeira versão o
+usuário escolhe o ambiente em **Configurações → Servidor** (online ou local).
+
+Para alternância automática será necessário um pequeno serviço de descoberta e
+health-check (`/health`) que prefira o servidor local, mantenha uma fila
+idempotente de eventos e volte à nuvem quando a conexão retornar. Sem um
+servidor local ligado, ficar offline significa apenas consultar o que já foi
+armazenado no dispositivo; não é possível confirmar uma operação nova com
+segurança.
+
+O mesmo código Flutter gera os clientes, mas os artefatos são específicos do
+sistema operacional:
+
+- Windows: `flutter build windows --release`;
+- macOS: `flutter build macos --release` (precisa ser gerado em macOS com
+  Xcode instalado);
+- navegador: abre o front servido pelo computador local, por exemplo
+  `http://192.168.10.10:8080`.
+
+## Usar um Android como servidor local
+
+É tecnicamente possível usar um Android dedicado como servidor experimental,
+por exemplo um Galaxy S23 com 8–12 GB de RAM, por meio de Termux + Ubuntu
+userspace. Porém, não é a opção recomendada para o servidor oficial da
+unidade: Android encerra processos em segundo plano, pode trocar o IP, limita
+serviços de rede e não oferece Docker/MySQL de forma suportada.
+
+Se for usado em laboratório:
+
+1. manter o aparelho ligado à energia e à rede Wi‑Fi, com IP reservado;
+2. instalar Termux apenas pela F-Droid, configurar Ubuntu userspace e Python;
+3. executar somente a API e um banco leve de testes, nunca dados de produção;
+4. desativar otimização de bateria para o Termux e monitorar espaço/temperatura;
+5. fazer backup frequente e usar outro computador como impressora/agente.
+
+Para produção, prefira um mini-PC, notebook ou servidor Windows/macOS/Linux.
+O Android continua sendo um excelente cliente de caixa, garçom e cozinha, mas
+não deve ser a única cópia do banco da unidade.
