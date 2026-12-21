@@ -69,3 +69,10 @@ adicional do operador.
 
 Esses arquivos são referências visuais para as telas Flutter; não são rotas
 HTML do aplicativo.
+
+### Serviços públicos por categoria
+
+O item **Serviços** do cliente é dividido em três contextos: Mobilidade
+(estacionamento, locadora e lava-jato), Turismo (agência e guia) e Esportes
+(campos e quadras). Cada card abre diretamente a página da unidade escolhida;
+não existe uma segunda tela para escolher novamente o parceiro.
