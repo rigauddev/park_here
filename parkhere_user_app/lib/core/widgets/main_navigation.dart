@@ -8,6 +8,7 @@ import '../../features/help/pages/help_center_page.dart';
 import '../../features/auth/pages/login_page.dart';
 import '../../features/auth/pages/profile_page.dart';
 import '../../features/parking_search/pages/home_map_page.dart';
+import '../../features/parking_search/pages/service_category_page.dart';
 import '../../features/parking_search/models/parking_model.dart';
 import '../../features/parking_search/providers/parking_provider.dart';
 import '../../features/partner_management/pages/partner_financial_page.dart';
@@ -2486,8 +2487,8 @@ class _ServicesHubPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 2,
-      initialIndex: initialIndex.clamp(0, 1),
+      length: 3,
+      initialIndex: initialIndex.clamp(0, 2),
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Serviços'),
@@ -2496,17 +2497,15 @@ class _ServicesHubPage extends StatelessWidget {
             tabs: [
               Tab(icon: Icon(Icons.directions_car_filled), text: 'Mobilidade'),
               Tab(icon: Icon(Icons.tour_outlined), text: 'Turismo'),
+              Tab(icon: Icon(Icons.sports_soccer_outlined), text: 'Esportes'),
             ],
           ),
         ),
         body: const TabBarView(
           children: [
-            _MobilityServicesList(),
-            // Turismo não é uma promoção estática: a aba precisa consultar as
-            // unidades e os passeios efetivamente publicados pelos parceiros.
-            // Isso também mantém agência de turismo e guia turístico separados
-            // do módulo de afiliados.
-            TourismServicesPage(),
+            ServiceCategoryPage(category: 'Mobilidade'),
+            ServiceCategoryPage(category: 'Turismo'),
+            ServiceCategoryPage(category: 'Esportes'),
           ],
         ),
       ),

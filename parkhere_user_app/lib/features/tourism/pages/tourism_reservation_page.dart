@@ -260,9 +260,10 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
           Uri.parse(result['whatsapp_url'].toString()),
           mode: LaunchMode.externalApplication,
         );
-      await showDialog(
+      final shouldReturn = await showDialog<bool>(
         context: context,
-        builder: (_) => AlertDialog(
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
           title: Text(
             mode == 'waitlist'
                 ? 'Lista de espera registrada'
@@ -280,20 +281,32 @@ class _TourismReservationPageState extends State<TourismReservationPage> {
           ),
           actions: [
             FilledButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Fechar'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('OK'),
             ),
           ],
         ),
       );
-      if (mounted) Navigator.pop(context, true);
+      if (mounted && shouldReturn == true) Navigator.of(context).pop(true);
     } catch (error) {
-      if (mounted)
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Não foi possível concluir a reserva: $error'),
+      if (!mounted) return;
+      final shouldReturn = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Não foi possível criar a reserva'),
+          content: Text(
+            'Confira os dados e tente novamente.\n\nMotivo: $error',
           ),
-        );
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      if (mounted && shouldReturn == true) Navigator.of(context).pop(false);
     } finally {
       if (mounted) setState(() => loading = false);
     }
