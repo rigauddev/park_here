@@ -72,7 +72,7 @@ const _showAdminEntry = bool.fromEnvironment(
   'PARKHERE_ADMIN_ENTRY',
   defaultValue: false,
 );
-const _currentAppVersion = '1.1.1';
+const _currentAppVersion = '1.1.2';
 
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
@@ -146,9 +146,9 @@ class _LoginPageState extends ConsumerState<LoginPage>
           FilledButton(
             onPressed: () async {
               final uri = kIsWeb
-                  ? Uri.base.resolve('downloads/servicehub-1.1.1+3.apk')
+                  ? Uri.base.resolve('downloads/servicehub-1.1.2+4.apk')
                   : Uri.parse(
-                      'https://servicehub.servehttp.com/downloads/servicehub-1.1.1+3.apk',
+                      'https://servicehub.servehttp.com/downloads/servicehub-1.1.2+4.apk',
                     );
               await launchUrl(uri, mode: LaunchMode.externalApplication);
               if (dialogContext.mounted) Navigator.of(dialogContext).pop();
@@ -1361,7 +1361,7 @@ class _DownloadLinks extends StatelessWidget {
   Future<void> _openAndroidDownload() async {
     // Keep the version in the filename so downloaded installers can be
     // identified without opening the package metadata.
-    final uri = Uri.base.resolve('downloads/servicehub-1.1.1+3.apk');
+    final uri = Uri.base.resolve('downloads/servicehub-1.1.2+4.apk');
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
