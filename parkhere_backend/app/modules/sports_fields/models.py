@@ -12,6 +12,7 @@ class SportsField(BaseModel):
     field_type = Column(String(40), nullable=False, default="society")
     description = Column(Text, nullable=True)
     capacity = Column(Integer, nullable=False, default=10)
+    quantity = Column(Integer, nullable=False, default=1)
     price_per_hour = Column(Float, nullable=False, default=0)
     is_active = Column(Boolean, nullable=False, default=True)
     is_blocked = Column(Boolean, nullable=False, default=False)

@@ -1273,7 +1273,7 @@ class _DownloadLinks extends StatelessWidget {
   Future<void> _openAndroidDownload() async {
     // Keep the version in the filename so downloaded installers can be
     // identified without opening the package metadata.
-    final uri = Uri.base.resolve('downloads/servicehub-1.1.0+2.apk');
+    final uri = Uri.base.resolve('downloads/servicehub-1.1.1+3.apk');
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 

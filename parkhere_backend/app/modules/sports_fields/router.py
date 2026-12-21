@@ -25,6 +25,7 @@ class FieldInput(BaseModel):
     field_type: str = Field(default="society", min_length=2, max_length=40)
     description: str | None = Field(default=None, max_length=1000)
     capacity: int = Field(default=10, ge=1, le=500)
+    quantity: int = Field(default=1, ge=1, le=500)
     price_per_hour: float = Field(default=0, ge=0)
     is_active: bool = True
     is_blocked: bool = False
@@ -120,6 +121,8 @@ class SportsModuleSettingsInput(BaseModel):
     approval_mode: str = Field(default="recurring", pattern="^(none|recurring|all)$")
     allow_split_payment: bool = True
     checkin_mode: str = Field(default="checkin_checkout", pattern="^(none|checkin|checkin_checkout)$")
+    min_duration_minutes: int = Field(default=60, ge=60, le=1440)
+    time_increment_minutes: int = Field(default=10, ge=5, le=60)
 
 
 def _payload(field: SportsField) -> dict:
@@ -130,6 +133,7 @@ def _payload(field: SportsField) -> dict:
         "field_type": field.field_type,
         "description": field.description,
         "capacity": field.capacity,
+        "quantity": field.quantity,
         "price_per_hour": field.price_per_hour,
         "is_active": field.is_active,
         "is_blocked": field.is_blocked,
@@ -225,6 +229,8 @@ async def public_fields(unit_id: str, db: AsyncSession = Depends(get_db)):
         "unit": {"id": unit.id, "name": unit.name, "city": unit.city},
         "fields": [_payload(row) for row in fields],
         "available_by_type": available_by_type,
+        "min_duration_minutes": unit.sports_min_duration_minutes or 60,
+        "time_increment_minutes": unit.sports_time_increment_minutes or 10,
     }
 
 
@@ -381,6 +387,8 @@ async def module_settings(unit_id: str, db: AsyncSession = Depends(get_db), curr
         "approval_mode": unit.sports_approval_mode or "recurring",
         "allow_split_payment": bool(unit.sports_allow_split_payment),
         "checkin_mode": unit.sports_checkin_mode or "checkin_checkout",
+        "min_duration_minutes": unit.sports_min_duration_minutes or 60,
+        "time_increment_minutes": unit.sports_time_increment_minutes or 10,
         "operating_hours": unit.operating_hours,
         "address": unit.address,
         "name": unit.name,
@@ -396,8 +404,10 @@ async def update_module_settings(unit_id: str, data: SportsModuleSettingsInput, 
     unit.sports_approval_mode = data.approval_mode
     unit.sports_allow_split_payment = data.allow_split_payment
     unit.sports_checkin_mode = data.checkin_mode
+    unit.sports_min_duration_minutes = data.min_duration_minutes
+    unit.sports_time_increment_minutes = data.time_increment_minutes
     await db.commit()
-    return {"unit_id": unit.id, "approval_mode": unit.sports_approval_mode, "allow_split_payment": unit.sports_allow_split_payment, "checkin_mode": unit.sports_checkin_mode}
+    return {"unit_id": unit.id, "approval_mode": unit.sports_approval_mode, "allow_split_payment": unit.sports_allow_split_payment, "checkin_mode": unit.sports_checkin_mode, "min_duration_minutes": unit.sports_min_duration_minutes, "time_increment_minutes": unit.sports_time_increment_minutes}
 
 
 @router.get("/units/{unit_id}/calendar/public")
@@ -516,13 +526,13 @@ async def create_reservation(data: SportsReservationInput, db: AsyncSession = De
     field = await db.scalar(select(SportsField).where(SportsField.id == data.field_id, SportsField.is_active.is_(True)))
     if field is None or field.is_blocked:
         raise HTTPException(status_code=409, detail="Campo indisponível")
-    conflict = await db.scalar(select(SportsFieldReservation).where(
+    overlapping = await db.scalars(select(SportsFieldReservation).where(
         SportsFieldReservation.field_id == field.id,
         SportsFieldReservation.status.in_(["pending", "confirmed", "checked_in"]),
         SportsFieldReservation.starts_at < data.ends_at,
         SportsFieldReservation.ends_at > data.starts_at,
     ))
-    if conflict is not None:
+    if len(overlapping.all()) >= max(1, field.quantity):
         raise HTTPException(status_code=409, detail="Horário já reservado")
     hours = (data.ends_at - data.starts_at).total_seconds() / 3600
     selected_extras = []

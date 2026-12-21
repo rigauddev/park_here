@@ -74,7 +74,7 @@ class PushNotificationService {
         'platform': kIsWeb
             ? 'web'
             : (defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android'),
-        'app_version': '1.1.0',
+        'app_version': '1.1.1',
       }, accessToken);
     } catch (_) {
       // A temporary API failure is retried on the next login/token refresh.

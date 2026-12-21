@@ -70,6 +70,9 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
   final List<_ParticipantDraft> _participants = [];
   bool _holderFound = false;
   bool _lookingUpHolder = false;
+  bool _participantsConfirmed = false;
+  int _minDurationMinutes = 60;
+  int _timeIncrementMinutes = 10;
   final Set<_ParticipantDraft> _lookingUpParticipants = <_ParticipantDraft>{};
 
   @override
@@ -305,7 +308,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
                       labelText: 'Hora de início',
                       prefixIcon: Icon(Icons.login),
                       helperText:
-                          'Horários livres em intervalos de 30 minutos.',
+                          'Horários livres em intervalos de $_timeIncrementMinutes minutos.',
                     ),
                     items: _startTimes().map((minutes) {
                       final start = DateTime(
@@ -357,7 +360,7 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
                         labelText: 'Horário de término',
                         prefixIcon: Icon(Icons.logout),
                         helperText:
-                            'O acréscimo é feito em blocos de 30 minutos.',
+                            'Mínimo de $_minDurationMinutes min; acréscimos de $_timeIncrementMinutes min.',
                       ),
                       items: _endTimes().map((minutes) {
                         final available = _rangeAvailable(
@@ -399,15 +402,16 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
 
   List<int> _endTimes() {
     final start = _start.hour * 60 + _start.minute;
+    final minimum = _minDurationMinutes.clamp(60, 1440).toInt();
     return List.generate(
-      23,
-      (index) => start + 60 + index * 30,
+      ((24 * 60 - start - minimum) ~/ _timeIncrementMinutes) + 1,
+      (index) => start + minimum + index * _timeIncrementMinutes,
     ).where((minutes) => minutes < 24 * 60).toList();
   }
 
   List<int> _startTimes() => List.generate(
-    34,
-    (index) => 7 * 60 + index * 30,
+    ((23 * 60 - 7 * 60) ~/ _timeIncrementMinutes) + 1,
+    (index) => 7 * 60 + index * _timeIncrementMinutes,
   ).where((minutes) => minutes < 23 * 60).toList();
 
   bool _rangeAvailable(DateTime start, DateTime end) {
@@ -419,7 +423,12 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
         !start.isAfter(now)) {
       return false;
     }
-    return !_busySlots.any((slot) {
+    final field = _fields.firstWhere(
+      (item) => item['id'] == _selectedField,
+      orElse: () => const <String, dynamic>{},
+    );
+    final quantity = (field['quantity'] as num?)?.toInt() ?? 1;
+    final overlapping = _busySlots.where((slot) {
       if (slot['field_id'] != _selectedField) return false;
       final from = DateTime.tryParse('${slot['starts_at']}')?.toLocal();
       final to = DateTime.tryParse('${slot['ends_at']}')?.toLocal();
@@ -427,7 +436,8 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
           to != null &&
           start.isBefore(to) &&
           end.isAfter(from);
-    });
+    }).length;
+    return overlapping < quantity;
   }
 
   Widget _summaryPanel(Map<String, dynamic> field, double price) {
@@ -500,8 +510,16 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
                           );
                           return;
                         }
-                        setState(() => _activeStep = 2);
-                        if (await _showParticipantStep()) await _reserve();
+                        if (_participantsConfirmed &&
+                            _participants.isNotEmpty) {
+                          await _reserve();
+                        } else {
+                          setState(() => _activeStep = 2);
+                          if (await _showParticipantStep()) {
+                            _participantsConfirmed = true;
+                            await _reserve();
+                          }
+                        }
                       },
                 child: const Text('Continuar'),
               ),
@@ -630,8 +648,12 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
           const SizedBox(height: 10),
           OutlinedButton.icon(
             onPressed: () async {
+              _participantsConfirmed = false;
               setState(() => _activeStep = 2);
-              await _showParticipantStep();
+              if (await _showParticipantStep()) {
+                _participantsConfirmed = true;
+                if (mounted) setState(() {});
+              }
             },
             icon: const Icon(Icons.person_add_alt_1),
             label: const Text('Adicionar participantes'),
@@ -677,6 +699,10 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
             : _fields.isEmpty
             ? null
             : _fields.first['id'] as String?;
+        _minDurationMinutes =
+            (result['min_duration_minutes'] as num?)?.toInt() ?? 60;
+        _timeIncrementMinutes =
+            (result['time_increment_minutes'] as num?)?.toInt() ?? 10;
         _loading = false;
       });
       await _loadAvailability();
@@ -974,7 +1000,8 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
       if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
     }, token);
     final customer = (result['customer'] as Map?)?.cast<String, dynamic>();
-    if (customer == null) throw Exception('Não foi possível validar o cliente.');
+    if (customer == null)
+      throw Exception('Não foi possível validar o cliente.');
   }
 
   void _message(String message) {
@@ -1175,9 +1202,10 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton.icon(
-                    onPressed: () => setSheetState(
-                      () => _participants.add(_ParticipantDraft()),
-                    ),
+                    onPressed: () => setSheetState(() {
+                      _participantsConfirmed = false;
+                      _participants.add(_ParticipantDraft());
+                    }),
                     icon: const Icon(Icons.person_add_alt_1),
                     label: const Text('Adicionar participante'),
                   ),
@@ -1282,12 +1310,13 @@ class _SportsFieldBookingPageState extends State<SportsFieldBookingPage> {
                       }
                     } catch (error) {
                       if (sheetContext.mounted) {
-                        ScaffoldMessenger.of(sheetContext).showSnackBar(
-                          SnackBar(content: Text('$error')),
-                        );
+                        ScaffoldMessenger.of(
+                          sheetContext,
+                        ).showSnackBar(SnackBar(content: Text('$error')));
                       }
                     } finally {
-                      if (sheetContext.mounted) setSheetState(() => _saving = false);
+                      if (sheetContext.mounted)
+                        setSheetState(() => _saving = false);
                     }
                   },
                   child: const Text('Continuar para pagamento'),

@@ -1867,11 +1867,15 @@ O módulo usa tabelas próprias (`sports_fields` e
 
 - `GET /sports/units/{unit_id}/fields/public` lista campos ativos para clientes;
 - `GET/PUT /sports/units/{unit_id}/settings` lê e altera, somente para gestores,
-  as regras de aprovação, divisão de pagamento e check-in/checkout da unidade;
+  as regras de aprovação, divisão de pagamento e check-in/checkout da unidade,
+  além de `min_duration_minutes` (mínimo de 60) e `time_increment_minutes`
+  (passo de escolha, entre 5 e 60 minutos; o padrão é 10);
 - `GET/POST /sports/units/{unit_id}/fields` lista/cria campos para a equipe do
   parceiro; operadores não podem cadastrar ou editar preços;
 - `PUT /sports/units/{unit_id}/fields/{field_id}` edita nome, modalidade,
-  capacidade, preço e bloqueio;
+  capacidade, preço, quantidade de quadras/campos equivalentes (`quantity`) e
+  bloqueio. A disponibilidade permite até `quantity` reservas sobrepostas do
+  mesmo serviço;
 - `DELETE /sports/units/{unit_id}/fields/{field_id}` desativa o campo (soft
   delete), preservando reservas e histórico; somente gestores podem usar;
 - `GET /sports/units/{unit_id}/calendar?day=YYYY-MM-DD` retorna as reservas do
